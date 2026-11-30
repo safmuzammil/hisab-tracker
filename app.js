@@ -3835,6 +3835,21 @@ function debtTotals() {
 function setDebtType(t) {
     document.getElementById('debt-type').value = t;
     document.querySelectorAll('#debt-type-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === t));
+    document.getElementById('debt-account-label').innerText = t === 'lent' ? 'Given from (account)' : 'Received into (account)';
+    document.getElementById('debt-for-other-label').innerText = t === 'lent' ? "I lent someone else's money (not mine)" : 'I borrowed this for someone else';
+    debtForOtherChanged();
+}
+// Money borrowed for another person (or lent on someone else's behalf) never becomes yours,
+// so it's left out of your wealth, your accounts and the zakat / nisab check.
+function debtForOtherChanged() {
+    const on = document.getElementById('debt-for-other').checked;
+    const t = document.getElementById('debt-type').value;
+    document.getElementById('debt-for-wrap').style.display = on ? '' : 'none';
+    document.getElementById('debt-acct-wrap').style.display = on ? 'none' : '';
+    document.getElementById('debt-for-name-label').innerText = t === 'lent' ? 'Whose money was it?' : 'Borrowed for';
+    document.getElementById('debt-for-hint').innerText = t === 'lent'
+        ? "It isn't your money, so Hisab leaves it out of your zakat, nisab and account balances."
+        : "The money went to them, not to you, so Hisab leaves it out of your zakat, nisab and account balances. It still shows here so you remember who owes whom.";
 }
 function fillPeopleDatalist() {
     const dl = document.getElementById('people-datalist'); if (!dl) return;
@@ -3859,6 +3874,9 @@ function openDebtModal(name, type, editId) {
     document.getElementById('debt-phone').value = p ? (p.phone || '') : '';
     document.getElementById('debt-date').value = toDateKey(ed ? ed.date : Date.now());
     if (ed) { document.getElementById('debt-amount').value = ed.amount; document.getElementById('debt-note').value = ed.note || ''; document.getElementById('debt-due').value = ed.due || ''; }
+    document.getElementById('debt-for-other').checked = !!(ed && ed.forName);
+    document.getElementById('debt-for-name').value = ed && ed.forName ? ed.forName : '';
+    debtForOtherChanged();
     hijriHint('debt-date', 'debt-hijri');
     fillAccountSelect('debt-account', 'debt-acct-wrap', ed && ed.accountId);
     openModal('debt-modal');
@@ -3881,15 +3899,21 @@ function addDebt() {
     if (!desc) return alert("Enter the person's name, or tap Contacts to choose one.");
     if (isNaN(amount) || amount <= 0) return alert("Enter an amount greater than 0.");
 
+    const forOther = document.getElementById('debt-for-other').checked;
+    const forRaw = document.getElementById('debt-for-name').value.trim();
+    if (forOther && !forRaw) return alert(type === 'lent' ? 'Enter whose money it was.' : 'Enter who you borrowed it for.');
     const p = findOrCreatePerson(desc, phone);
     if (phone) p.phone = phone;
+    const fp = forOther ? findOrCreatePerson(forRaw, '') : null;
+    const forFields = fp ? { forName: fp.name, forPersonId: fp.id } : { forName: '', forPersonId: '' };
     const due = document.getElementById('debt-due').value || '';
     const editId = document.getElementById('debt-edit-id').value;
     const ed = editId ? (budgetData.debts || []).find(d => String(d.id) === String(editId)) : null;
     if (ed) {
         if (amount < (ed.repaid || 0)) return alert(`${inr(ed.repaid)} has already been paid back on this entry, so the amount can't be less than that.`);
         if (dateInput && dateInput !== toDateKey(ed.date)) ed.date = new Date(dateInput + 'T12:00:00').getTime();
-        Object.assign(ed, { desc: p.name, personId: p.id, note, amount, type, due, accountId: chosenAccount('debt-account'), hijri: hijriOfMs(ed.date) });
+        Object.assign(ed, { desc: p.name, personId: p.id, note, amount, type, due, accountId: fp ? '' : chosenAccount('debt-account'), hijri: hijriOfMs(ed.date) }, forFields);
+        if (!fp) { delete ed.forName; delete ed.forPersonId; }
         const lg = activityHistory.find(h => String(h.id) === String(ed.id) + 'l');
         if (lg) { lg.title = p.name + (note ? ` (${note})` : ''); lg.amount = amount; lg.taskType = type; lg.updatedAt = freshStamp(); }
         document.getElementById('debt-edit-id').value = '';
@@ -3899,7 +3923,7 @@ function addDebt() {
     }
     const debtDate = dateInput ? new Date(dateInput + 'T12:00:00').getTime() : Date.now();
     const id = Date.now().toString();
-    budgetData.debts.push({ id, desc: p.name, personId: p.id, note, amount, type, date: debtDate, repaid: 0, due, accountId: chosenAccount('debt-account'), hijri: hijriOfMs(debtDate) });
+    budgetData.debts.push({ id, desc: p.name, personId: p.id, note, amount, type, date: debtDate, repaid: 0, due, accountId: fp ? '' : chosenAccount('debt-account'), hijri: hijriOfMs(debtDate), ...(fp ? forFields : {}) });
 
     const newLog = { id: id + 'l', taskId: 'debt-' + id, category: 'budget', taskType: type, timestamp: Date.now(), title: p.name + (note ? ` (${note})` : ''), actionType: 'debt', amount };
     activityHistory.push(newLog); syncToGoogleSheets(newLog);
@@ -3907,17 +3931,19 @@ function addDebt() {
     closeModal('debt-modal');
     openPeople.add(p.id);
     saveData(); renderBudget();
-    showToast(type === 'lent' ? `Lent ${inr(amount)} to ${p.name}` : `Borrowed ${inr(amount)} from ${p.name}`, '🤝');
+    showToast(type === 'lent' ? `Lent ${inr(amount)} to ${p.name}${fp ? ` (${fp.name}'s money)` : ''}` : `Borrowed ${inr(amount)} from ${p.name}${fp ? ` for ${fp.name}` : ''}`, '🤝');
 }
 
 // Record money coming back (or going out) against one entry.
-function applyRepayment(debt, amt, when) {
+function applyRepayment(debt, amt, when, accountId) {
     const pending = Math.max(0, debt.amount - (debt.repaid || 0));
     const use = Math.min(pending, amt);
     if (use <= 0) return 0;
     debt.repaid = (debt.repaid || 0) + use;
     const log = { id: Date.now().toString() + Math.random().toString(36).slice(2, 5), taskId: debt.id, category: 'budget', timestamp: when, title: `Repaid Debt (${debt.desc})`, actionType: 'repayment', amount: use };
-    (debt.payments || (debt.payments = [])).push({ amount: use, date: when, logId: log.id });
+    const pay = { amount: use, date: when, logId: log.id };
+    if (accountId && !debt.forName) pay.accountId = accountId;
+    (debt.payments || (debt.payments = [])).push(pay);
     activityHistory.push(log); syncToGoogleSheets(log);
     return use;
 }
@@ -3951,6 +3977,9 @@ function openRepayEdit(debtId, idx) {
     document.getElementById('repay-edit-title').innerText = d.type === 'lent' ? `${d.desc} paid you back` : `You paid ${d.desc} back`;
     document.getElementById('repay-edit-amount').value = pay.amount;
     document.getElementById('repay-edit-date').value = toDateKey(pay.date);
+    fillAccountSelect('repay-account', 'repay-acct-wrap', pay.accountId || d.accountId);
+    document.getElementById('repay-acct-wrap').style.display = d.forName ? 'none' : '';
+    document.getElementById('repay-account-label').innerText = d.type === 'lent' ? 'Received into (account)' : 'Paid from (account)';
     openModal('repay-edit-modal');
 }
 function saveRepayEdit(del) {
@@ -3970,6 +3999,7 @@ function saveRepayEdit(del) {
         const dv = document.getElementById('repay-edit-date').value;
         if (dv && dv !== toDateKey(pay.date)) pay.date = new Date(dv + 'T12:00:00').getTime();
         pay.amount = amt;
+        if (!d.forName) pay.accountId = chosenAccount('repay-account');
         d.repaid = Math.max(0, (d.repaid || 0) - old + amt);
         if (lg) { lg.amount = amt; lg.timestamp = pay.date; lg.updatedAt = freshStamp(); pay.logId = lg.id; }
     }
@@ -3990,6 +4020,10 @@ function openPersonPay(personId, dir, onlyId) {
     document.getElementById('person-pay-amount').value = '';
     document.getElementById('person-pay-amount').dataset.full = pending;
     document.getElementById('person-pay-date').value = toDateKey(Date.now());
+    const onlyOthers = rows.every(d => d.forName);
+    fillAccountSelect('ppay-account', 'ppay-acct-wrap', rows[0] && rows[0].accountId);
+    document.getElementById('ppay-acct-wrap').style.display = onlyOthers ? 'none' : '';
+    document.getElementById('ppay-account-label').innerText = dir === 'lent' ? 'Received into (account)' : 'Paid from (account)';
     openModal('person-pay-modal');
     focusSoon('person-pay-amount');
 }
@@ -4003,7 +4037,8 @@ function savePersonPay() {
     const when = dv ? new Date(dv + 'T12:00:00').getTime() : Date.now();
     const rows = (budgetData.debts || []).filter(d => d.personId === personId && d.type === dir && (!onlyId || d.id === onlyId) && d.amount - (d.repaid || 0) > 0).sort((a, b) => a.date - b.date);
     let used = 0;
-    for (const d of rows) { if (amt - used <= 0) break; used += applyRepayment(d, amt - used, when); }
+    const acct = chosenAccount('ppay-account');
+    for (const d of rows) { if (amt - used <= 0) break; used += applyRepayment(d, amt - used, when, acct); }
     closeModal('person-pay-modal');
     saveData(); renderBudget();
     const extra = amt - used;
@@ -4087,6 +4122,7 @@ function renderPeople() {
             return `<div class="pp-row ${done ? 'done' : ''}">
                 <div class="pp-row-main">
                     <div><span class="pp-kind ${d.type}">${d.type === 'lent' ? 'Lent' : 'Borrowed'}</span> ${inr(d.amount)}${d.note ? ` · ${escapeHTML(d.note)}` : ''}</div>
+                    ${d.forName ? `<div class="pp-for">${d.type === 'lent' ? `${escapeHTML(d.forName)}'s money` : `For ${escapeHTML(d.forName)}`} · not counted in your zakat</div>` : ''}
                     <div class="muted" style="font-size:12px;">${fmtD(d.date)}${d.repaid ? ` · ${inr(d.repaid)} paid back` : ''}${done ? ' · settled' : ` · ${inr(pending)} pending`}</div>
                     ${done ? '' : debtDueBadge(d)}
                     ${(d.payments || []).map((pay, idx) => `<div class="pp-pay">↩ ${inr(pay.amount)} ${d.type === 'lent' ? 'received' : 'paid'} · ${fmtD(pay.date)}<button class="btn-icon" onclick="openRepayEdit('${d.id}', ${idx})" title="Edit repayment" aria-label="Edit repayment">✏️</button></div>`).join('')}
@@ -4364,15 +4400,28 @@ function keyToMs(k) { return new Date(k + 'T12:00:00').getTime(); }
 // ==========================================
 function zAccounts() { return ((budgetData.zakat || {}).accounts || []); }
 function defaultAccountId() { const z = budgetData.zakat || {}; const a = zAccounts(); return (a.find(x => x.id === z.defaultAccount) || a[0] || {}).id || ''; }
+// Which account money came from / went into. Always shown; the last option adds a new account
+// (cash in hand, a bank account…) without leaving the form you're in.
+let pendingAcctSelect = null;
+const ACCT_ICON = { cash: '💵', bank: '🏦', wallet: '📱', other: '💼' };
 function fillAccountSelect(selectId, wrapId, chosen) {
     const sel = document.getElementById(selectId), wrap = document.getElementById(wrapId);
     const accts = zAccounts();
-    if (wrap) wrap.style.display = accts.length > 1 ? '' : 'none';
+    if (wrap) wrap.style.display = '';
     if (!sel) return;
-    sel.innerHTML = accts.map(a => `<option value="${a.id}">${escapeHTML(a.name)}</option>`).join('');
-    sel.value = chosen || defaultAccountId();
+    sel.innerHTML = (accts.length ? '' : `<option value="">Not set yet</option>`)
+        + accts.map(a => `<option value="${a.id}">${ACCT_ICON[a.type] || '🏦'} ${escapeHTML(a.name)}</option>`).join('')
+        + `<option value="__new">＋ Add account…</option>`;
+    const want = chosen && accts.some(a => a.id === chosen) ? chosen : defaultAccountId();
+    sel.value = want || '';
+    sel.onchange = () => {
+        if (sel.value !== '__new') return;
+        pendingAcctSelect = { selectId, wrapId };
+        sel.value = defaultAccountId() || '';
+        openAccountModal();
+    };
 }
-function chosenAccount(selectId) { return document.getElementById(selectId)?.value || defaultAccountId() || ''; }
+function chosenAccount(selectId) { const v = document.getElementById(selectId)?.value; return (v && v !== '__new') ? v : (defaultAccountId() || ''); }
 
 // ==========================================
 // INCOME
@@ -4491,7 +4540,8 @@ function moneyRows(inYm) {
         const who = d.desc || 'Someone';
         if (inYm(d.date)) {
             if (d.type === 'lent') lentM += Number(d.amount) || 0; else borrowedM += Number(d.amount) || 0;
-            rows.push({ k: 'people', kind: d.type, sign: d.type === 'lent' ? -1 : 1, desc: d.type === 'lent' ? `Lent to ${who}` : `Borrowed from ${who}`, sub: (d.note ? d.note + ' · ' : '') + (Math.max(0, d.amount - (d.repaid || 0)) > 0 ? `${inr(d.amount - (d.repaid || 0))} pending` : 'settled'), amount: Number(d.amount) || 0, date: d.date, open: `openDebtModal(null, null, '${d.id}')` });
+            const forTxt = d.forName ? (d.type === 'lent' ? ` (${d.forName}'s money)` : ` for ${d.forName}`) : '';
+            rows.push({ k: 'people', kind: d.type, sign: d.type === 'lent' ? -1 : 1, desc: (d.type === 'lent' ? `Lent to ${who}` : `Borrowed from ${who}`) + forTxt, sub: (d.forName ? 'not your money · not in zakat · ' : '') + (d.note ? d.note + ' · ' : '') + (Math.max(0, d.amount - (d.repaid || 0)) > 0 ? `${inr(d.amount - (d.repaid || 0))} pending` : 'settled'), amount: Number(d.amount) || 0, date: d.date, open: `openDebtModal(null, null, '${d.id}')` });
         }
         (d.payments || []).forEach((pay, idx) => {
             if (!inYm(pay.date)) return;
@@ -4781,13 +4831,24 @@ function accountBalances() {
     for (const e of budgetData.expenses || []) if (toDateKey(e.date) >= start) addTo(e.accountId, -(Number(e.amount) || 0));
     for (const p of z.payments) if (toDateKey(p.date) >= start) addTo(p.accountId, -(Number(p.amount) || 0));
     for (const d of budgetData.debts || []) {
+        if (d.forName) continue; // someone else's money: never in your accounts
         const sign = d.type === 'lent' ? -1 : 1;
         if (toDateKey(d.date) >= start) addTo(d.accountId, sign * (Number(d.amount) || 0));
-        for (const p of d.payments || []) if (toDateKey(p.date) >= start) addTo(d.accountId, -sign * (Number(p.amount) || 0));
+        for (const p of d.payments || []) if (toDateKey(p.date) >= start) addTo(p.accountId || d.accountId, -sign * (Number(p.amount) || 0));
     }
     return bal;
 }
 
+function forOthersNote() {
+    const open = (budgetData.debts || []).filter(d => d.forName && d.amount - (d.repaid || 0) > 0);
+    if (!open.length) return '';
+    const b = open.filter(d => d.type === 'borrowed').reduce((a, d) => a + d.amount - (d.repaid || 0), 0);
+    const l = open.filter(d => d.type === 'lent').reduce((a, d) => a + d.amount - (d.repaid || 0), 0);
+    const bits = [];
+    if (b) bits.push(`${inrD(b)} you borrowed for others`);
+    if (l) bits.push(`${inrD(l)} of other people's money you lent out`);
+    return `<div class="zk-note">Not counted as your wealth: ${bits.join(' and ')}. It never became yours, so it doesn't affect your nisab or zakat years.</div>`;
+}
 function renderZakat() {
     const z = zakatData();
     const host = document.getElementById('zakat-main'); if (!host) { renderDeenZakatSummary(); return; }
@@ -4830,6 +4891,7 @@ function renderZakat() {
     const paidRows = [...z.payments].sort((a, b) => b.date - a.date).slice(0, 12).map(p => `<div class="zk-pay"><div><b>${inrD(p.amount)}</b>${p.kind === 'advance' ? ' <span class="badge">advance</span>' : ''}${p.to ? ' · ' + escapeHTML(p.to) : ''}<div class="muted" style="font-size:12px;">${p.kind === 'advance' && p.forKey ? `for ${hl(p.forKey, true)} · ` : ''}${hijriText(p.date)} · ${new Date(p.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</div></div><button class="btn-icon" onclick="openZakatPay(null, '${p.id}')" aria-label="Edit payment">✏️</button></div>`).join('');
     const dueCard = `<div class="card"><div class="card-head"><h3>Zakat due and paid</h3><button class="btn-sm btn-soft" onclick="openZakatPay()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Payment</button></div>
         <div class="zk-sumline"><span>Due so far <b>${inrD(e.totalDue)}</b></span><span>Paid <b>${inrD(e.paid)}</b></span><span>Left <b>${inrD(Math.max(0, e.outstanding))}</b></span></div>
+        ${forOthersNote()}
         ${e.onReceivable > 0.5 ? `<div class="zk-note">About ${inrD(e.onReceivable)} of this is on money people owe you. In the Shafi'i school you may wait until you receive it, then pay for every year it was owed.</div>` : ''}
         ${dueRows ? `<div class="zk-sub">When each amount completed its year</div>${dueRows}` : '<div class="muted" style="font-size:13px; margin-top:8px;">No amount has completed a Hijri year since you started tracking.</div>'}
         ${paidRows ? `<div class="zk-sub">Payments</div>${paidRows}` : ''}
@@ -4947,6 +5009,8 @@ function saveAccount() {
     }
     if (document.getElementById('acct-default').checked || z.accounts.length === 1) z.defaultAccount = a.id;
     closeModal('acct-modal'); saveData(); renderBudget();
+    if (pendingAcctSelect && !id) { fillAccountSelect(pendingAcctSelect.selectId, pendingAcctSelect.wrapId, a.id); showToast(`${a.name} added`, '🏦'); }
+    pendingAcctSelect = null;
 }
 function addOpeningPart(accountId) {
     closeModal('acct-modal');
@@ -6170,7 +6234,8 @@ function toggleNotifications() {
         }
     });
 }
-function openModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'flex'; }
+let modalZ = 200;
+function openModal(id) { const el = document.getElementById(id); if (!el) return; if (id !== 'confirm-sheet') el.style.zIndex = String(++modalZ); el.style.display = 'flex'; }
 function closeModal(id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; }
 
 function render() { renderTasks(); renderHabits(); renderDeen(); renderBudget(); renderBacklog(); if (document.getElementById('tab-dashboard')?.classList.contains('active')) updateDashboard(); else renderTodayAgenda(); updateNavBadges(); renderDeenExtras(); renderSavingsGoal(); renderBackupNudge(); if (document.getElementById('tab-compact')?.classList.contains('active')) renderCompact(); }
@@ -6456,7 +6521,7 @@ window.addBadHabit = addBadHabit; window.editBadHabit = editBadHabit; window.can
 window.logSwalathDirect = logSwalathDirect; window.logHizbDirect = logHizbDirect;
 Object.assign(window, { resetSwalathCounter, resetHizbCounter, resetDhikrProgress });
 window.addDhikr = addDhikr; window.logDhikr = logDhikr; window.deleteDhikr = deleteDhikr; window.addJuzIntention = addJuzIntention; window.completeJuz = completeJuz; window.editJuz = editJuz; window.deleteJuz = deleteJuz; window.updateQada = updateQada; window.calculateZakat = calculateZakat;
-Object.assign(window, { toggleLimitForm, setDeenView, quickDeen, openLogEdit, saveLogEdit, undoFromLogEdit, openRepayEdit, saveRepayEdit });
+Object.assign(window, { debtForOtherChanged, toggleLimitForm, setDeenView, quickDeen, openLogEdit, saveLogEdit, undoFromLogEdit, openRepayEdit, saveRepayEdit });
 window.setBudgetLimit = setBudgetLimit; window.addExpense = addExpense; window.deleteExpense = deleteExpense; window.addDebt = addDebt; window.deleteDebt = deleteDebt; window.repayDebt = repayDebt; window.pickContact = pickContact;
 Object.assign(window, { openDebtModal, setDebtType, debtNameTyped, openPersonPay, fillPersonPayFull, savePersonPay, openPersonEdit, savePersonEdit, remindPerson, setPeopleFilter, togglePerson, renderPeople, openContactChooser, renderContactChooser, chooseContact, pickPhoneContact, loadGoogleContacts, setBudgetView, shiftExpenseMonth, openZakatInBudget, openAssetModal, assetCatChanged, setAssetMode, saveAsset, deleteAsset, openZakatPay, saveZakatPay, deleteZakatPay, renderBudget, openExpenseModal, openIncomeModal, saveIncome, deleteIncome, deleteRecurringIncome, setTxFilter, renderTransactions, hijriHint, hpFromGreg, hpFromHijri, openAccountModal, saveAccount, addOpeningPart, deleteOpening, deleteAccount, openCorrection, corrTyped, saveCorrection, setZakatSetting, setTodaySilver, resetZakatStart, ensurePrices, zpayForChanged, openMonthlyReport, reportShift });
 window.addBacklogItem = addBacklogItem; window.editBacklogItem = editBacklogItem; window.cancelEditBacklogItem = cancelEditBacklogItem; window.toggleBacklogStatus = toggleBacklogStatus; window.deleteBacklogItem = deleteBacklogItem; window.renderBacklog = renderBacklog; window.renderTasks = renderTasks; window.toggleNotifications = toggleNotifications; window.autoFetchThumbnail = autoFetchThumbnail;

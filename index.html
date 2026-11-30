@@ -871,7 +871,7 @@
             <div><label class="field-label" for="expense-amount">Amount (₹)</label><input type="number" id="expense-amount" placeholder="0" inputmode="decimal"></div>
             <div><label class="field-label" for="expense-date">Date</label><input type="date" id="expense-date" oninput="hijriHint('expense-date','expense-hijri')"><div class="hijri-hint" id="expense-hijri"></div></div>
         </div>
-        <div class="acct-pick" id="expense-acct-wrap"><label class="field-label" for="expense-account">Paid from</label><select id="expense-account"></select></div>
+        <div class="acct-pick" id="expense-acct-wrap"><label class="field-label" for="expense-account">Paid from (account)</label><select id="expense-account"></select></div>
         <label class="field-label" for="expense-category">Category</label>
         <select id="expense-category">
             <option value="food">Food & dining</option>
@@ -942,7 +942,13 @@
             <div><label class="field-label" for="debt-date">Date</label><input type="date" id="debt-date" oninput="hijriHint('debt-date','debt-hijri')"><div class="hijri-hint" id="debt-hijri"></div></div>
             <div><label class="field-label" for="debt-due">Due date (reminder)</label><input type="date" id="debt-due"></div>
         </div>
-        <div class="acct-pick" id="debt-acct-wrap"><label class="field-label" for="debt-account">Account</label><select id="debt-account"></select></div>
+        <label class="check-row" for="debt-for-other"><input type="checkbox" id="debt-for-other" onchange="debtForOtherChanged()"> <span id="debt-for-other-label">I borrowed this for someone else</span></label>
+        <div id="debt-for-wrap" style="display:none;">
+            <label class="field-label" for="debt-for-name" id="debt-for-name-label">Borrowed for</label>
+            <input type="text" id="debt-for-name" placeholder="Their name" list="people-datalist" autocomplete="off">
+            <div class="field-hint" id="debt-for-hint"></div>
+        </div>
+        <div class="acct-pick" id="debt-acct-wrap"><label class="field-label" for="debt-account" id="debt-account-label">Received into</label><select id="debt-account"></select></div>
         <div class="field-hint" id="debt-edit-hint" style="display:none;"></div>
         <div class="modal-actions">
             <button class="btn-secondary btn-danger-soft" id="debt-delete-btn" onclick="deleteDebt(document.getElementById('debt-edit-id').value)" style="display:none;">Delete</button>
@@ -1036,6 +1042,7 @@
             <div><label class="field-label" for="person-pay-amount">Amount (₹)</label><input type="number" id="person-pay-amount" inputmode="decimal"></div>
             <div><label class="field-label" for="person-pay-date">Date</label><input type="date" id="person-pay-date"></div>
         </div>
+        <div class="acct-pick" id="ppay-acct-wrap"><label class="field-label" for="ppay-account" id="ppay-account-label">Account</label><select id="ppay-account"></select></div>
         <div class="field-hint">Applied to the oldest open entries first.</div>
         <div class="modal-actions">
             <button class="btn-secondary" onclick="fillPersonPayFull()">Full amount</button>
@@ -1115,6 +1122,7 @@
             <div><label class="field-label" for="repay-edit-amount">Amount (₹)</label><input type="number" id="repay-edit-amount" inputmode="decimal"></div>
             <div><label class="field-label" for="repay-edit-date">Date</label><input type="date" id="repay-edit-date"></div>
         </div>
+        <div class="acct-pick" id="repay-acct-wrap"><label class="field-label" for="repay-account" id="repay-account-label">Account</label><select id="repay-account"></select></div>
         <div class="modal-actions">
             <button class="btn-secondary btn-danger-soft" onclick="saveRepayEdit(true)">Delete</button>
             <button onclick="saveRepayEdit(false)">Save</button>

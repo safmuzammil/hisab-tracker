@@ -686,32 +686,6 @@ function applyCloudPayload(parsed) {
     applyCloudSettings(parsed.settings);
 
     // Deen safe merge
-    if (parsed.deen) {
-        // Totals normally merge by taking the larger number, so a count never goes
-        // backwards. A deliberate reset ("start afresh") is stamped with a time;
-        // whichever side reset most recently wins for that counter.
-        const lr = deenData.counterResets || {}, cr = parsed.deen.counterResets || {};
-        const pick = (key, lv, cv) => {
-            const l = Number(lr[key]) || 0, c = Number(cr[key]) || 0;
-            if (c > l) return cv || 0;
-            if (l > c) return lv || 0;
-            return Math.max(lv || 0, cv || 0);
-        };
-        const lq = deenData.quranStats || {}, cq = parsed.deen.quranStats || {};
-        deenData = {
-            ...deenData,
-            ...parsed.deen,
-            counterResets: { hizb: Math.max(Number(lr.hizb) || 0, Number(cr.hizb) || 0), swalath: Math.max(Number(lr.swalath) || 0, Number(cr.swalath) || 0) },
-            quranStats: {
-                totalHizb: pick('hizb', lq.totalHizb, cq.totalHizb),
-                totalJuz: pick('hizb', lq.totalJuz, cq.totalJuz),
-                totalKhatm: pick('hizb', lq.totalKhatm, cq.totalKhatm)
-            },
-            swalathStats: {
-                total: pick('swalath', deenData.swalathStats?.total, parsed.deen.swalathStats?.total)
-            }
-        };
-    }
     localStorage.setItem('hisab_deen', JSON.stringify(deenData));
     resetSyncShadow();
 }
@@ -719,6 +693,39 @@ function applyCloudPayload(parsed) {
 // Merge the parts of a cloud copy that can be combined item by item, without
 // overwriting anything changed on this device. Used when a cloud update arrives and
 // right before this device writes, so one device can't wipe out the other's changes.
+// Dhikr commitments and Juz dedications merge item by item, so one device can't wipe the other's.
+function mergeDeenLists(parsed) {
+    const cd = parsed && parsed.deen; if (!cd) return;
+    // Counters: take the larger number so a count never goes backwards, unless one side
+    // deliberately reset it ("start afresh") more recently.
+    const lr = deenData.counterResets || {}, cr = cd.counterResets || {};
+    const pick = (key, lv, cv) => {
+        const l = Number(lr[key]) || 0, c = Number(cr[key]) || 0;
+        if (c > l) return cv || 0;
+        if (l > c) return lv || 0;
+        return Math.max(lv || 0, cv || 0);
+    };
+    const lq = deenData.quranStats || {}, cq = cd.quranStats || {};
+    const stats = {
+        counterResets: { hizb: Math.max(Number(lr.hizb) || 0, Number(cr.hizb) || 0), swalath: Math.max(Number(lr.swalath) || 0, Number(cr.swalath) || 0) },
+        quranStats: { totalHizb: pick('hizb', lq.totalHizb, cq.totalHizb), totalJuz: pick('hizb', lq.totalJuz, cq.totalJuz), totalKhatm: pick('hizb', lq.totalKhatm, cq.totalKhatm) },
+        swalathStats: { total: pick('swalath', deenData.swalathStats?.total, cd.swalathStats?.total) }
+    };
+    // Every other Deen field (qada counts, settings…): the side that changed it most recently wins.
+    if (Core.maxStampInTree(cd, '', Core.DEEN_CFG) > maxSeenStamp) maxSeenStamp = Core.maxStampInTree(cd, '', Core.DEEN_CFG);
+    const localLists = { dhikr: deenData.dhikr, quran: deenData.quran };
+    deenData = { ...Core.mergeTree(deenData, cd, () => false, '', Core.DEEN_CFG), ...localLists, ...stats };
+    const withIds = (arr, prefix, keyOf) => (arr || []).filter(x => x && typeof x === 'object').map(x => x.id ? x : { ...x, id: deenItemId(prefix, keyOf(x)) });
+    const dk = d => `${String(d.name || '').trim().toLowerCase()}|${String(d.intention || '').trim().toLowerCase()}|${d.target || ''}`;
+    const jk = q => `${q.juz}|${String(q.intention || '').trim().toLowerCase()}`;
+    ensureDeenIds();
+    if (Array.isArray(cd.dhikr)) deenData.dhikr = Core.mergeById(deenData.dhikr || [], withIds(cd.dhikr, 'dk', dk), id => isDeleted('deen.dhikr:' + id));
+    if (Array.isArray(cd.quran)) deenData.quran = Core.mergeById(deenData.quran || [], withIds(cd.quran, 'jz', jk), id => isDeleted('deen.quran:' + id));
+    deenListsSig = deenSig(deenData);
+    cloudDeenSig = deenSig({ _stamps: cd._stamps, qada: cd.qada, dhikr: withIds(cd.dhikr, 'dk', dk).filter(x => !isDeleted('deen.dhikr:' + x.id)), quran: withIds(cd.quran, 'jz', jk).filter(x => !isDeleted('deen.quran:' + x.id)) });
+}
+let deenListsSig = '', cloudDeenSig = '';
+function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
     const sig = arr => (arr || []).filter(Boolean).map(x => String(x.id) + ':' + (Number(x.updatedAt) || 0)).sort().join(',');
     return sig(t) + '|' + sig(a) + '|' + sig(g) + '|' + sig(b);
@@ -750,13 +757,21 @@ function mergeCloudCollections(parsed, includeTombstones) {
     tasks = m.tasks; archivedTasks = m.archived;
     if (Array.isArray(parsed.goodHabits)) goodHabits = Core.mergeById(goodHabits, parsed.goodHabits, isDeleted);
     if (Array.isArray(parsed.badHabits)) badHabits = Core.mergeById(badHabits, parsed.badHabits, isDeleted);
-    cloudNeedsOurChanges = budgetSignature(budgetData) !== budgetSignature(parsed.budget || {}) ||
+    cloudNeedsOurChanges = (parsed.deen ? deenListsSig !== cloudDeenSig : false) ||
+        budgetSignature(budgetData) !== budgetSignature(parsed.budget || {}) ||
         historySignature(activityHistory) !== historySignature((parsed.history || []).filter(h => h && !isDeleted(h.id))) ||
         collectionsSignature(tasks, archivedTasks, goodHabits, badHabits) !==
         collectionsSignature((parsed.tasks || []).filter(t => t && !isDeleted(t.id)), (parsed.archivedTasks || []).filter(t => t && !isDeleted(t.id)),
             Array.isArray(parsed.goodHabits) ? parsed.goodHabits.filter(h => h && !isDeleted(h.id)) : goodHabits,
             Array.isArray(parsed.badHabits) ? parsed.badHabits.filter(h => h && !isDeleted(h.id)) : badHabits);
     if (Array.isArray(parsed.history)) activityHistory = Core.mergeHistory(activityHistory || [], parsed.history, isDeleted);
+    mergeDeenLists(parsed);
+    if (parsed.journal && typeof parsed.journal === 'object') journalData = { ...parsed.journal, ...(journalData || {}) };
+    if (parsed.extra) mergeExtra(parsed.extra);
+    if (Array.isArray(parsed.backlog)) {
+        const have = new Set((backlogData || []).map(x => x && x.id));
+        backlogData = [...(backlogData || []), ...parsed.backlog.filter(x => x && !have.has(x.id))].filter(x => x && !isDeleted(x.id));
+    }
     if (parsed.budget && typeof parsed.budget === 'object') {
         if (Core.maxStampInTree(parsed.budget) > maxSeenStamp) maxSeenStamp = Core.maxStampInTree(parsed.budget);
         budgetData = Core.mergeTree(budgetData || {}, parsed.budget, isDeleted);
@@ -766,11 +781,15 @@ function mergeCloudCollections(parsed, includeTombstones) {
 }
 
 // ---- Per-item change stamps: anything that changed since the last save gets updatedAt ----
-const syncShadow = { tasks: new Map(), good: new Map(), bad: new Map(), budget: new Map() };
+const syncShadow = { tasks: new Map(), good: new Map(), bad: new Map(), budget: new Map(), dhikr: new Map(), juz: new Map(), deen: new Map() };
 function shadowKey(o, loc) { const { updatedAt, ...rest } = o || {}; return (loc || '') + JSON.stringify(rest); }
 function resetSyncShadow() {
     syncShadow.tasks = new Map(); syncShadow.good = new Map(); syncShadow.bad = new Map(); syncShadow.budget = new Map();
     Core.stampTree(budgetData, syncShadow.budget, 0, true);
+    syncShadow.dhikr = new Map(); syncShadow.juz = new Map(); syncShadow.deen = new Map();
+    Core.stampTree(deenData, syncShadow.deen, 0, true, '', null, null, Core.DEEN_CFG);
+    (deenData.dhikr || []).forEach(d => d && d.id && syncShadow.dhikr.set(String(d.id), shadowKey(d)));
+    (deenData.quran || []).forEach(q => q && q.id && syncShadow.juz.set(String(q.id), shadowKey(q)));
     (tasks || []).forEach(t => t && t.id != null && syncShadow.tasks.set(String(t.id), shadowKey(t, 'a')));
     (archivedTasks || []).forEach(t => t && t.id != null && syncShadow.tasks.set(String(t.id), shadowKey(t, 'z')));
     (goodHabits || []).forEach(h => h && h.id != null && syncShadow.good.set(String(h.id), shadowKey(h)));
@@ -783,7 +802,7 @@ function noteStamps(...lists) { for (const arr of lists) for (const it of arr ||
 function stampChanges() {
     let now = Date.now();
     noteStamps(tasks, archivedTasks, goodHabits, badHabits);
-    maxSeenStamp = Math.max(maxSeenStamp, Core.maxStampInTree(budgetData));
+    maxSeenStamp = Math.max(maxSeenStamp, Core.maxStampInTree(budgetData), Core.maxStampInTree(deenData, '', Core.DEEN_CFG));
     if (now <= maxSeenStamp) now = maxSeenStamp + 1;
     const run = (map, arr, loc) => (arr || []).forEach(it => {
         if (!it || it.id == null) return;
@@ -792,6 +811,14 @@ function stampChanges() {
     });
     run(syncShadow.tasks, tasks, 'a'); run(syncShadow.tasks, archivedTasks, 'z');
     run(syncShadow.good, goodHabits); run(syncShadow.bad, badHabits);
+    // Dhikr commitments and Juz dedications: stamp changes, tombstone removals.
+    ensureDeenIds();
+    for (const [map, arr, tag] of [[syncShadow.dhikr, deenData.dhikr, 'deen.dhikr'], [syncShadow.juz, deenData.quran, 'deen.quran']]) {
+        const present = new Set((arr || []).filter(x => x && x.id).map(x => String(x.id)));
+        for (const id of [...map.keys()]) if (!present.has(id)) { markDeleted(tag + ':' + id); map.delete(id); }
+        run(map, arr);
+    }
+    if (Core.stampTree(deenData, syncShadow.deen, now, false, '', null, null, Core.DEEN_CFG) && now > maxSeenStamp) maxSeenStamp = now;
     // Budget: changed items/fields get stamped; removed items get a tombstone so the other device drops them too.
     if (Core.stampTree(budgetData, syncShadow.budget, now, false, '', (path, id) => markDeleted(Core.tombKey(path, id))) && now > maxSeenStamp) maxSeenStamp = now;
 }
@@ -2775,6 +2802,12 @@ function renderHabits() { renderGoodHabits(); renderBadHabits(); }
 // DEEN TAB DIRECT LOGGING & RENDERING
 // ==========================================
 function logSwalathDirect() {
+    const forId = document.getElementById('swalath-for')?.value;
+    if (forId) {
+        const idx = (deenData.dhikr || []).findIndex(d => d.id === forId);
+        const amt = parseInt(document.getElementById('swalath-input-amount').value) || 0;
+        if (idx >= 0 && amt > 0) { logDhikrAmount(idx, amt); return; }
+    }
     const input = document.getElementById('swalath-input-amount');
     const amount = parseInt(input ? input.value : 100) || 0;
     if (amount <= 0) return alert("Please enter a valid amount.");
@@ -3052,7 +3085,7 @@ function saveLogEdit() {
             const task = tasks.find(t => t.id === h.taskId);
             if (task) { task.currentTarget = Math.max(0, (task.currentTarget || 0) - delta); task.isCompleted = task.currentTarget <= 0; applyDeenAutomation(task.title, delta); }
             else if (String(h.taskId || '').startsWith('dhikr-')) {
-                const dk2 = deenData.dhikr && deenData.dhikr[parseInt(String(h.taskId).replace('dhikr-', ''))];
+                const dk2 = (h.dhikrId && (deenData.dhikr || []).find(x => x.id === h.dhikrId)) || (deenData.dhikr && deenData.dhikr[parseInt(String(h.taskId).replace('dhikr-', ''))]);
                 if (dk2) { dk2.current = Math.max(0, (dk2.current || 0) + delta); dk2.completed = dk2.current >= dk2.target; }
             }
         } else if (h.actionType === 'deen_swalath') {
@@ -3504,6 +3537,7 @@ if (cachedPrayer && cachedPrayer.date === toDateKey(Date.now())) {
 let deenViewInit = false;
 function renderDeen() {
     if (!deenViewInit) { deenViewInit = true; setDeenView(localStorage.getItem('hisab_deen_view') || 'today'); }
+    try { renderSwalathCommitments(); } catch (e) { console.warn(e); }
     if (prayerTimesData) renderPrayerTimes(); 
     if (!deenData.quranStats) deenData.quranStats = { totalHizb: 0, totalJuz: 0, totalKhatm: 0 };
     if (!deenData.swalathStats) deenData.swalathStats = { total: 0 };
@@ -3569,6 +3603,58 @@ function renderDeen() {
     renderDeenZakatSummary();
 }
 
+// Put the cursor in a field just after a form opens, unless the user already tapped into another field.
+function focusSoon(id) {
+    setTimeout(() => {
+        const el = document.getElementById(id); if (!el) return;
+        const a = document.activeElement, box = el.closest('.modal-content') || document.body;
+        if (a && a !== el && box.contains(a) && a.matches('input, select, textarea')) return;
+        el.focus();
+    }, 60);
+}
+// ---------- Stable ids for dhikr commitments and Juz dedications ----------
+// Ids are derived from the item's content the first time, so a phone and a PC that both
+// hold the same older item give it the same id and it is never duplicated or lost.
+function deenItemId(prefix, text) {
+    let h = 2166136261;
+    for (const ch of String(text)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return prefix + h.toString(36);
+}
+function ensureDeenIds() {
+    let changed = false;
+    const seen = new Set();
+    const fix = (arr, prefix, keyOf) => (arr || []).forEach(it => {
+        if (!it || typeof it !== 'object') return;
+        if (!it.id || seen.has(it.id)) {
+            let base = deenItemId(prefix, keyOf(it)), id = base, n = 1;
+            while (seen.has(id)) id = base + '-' + (++n);
+            it.id = id; changed = true;
+        }
+        seen.add(it.id);
+    });
+    fix(deenData.dhikr, 'dk', d => `${String(d.name || '').trim().toLowerCase()}|${String(d.intention || '').trim().toLowerCase()}|${d.target || ''}`);
+    fix(deenData.quran, 'jz', q => `${q.juz}|${String(q.intention || '').trim().toLowerCase()}`);
+    return changed;
+}
+// Swalath commitments are dhikr whose name is a form of swalath (salawat, durood…).
+const SWALATH_RE = /swal|salaw|salat\s*(?:ala|'?ala)|durood|darood|durud|salawat/i;
+function swalathCommitments() { return (deenData.dhikr || []).map((d, i) => ({ d, i })).filter(x => SWALATH_RE.test(x.d.name || '')); }
+function renderSwalathCommitments() {
+    const box = document.getElementById('swalath-commitments'), sel = document.getElementById('swalath-for');
+    const list = swalathCommitments();
+    if (box) box.innerHTML = list.length ? `<div class="sc-head">Your swalath intentions</div>` + list.map(({ d, i }) => {
+        const pct = d.target ? Math.min(100, Math.round((d.current / d.target) * 100)) : 0;
+        return `<div class="sc-row"><div class="sc-top"><span class="sc-name">${escapeHTML(d.intention || d.name)}</span><span class="sc-num">${Number(d.current || 0).toLocaleString()}${d.target ? ' / ' + Number(d.target).toLocaleString() : ''}</span></div>${d.target ? `<div class="mini-bar"><span style="width:${pct}%"></span></div>` : ''}${d.completed ? '<div class="sc-done">Completed</div>' : ''}</div>`;
+    }).join('') : `<div class="muted" style="font-size:12.5px; margin-top:8px;">To count swalath for someone, add it under <b>Commit to a dhikr</b> below with a name like "Swalath" and the person in Intention.</div>`;
+    if (sel) {
+        const keep = sel.value;
+        const open = list.filter(x => !x.d.completed);
+        sel.innerHTML = `<option value="">General</option>` + open.map(({ d }) => `<option value="${escapeHTML(d.id)}">For ${escapeHTML(d.intention || d.name)}</option>`).join('');
+        sel.value = open.some(x => x.d.id === keep) ? keep : '';
+        document.getElementById('swalath-for-wrap').style.display = open.length ? '' : 'none';
+    }
+}
+
 // ---------- Deen sub-tabs ----------
 function setDeenView(v) {
     if (!['today', 'quran', 'dhikr', 'qada', 'zakat'].includes(v)) v = 'today';
@@ -3598,19 +3684,22 @@ function renderDeenToday(todayKey, map, goals) {
         + tile('Qada', qada, qada ? 'to make up' : 'all caught up', 'qada');
 }
 function updateQada(prayer, amount) { deenData.qada[prayer] += amount; if(deenData.qada[prayer] < 0) deenData.qada[prayer] = 0; saveData(); renderDeen(); }
-function addDhikr() { const name = document.getElementById('dhikr-name').value.trim(); const target = parseInt(document.getElementById('dhikr-target').value); const intention = document.getElementById('dhikr-intention').value.trim(); const deadline = document.getElementById('dhikr-deadline').value; const startEl = document.getElementById('dhikr-start'); const start = Math.max(0, parseInt(startEl && startEl.value) || 0); if (!name || !target || target <= 0) return alert("Please provide a valid Dhikr name and target number."); deenData.dhikr.push({ name, target, current: Math.min(start, target), intention, deadline, completed: start >= target }); if (startEl) startEl.value = ''; document.getElementById('dhikr-name').value = ''; document.getElementById('dhikr-target').value = ''; document.getElementById('dhikr-intention').value = ''; document.getElementById('dhikr-deadline').value = ''; saveData(); renderDeen(); }
+function addDhikr() { const name = document.getElementById('dhikr-name').value.trim(); const target = parseInt(document.getElementById('dhikr-target').value); const intention = document.getElementById('dhikr-intention').value.trim(); const deadline = document.getElementById('dhikr-deadline').value; const startEl = document.getElementById('dhikr-start'); const start = Math.max(0, parseInt(startEl && startEl.value) || 0); if (!name || !target || target <= 0) return alert("Please provide a valid Dhikr name and target number."); deenData.dhikr.push({ id: 'dk' + Date.now().toString(36), name, target, current: Math.min(start, target), intention, deadline, completed: start >= target }); if (startEl) startEl.value = ''; document.getElementById('dhikr-name').value = ''; document.getElementById('dhikr-target').value = ''; document.getElementById('dhikr-intention').value = ''; document.getElementById('dhikr-deadline').value = ''; saveData(); renderDeen(); }
 function logDhikr(index) { 
     const amount = parseInt(document.getElementById(`dhikr-input-${index}`).value) || 0; 
-    if (amount <= 0) return; 
+    logDhikrAmount(index, amount);
+}
+function logDhikrAmount(index, amount) {
+    if (amount <= 0 || !deenData.dhikr[index]) return; 
     deenData.dhikr[index].current += amount; 
     if (deenData.dhikr[index].current >= deenData.dhikr[index].target) { deenData.dhikr[index].current = deenData.dhikr[index].target; deenData.dhikr[index].completed = true; } 
     applyDeenAutomation(deenData.dhikr[index].name, amount);
-    let newLog = { id: Date.now().toString(), taskId: 'dhikr-'+index, category: 'deen', timestamp: Date.now(), title: "Dhikr: " + deenData.dhikr[index].name, actionType: 'complete', amount: amount };
+    let newLog = { id: Date.now().toString(), taskId: 'dhikr-' + index, dhikrId: deenData.dhikr[index].id, category: 'deen', timestamp: Date.now(), title: "Dhikr: " + deenData.dhikr[index].name, actionType: 'complete', amount: amount };
     activityHistory.push(newLog); syncToGoogleSheets(newLog);
     saveData(); renderDeen(); 
 }
 function deleteDhikr(index) { if (confirm("Delete this committed Dhikr?")) { deenData.dhikr.splice(index, 1); saveData(); renderDeen(); } }
-function addJuzIntention() { const val = document.getElementById('juz-select').value; const intention = document.getElementById('juz-intention').value.trim(); if(!val) return alert("Please select a Juz."); if(deenData.quran.find(q => q.juz == val && !q.completed)) return alert("An active intention for this Juz already exists!"); deenData.quran.push({ juz: parseInt(val), intention: intention, completed: false }); document.getElementById('juz-select').value = ''; document.getElementById('juz-intention').value = ''; saveData(); renderDeen(); }
+function addJuzIntention() { const val = document.getElementById('juz-select').value; const intention = document.getElementById('juz-intention').value.trim(); if(!val) return alert("Please select a Juz."); if(deenData.quran.find(q => q.juz == val && !q.completed)) return alert("An active intention for this Juz already exists!"); deenData.quran.push({ id: 'jz' + Date.now().toString(36), juz: parseInt(val), intention: intention, completed: false }); document.getElementById('juz-select').value = ''; document.getElementById('juz-intention').value = ''; saveData(); renderDeen(); }
 function completeJuz(index) { 
     deenData.quran[index].completed = true; 
     let newLog = { id: Date.now().toString(), taskId: 'juz-'+index, category: 'deen', timestamp: Date.now(), title: "Completed Juz " + deenData.quran[index].juz, actionType: 'complete', amount: 1 };
@@ -3773,7 +3862,7 @@ function openDebtModal(name, type, editId) {
     hijriHint('debt-date', 'debt-hijri');
     fillAccountSelect('debt-account', 'debt-acct-wrap', ed && ed.accountId);
     openModal('debt-modal');
-    setTimeout(() => document.getElementById(name ? 'debt-amount' : 'debt-desc')?.focus(), 60);
+    focusSoon(name ? 'debt-amount' : 'debt-desc');
 }
 function debtNameTyped() {
     const name = document.getElementById('debt-desc').value;
@@ -3902,7 +3991,7 @@ function openPersonPay(personId, dir, onlyId) {
     document.getElementById('person-pay-amount').dataset.full = pending;
     document.getElementById('person-pay-date').value = toDateKey(Date.now());
     openModal('person-pay-modal');
-    setTimeout(() => document.getElementById('person-pay-amount')?.focus(), 60);
+    focusSoon('person-pay-amount');
 }
 function fillPersonPayFull() { const el = document.getElementById('person-pay-amount'); el.value = el.dataset.full || ''; }
 function savePersonPay() {
@@ -4174,7 +4263,7 @@ function chooseContact(name, phone) {
     pickedContact = { name: nameEl.value, phone: phEl.value, at: Date.now() };
     closeModal('contact-modal');
     if (name) showToast(phone ? `${name} · ${phone}` : name, '👤');
-    setTimeout(() => document.getElementById('debt-amount')?.focus(), 60);
+    focusSoon('debt-amount');
 }
 // Returning from the phone's contact screen triggers a cloud sync; make sure the picked contact stays in the form.
 function reapplyPickedContact() {
@@ -4303,7 +4392,7 @@ function openExpenseModal(id) {
     hijriHint('expense-date', 'expense-hijri');
     fillAccountSelect('expense-account', 'expense-acct-wrap', e && e.accountId);
     openModal('expense-modal');
-    if (!e) setTimeout(() => document.getElementById('expense-desc')?.focus(), 60);
+    if (!e) focusSoon('expense-desc');
 }
 function openIncomeModal(opts = {}) {
     if (!Array.isArray(budgetData.income)) budgetData.income = [];
@@ -4323,7 +4412,7 @@ function openIncomeModal(opts = {}) {
     document.getElementById('income-repeat-row').style.display = r || ed ? 'none' : '';
     document.getElementById('income-modal-title').innerText = ed ? 'Edit income' : r ? `Log ${r.name}` : (opts.recurring ? 'Add monthly income' : 'Add income');
     openModal('income-modal');
-    setTimeout(() => document.getElementById('income-amount')?.focus(), 60);
+    focusSoon('income-amount');
 }
 function saveIncome() {
     if (!Array.isArray(budgetData.income)) budgetData.income = [];
@@ -7748,7 +7837,7 @@ function applyRecovery() {
             d.completed = d.current >= d.target;
         } else {
             const target = tgtIn > 0 ? tgtIn : total;
-            deenData.dhikr.push({ name, target, current: Math.min(total, target), intention, deadline: '', completed: total >= target });
+            deenData.dhikr.push({ id: 'dk' + Date.now().toString(36) + i, name, target, current: Math.min(total, target), intention, deadline: '', completed: total >= target });
             idx = deenData.dhikr.length - 1;
         }
         indexByName[name.toLowerCase()] = idx;
@@ -7767,7 +7856,7 @@ function applyRecovery() {
     });
     // 3) Juz completions
     recoverRows.filter(r => r.kind === 'juz').forEach(r => {
-        if (!deenData.quran.some(q => q.juz === r.juz && q.completed)) deenData.quran.push({ juz: r.juz, intention: '', completed: true });
+        if (!deenData.quran.some(q => q.juz === r.juz && q.completed)) deenData.quran.push({ id: 'jz' + Date.now().toString(36) + r.juz, juz: r.juz, intention: '', completed: true });
     });
     // 4) Totals: recompute from the full history; only ever raise them
     const swRe = /swalath|salawat|salawaat|darood|durood/i;

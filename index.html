@@ -458,10 +458,15 @@
                     <span class="muted" style="font-size:13.5px;">Total</span>
                     <span class="big-figure" style="color:var(--brand)" id="deen-total-swalath">0</span>
                 </div>
+                <div id="swalath-for-wrap" style="display:none; margin-bottom:8px;">
+                    <label class="field-label" for="swalath-for">Count towards</label>
+                    <select id="swalath-for"></select>
+                </div>
                 <div class="inline-form">
                     <input type="number" id="swalath-input-amount" value="100" min="1" inputmode="numeric">
                     <button onclick="logSwalathDirect()">Log</button>
                 </div>
+                <div id="swalath-commitments"></div>
             </div>
 
         <div class="card">

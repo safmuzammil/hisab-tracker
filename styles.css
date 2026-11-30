@@ -1089,3 +1089,12 @@ button.tx-row:hover { background: var(--surface-2); filter: none; }
 .mr-bar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zk-set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .zk-set-grid input, .zk-set-grid select { margin-bottom: 0; }
+
+/* Swalath intentions inside the swalath counter */
+#swalath-commitments .sc-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; }
+#swalath-commitments .sc-row { padding: 8px 0; border-top: 1px solid var(--border); }
+#swalath-commitments .sc-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+#swalath-commitments .sc-name { font-weight: 650; }
+#swalath-commitments .sc-num { font-family: var(--mono); color: var(--brand); white-space: nowrap; }
+#swalath-commitments .mini-bar { margin-top: 6px; }
+#swalath-commitments .sc-done { font-size: 11.5px; color: var(--green); margin-top: 3px; }

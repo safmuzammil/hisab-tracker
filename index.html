@@ -948,6 +948,11 @@
             <input type="text" id="debt-for-name" placeholder="Their name" list="people-datalist" autocomplete="off">
             <div class="field-hint" id="debt-for-hint"></div>
         </div>
+        <div id="debt-src-wrap" style="display:none;">
+            <label class="field-label" for="debt-src">Where did this money come from?</label>
+            <select id="debt-src" onchange="debtSrcChanged()"></select>
+            <div class="field-hint" id="debt-src-hint"></div>
+        </div>
         <div class="acct-pick" id="debt-acct-wrap"><label class="field-label" for="debt-account" id="debt-account-label">Received into</label><select id="debt-account"></select></div>
         <div class="field-hint" id="debt-edit-hint" style="display:none;"></div>
         <div class="modal-actions">

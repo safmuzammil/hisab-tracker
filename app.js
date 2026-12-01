@@ -524,6 +524,52 @@ function runBudgetRepair() {
     setTimeout(() => showToast(`Fixed your budget: ${r.removed.length ? `${r.removed.length} wrong expense${r.removed.length === 1 ? '' : 's'} removed` : ''}${r.removed.length && bits.length ? ', ' : ''}${bits.length ? bits.join(', ') + ' restored' : ''}.`, '🛠️'), 900);
     return true;
 }
+// ---------- Email link scanners ----------
+// Mail apps and Gmail's safety check open every link in an email to test it. The evening email
+// has a 1-click link for each task, habit and dhikr, so a scan "taps" all of them within a few
+// seconds — completing every task, logging a sin AND a clean day at once. Such bursts are ignored.
+const SHEET_ONLY_TITLE = /^(Clean Day\b|Swalath$|Quran Hizb$|Qada:)/i;
+function scanBursts(entries) {
+    const list = entries.filter(e => e && SHEET_PULL_TYPES.has(e.actionType)).slice().sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
+    const groups = []; let g = [];
+    for (const e of list) {
+        if (g.length && Number(e.timestamp) - Number(g[g.length - 1].timestamp) > 5000) { groups.push(g); g = []; }
+        g.push(e);
+    }
+    if (g.length) groups.push(g);
+    return groups.filter(grp => {
+        if (grp.length < 4) return false;
+        const types = new Set(grp.map(e => e.actionType));
+        const fromMail = grp.some(e => SHEET_ONLY_TITLE.test(String(e.title || '')));
+        const contradicts = types.has('bad') && grp.some(e => /^Clean Day/i.test(String(e.title || '')));
+        return contradicts || (fromMail && types.size >= 3);
+    });
+}
+// Take back what an earlier version imported from such scans.
+function undoEmailScans() {
+    const bursts = scanBursts(activityHistory.filter(h => !isDeleted(h.id)));
+    if (!bursts.length) return 0;
+    const today = toDateKey(Date.now());
+    let n = 0, sw = 0, hz = 0;
+    for (const grp of bursts) for (const e of grp) {
+        const amt = Number(e.amount) || 0;
+        if (e.actionType === 'complete') {
+            const t = tasks.find(x => x.id === e.taskId) || tasks.find(x => (x.title || '').trim().toLowerCase() === String(e.title || '').replace(/^Completed:\s*/i, '').trim().toLowerCase());
+            if (t && toDateKey(Number(e.timestamp)) === today) { t.currentTarget = (Number(t.currentTarget) || 0) + (amt || 1); t.isCompleted = t.currentTarget <= 0; if (t.isMaxOnceDaily) t.lastCompletedDay = ''; }
+        } else if (e.actionType === 'deen_swalath') { deenData.swalathStats = deenData.swalathStats || { total: 0 }; deenData.swalathStats.total = Math.max(0, (deenData.swalathStats.total || 0) - amt); sw++; }
+        else if (e.actionType === 'deen_hizb') { const q = deenData.quranStats = deenData.quranStats || { totalHizb: 0 }; q.totalHizb = Math.max(0, (q.totalHizb || 0) - amt); q.totalJuz = Math.floor(q.totalHizb / 2); q.totalKhatm = Math.floor(q.totalHizb / 60); hz++; }
+        else if (e.actionType === 'deen_qada') { const pr = String(e.title || '').replace(/^Qada:\s*/i, '').trim(); if (deenData.qada && deenData.qada[pr] !== undefined) deenData.qada[pr] = Math.max(0, deenData.qada[pr] - (amt || 1)); }
+        else if (e.actionType === 'bad') { const nm = String(e.title || '').replace(/^Logged Bad:\s*/i, '').trim().toLowerCase(); const h = badHabits.find(x => x.id === e.taskId) || badHabits.find(x => (x.title || '').trim().toLowerCase() === nm); if (h) h.annualCount = Math.max(0, (h.annualCount || 0) - (amt || 1)); }
+        markDeleted(e.id); n++;
+    }
+    const ids = new Set(bursts.flat().map(e => String(e.id)));
+    activityHistory = activityHistory.filter(h => !ids.has(String(h.id)));
+    // these counters sync by "largest wins"; mark them as corrected so the lower number is kept everywhere
+    if (sw || hz) deenData.counterResets = { ...(deenData.counterResets || {}), ...(sw ? { swalath: Date.now() } : {}), ...(hz ? { hizb: Date.now() } : {}) };
+    setTimeout(() => showToast(`Removed ${n} entr${n === 1 ? 'y' : 'ies'} that an email safety scan "clicked" for you (tasks, habits, swalath).`, '🛠️'), 1200);
+    return n;
+}
+
 // Log types the app itself creates; only Email replies / 1-click links should come from the Sheet.
 const SHEET_PULL_TYPES = new Set(['complete', 'expense', 'good', 'bad', 'deen_swalath', 'deen_hizb', 'deen_qada']);
 
@@ -549,7 +595,10 @@ async function syncFromGoogleSheets() {
         for (const h of activityHistory) knownIds.add(String(h.id));
         for (const e of budgetData.expenses || []) { knownIds.add(String(e.id)); knownIds.add(String(Number(e.id) + 1)); }
         newLogs = newLogs.filter(l => l && l.id && SHEET_PULL_TYPES.has(l.actionType) && !knownIds.has(String(l.id)) && !isDeleted(l.id));
-        if (!newLogs.length) { localStorage.setItem('hisab_last_sheet_sync', Date.now().toString()); return; }
+        // a link scanner opening every link in the email is not you
+        const scanned = new Set(scanBursts(newLogs.map(l => ({ ...l, timestamp: Number(l.timestamp) || 0 }))).flat().map(l => String(l.id)));
+        if (scanned.size) { scanned.forEach(id => markDeleted(id)); newLogs = newLogs.filter(l => !scanned.has(String(l.id))); console.info(`Ignored ${scanned.size} email entries opened by a link scanner`); }
+        if (!newLogs.length) { localStorage.setItem('hisab_last_sheet_sync', Date.now().toString()); if (scanned.size) saveData(); return; }
 
         let hasNew = false;
         newLogs.forEach(log => {
@@ -605,6 +654,7 @@ async function syncFromGoogleSheets() {
                 const sinName = (log.title || '').replace(/^Logged Bad:\s*/i, '').trim().toLowerCase();
                 const matchedHabit = badHabits.find(h => (h.title || '').trim().toLowerCase() === sinName);
                 if (matchedHabit) {
+                    logEntry.taskId = matchedHabit.id;
                     matchedHabit.annualCount = (matchedHabit.annualCount || 0) + (Number(log.amount) || 1);
                 }
             }
@@ -615,14 +665,18 @@ async function syncFromGoogleSheets() {
                 const matchedTask = tasks.find(t => (t.title || '').trim().toLowerCase() === taskTitle);
                 if (matchedTask) {
                     logEntry.taskId = matchedTask.id; logEntry.taskType = matchedTask.type; logEntry.fulfilledDateKey = toDateKey(logEntry.timestamp);
-                    matchedTask.lastCompletedDay = new Date(logEntry.timestamp).toDateString();
-                    matchedTask.currentTarget = Math.max(0, (matchedTask.currentTarget || 0) - (Number(log.amount) || 1));
-                    if (matchedTask.currentTarget <= 0) matchedTask.isCompleted = true;
+                    // an old email action counts for the day it was done, not for today
+                    if (toDateKey(logEntry.timestamp) === toDateKey(Date.now())) {
+                        matchedTask.lastCompletedDay = new Date(logEntry.timestamp).toDateString();
+                        matchedTask.currentTarget = Math.max(0, (matchedTask.currentTarget || 0) - (Number(log.amount) || 1));
+                        if (matchedTask.currentTarget <= 0) matchedTask.isCompleted = true;
+                    }
                 }
             }
         });
 
         if (hasNew) {
+            undoEmailScans(); // a scan split across two pulls
             localStorage.setItem('hisab_last_sheet_sync', Date.now().toString());
             saveData();
             render();
@@ -873,6 +927,7 @@ function listenToFirebase() {
                 let legacyChanged = migrateLegacyTasks();
                 let autoChanged = processAutomaticPenalties();
                 if (runBudgetRepair()) legacyChanged = true;
+                if (undoEmailScans()) legacyChanged = true;
                 if (legacyChanged || autoChanged) {
                     saveData();
                 } else {
@@ -890,6 +945,7 @@ function listenToFirebase() {
             let legacyChanged = migrateLegacyTasks();
             let autoChanged = processAutomaticPenalties(); 
             if (runBudgetRepair()) legacyChanged = true;
+                if (undoEmailScans()) legacyChanged = true;
             
             if (legacyChanged || autoChanged) { saveData(); }
             else { saveDataLocallyOnly(); }
@@ -920,7 +976,7 @@ async function triggerCloudSyncNow(silent = false) {
                 applyCloudPayload(cloudData);
                 setLastCloudRev(cloudData.rev);
                 lastModifiedLocal = Math.max(lastModifiedLocal, cloudData.lastModified || 0);
-                if (runBudgetRepair()) saveData(); else saveDataLocallyOnly();
+                if (runBudgetRepair() | undoEmailScans()) saveData(); else saveDataLocallyOnly();
                 if (cloudNeedsOurChanges) { cloudNeedsOurChanges = false; syncDataToFirebase(); }
                 render();
                 setSyncIndicator('synced', 'Synced');
@@ -7141,7 +7197,7 @@ onAuthStateChanged(auth, async (user) => {
         hasInitialCloudSync = true;
         migrateLegacyTasks();
         processAutomaticPenalties(); 
-        if (runBudgetRepair()) saveData();
+        if (runBudgetRepair() | undoEmailScans()) saveData();
         render();
         syncFromGoogleSheets();
     }

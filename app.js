@@ -7089,13 +7089,15 @@ if (window.history && window.history.replaceState) {
     history.replaceState({ tab: 'dashboard', root: true }, '', '#dashboard');
 }
 
-if (savedTab !== 'dashboard') {
-    switchTab(savedTab, null, true);
-} else {
-    switchTab('dashboard', null, false);
-}
-
-handleIncomingShare();
+// Restore the last tab only after the whole module has loaded: tabs further down the file
+// (like Read) keep their state in variables that don't exist until then.
+setTimeout(() => {
+    try {
+        if (savedTab !== 'dashboard') switchTab(savedTab, null, true);
+        else switchTab('dashboard', null, false);
+    } catch (e) { console.error('Could not reopen the last tab', e); try { switchTab('dashboard', null, false); } catch (e2) { } }
+    handleIncomingShare();
+}, 0);
 setTimeout(checkWeeklyReportPrompt, 1500);
 
 // Initialize Firebase Auth Listener safely after all state & functions are defined

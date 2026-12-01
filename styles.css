@@ -1316,3 +1316,9 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .ai-row select { width: auto; flex: 0 0 auto; }
 .ai-quick { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(127,127,127,.1)); font-size: 14px; }
 .ai-quick[hidden] { display: none; }
+.dc-simple { margin: 2px 0 4px; }
+.dc-simple[dir="rtl"] .dc-def { font-family: 'Noto Naskh Arabic', 'Amiri', serif; font-size: 16px; line-height: 1.7; }
+.ai-gem-setup { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ai-gem-setup[hidden] { display: none; }
+.gem-row { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+@media (max-width: 480px) { .gem-row { grid-template-columns: 1fr; } }

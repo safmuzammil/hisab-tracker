@@ -9360,7 +9360,7 @@ async function wiktionaryDefs(word, lang) {
 }
 // Arabic words carry prefixes (و ف ب ك ل ال) the dictionaries don't list: try the plain forms too.
 function arabicCandidates(w) {
-    const base = w.replace(TASHKEEL, '').replace(/[أإآ]/g, m => m);
+    const base = w.replace(TASHKEEL, '').replace(/ٱ/g, 'ا');
     const c = [base];
     const add = x => { if (x && x.length >= 2 && !c.includes(x)) c.push(x); };
     let x = base.replace(/^[وف]/, ''); add(x);
@@ -9371,29 +9371,93 @@ function arabicCandidates(w) {
     add(base.replace(/(ها|هم|هن|هما|كم|كن|نا|ه|ك|ي)$/, ''));
     return c.slice(0, 5);
 }
+// Wiktionary pages as plain lines: "#" lines are meanings, "#:" lines are examples.
+function wikiClean(t) {
+    return String(t || '')
+        .replace(/\[\[(?:File|Image|ملف|صورة):[^\]]*\]\]/gi, '')
+        .replace(/\{\{[^{}]*\}\}/g, '').replace(/\{\{[^{}]*\}\}/g, '')
+        .replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]*)\]\]/g, '$1')
+        .replace(/'{2,}/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').replace(/^[\s.،,;:]+/, '').trim();
+}
+async function wikiText(host, page) {
+    try {
+        const r = await fetch(`https://${host}/w/api.php?action=parse&page=${encodeURIComponent(page)}&prop=wikitext&format=json&origin=*&redirects=1`);
+        if (!r.ok) return '';
+        const j = await r.json(); return (j.parse && j.parse.wikitext && j.parse.wikitext['*']) || '';
+    } catch (e) { return ''; }
+}
+// Simple English Wiktionary: meanings written for learners.
+async function simpleEnglishDefs(word, hops = 0) {
+    const txt = await wikiText('simple.wiktionary.org', word); if (!txt) return null;
+    const defs = []; let pos = '';
+    for (const line of txt.split('\n')) {
+        const h = line.match(/^==+\s*([^=]+?)\s*==+/); if (h) { pos = h[1]; continue; }
+        if (!/^#(?![:*])/.test(line)) continue;
+        const of = line.match(/\{\{[^|}]*\bof\|([^|}]+)/i);
+        if (of && hops < 1) { const base = await simpleEnglishDefs(of[1].trim(), hops + 1); if (base) return Object.assign(base, { note: `${wikiClean(line.slice(1).replace(/\{\{([^|}]*)\|([^|}]+)[^}]*\}\}/, '$1 $2')).replace(/\s+/g, ' ')}` }); continue; }
+        const t = wikiClean(line.slice(1)); if (t && t.length > 2 && defs.length < 3 && !/^(Pronunciation|Related)/i.test(pos)) defs.push({ pos, t });
+    }
+    return defs.length ? { defs, word } : null;
+}
+// Arabic Wiktionary: meanings in Arabic. Follows the "see also" / list pages to the voweled entry.
+async function arabicDefs(word, hops = 0) {
+    let txt = await wikiText('ar.wiktionary.org', word); if (!txt) return null;
+    const cut = txt.search(/==\s*\{\{اللغة\|(?!عربية)/); const arPart = cut > 0 ? txt.slice(0, cut) : txt;
+    const defs = [];
+    for (const line of arPart.split('\n')) { if (/^#(?![:*])/.test(line)) { const t = wikiClean(line.slice(1)); if (t && defs.length < 3) defs.push({ pos: '', t }); } }
+    if (defs.length) return { defs, word };
+    if (hops >= 2) return null;
+    const plain = word.replace(TASHKEEL, '');
+    const links = [...arPart.matchAll(/\{\{(?:أيضا|:)\|?([^|}]+)/g), ...arPart.matchAll(/^\*\s*\[\[([^\]|]+)/gm), ...arPart.matchAll(/\{\{:([^|}]+)\}\}/g)].map(m => m[1].trim()).filter(Boolean);
+    const seen = new Set();
+    for (const l of links.sort((a, b) => (b.replace(TASHKEEL, '') === plain) - (a.replace(TASHKEEL, '') === plain))) {
+        if (seen.has(l) || l === word) continue; seen.add(l);
+        const d = await arabicDefs(l, hops + 1); if (d) return d;
+        if (seen.size >= 3) break;
+    }
+    return null;
+}
+function simpleStems(w) {
+    const c = [];
+    const add = x => { if (x && x.length > 2 && x !== w && !c.includes(x)) c.push(x); };
+    if (/ies$/.test(w)) add(w.replace(/ies$/, 'y'));
+    if (/es$/.test(w)) add(w.replace(/es$/, ''));
+    if (/s$/.test(w)) add(w.replace(/s$/, ''));
+    if (/ied$/.test(w)) add(w.replace(/ied$/, 'y'));
+    if (/ed$/.test(w)) { add(w.replace(/d$/, '')); add(w.replace(/ed$/, '')); }
+    if (/ing$/.test(w)) { add(w.replace(/ing$/, '')); add(w.replace(/ing$/, 'e')); }
+    if (/ly$/.test(w)) add(w.replace(/ly$/, ''));
+    return c.slice(0, 3);
+}
 async function lookupWord(word) {
     const ar = isArabic(word), w = ar ? word.replace(TASHKEEL, '') : word.toLowerCase();
     const key = (ar ? 'ar:' : 'en:') + w; if (lookCache.has(key)) return lookCache.get(key);
-    const res = { word, gloss: '', ph: '', defs: [], src: '' };
+    const res = { word, gloss: '', ph: '', defs: [], src: '', simple: [], simpleSrc: '' };
     if (ar) {
+        // simple Arabic meaning (Arabic Wiktionary), alongside the English one
+        const simpleAr = (async () => { for (const c of arabicCandidates(w)) { const d = await arabicDefs(c); if (d) { res.simple = d.defs; res.simpleSrc = 'ويكاموس' + (d.word.replace(TASHKEEL, '') !== w ? ` · ${d.word}` : ''); return; } } })();
+
         const [gloss] = await Promise.all([quickTranslate(w), (async () => {
             for (const c of arabicCandidates(w)) { const d = await wiktionaryDefs(c, 'ar'); if (d.length) { res.defs = d; res.src = 'Wiktionary' + (c !== w ? ` (${c})` : ''); break; } }
         })()]);
         res.gloss = gloss;
+        await simpleAr;
     } else if (w.split(/\s+/).length === 1) {
+        for (const c of [w, ...simpleStems(w)]) { const d = await simpleEnglishDefs(c); if (d) { res.simple = d.defs; res.simpleSrc = 'Simple English Wiktionary' + (d.word !== w ? ` · ${d.word}` : '') ; res.note = d.note || ''; break; } }
         try {
             const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`);
             if (r.ok) { const j = await r.json(), e = j[0] || {}; res.ph = e.phonetic || ((e.phonetics || []).find(p => p.text) || {}).text || ''; for (const m of (e.meanings || [])) for (const d of (m.definitions || []).slice(0, 2)) if (res.defs.length < 4) res.defs.push({ pos: m.partOfSpeech || '', t: d.definition || '' }); res.src = 'Dictionary'; }
         } catch (e) { }
         if (!res.defs.length) { res.defs = await wiktionaryDefs(w, 'en'); if (res.defs.length) res.src = 'Wiktionary'; }
     }
-    if (!res.defs.length && !res.gloss) {
+    if (!res.defs.length && !res.gloss && !res.simple.length) {
         try {
             const r = await fetch(`https://${ar ? 'ar' : 'en'}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(w.replace(/\s+/g, '_'))}`);
             if (r.ok) { const j = await r.json(); if (j.extract && j.type !== 'disambiguation') { res.defs = [{ pos: '', t: j.extract.slice(0, 260) + (j.extract.length > 260 ? '…' : '') }]; res.src = 'Wikipedia'; } }
         } catch (e) { }
     }
     if (!ar && !res.defs.length) res.gloss = '';
+    if (!ar && res.simple.length) { res.defs = []; res.src = ''; } // the simple meaning is enough; the full dictionary is a tap away
     lookCache.set(key, res);
     return res;
 }
@@ -9421,15 +9485,18 @@ async function showLookupCard(word, rect, ctx) {
     lookCtx = Object.assign({ word: w, sentence: '', src: null, label: '' }, ctx || {});
     card.classList.remove('wide');
     card.hidden = false; card.dataset.kind = lookCtx.fromSelection ? 'sel' : 'word'; // a selection's card goes when the selection does
-    const links = `<a href="${ar ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w.replace(TASHKEEL, ''))}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + w)}`}" target="_blank" rel="noopener">Dictionary ↗</a>${lookCtx.sentence && (ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(lookCtx.sentence)) ? `<a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a>` : ''}<a href="#" onclick="askAboutWord(); return false;">✨ Ask ${AI_SITES[aiSite()].name}</a>`;
+    const links = `<a href="${ar ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w.replace(TASHKEEL, ''))}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + w)}`}" target="_blank" rel="noopener">Dictionary ↗</a>${lookCtx.sentence && (ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(lookCtx.sentence)) ? `<a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a>` : ''}<a href="#" onclick="askAboutWord(); return false;">✨ Ask ${escapeHTML(siteLabel(lookCtx.sentence || lookCtx.word))}</a>`;
     card.innerHTML = `<div class="dc-word${ar ? ' dc-arw' : ''}" dir="auto">${escapeHTML(w)}</div><div class="dc-body muted">Looking up…</div><div class="dc-sent" hidden></div><div class="dc-links">${links}</div>`;
     placeCard(card, rect);
     const res = await lookupWord(w);
     if (card.hidden || lookCtx.word !== w) return;
+    const simple = res.simple && res.simple.length ? `<div class="dc-simple" dir="${ar ? 'rtl' : 'auto'}" ${ar ? 'lang="ar"' : ''}>${res.simple.map(d => `<div class="dc-def">${d.pos && !ar ? `<i>${escapeHTML(d.pos.toLowerCase())}</i> ` : ''}${escapeHTML(d.t)}</div>`).join('')}<div class="dc-src">${escapeHTML(res.simpleSrc)}</div></div>` : '';
     const body = (res.ph ? `<div class="dc-ph">${escapeHTML(res.ph)}</div>` : '')
-        + (res.gloss ? `<div class="dc-gloss">${escapeHTML(res.gloss)}</div>` : '')
-        + res.defs.map(d => `<div class="dc-def" dir="auto">${d.pos ? `<i>${escapeHTML(d.pos.toLowerCase())}</i> ` : ''}${escapeHTML(d.t)}</div>`).join('')
-        + (res.src ? `<div class="dc-src">${escapeHTML(res.src)}</div>` : '');
+        + simple
+        + (res.note ? `<div class="dc-src">${escapeHTML(res.note)}</div>` : '')
+        + (res.gloss ? `${simple ? '<div class="dc-src" style="margin-top:6px;">In English</div>' : ''}<div class="dc-gloss">${escapeHTML(res.gloss)}</div>` : '')
+        + (ar && res.simple.length ? [] : res.defs).map(d => `<div class="dc-def" dir="auto">${d.pos ? `<i>${escapeHTML(d.pos.toLowerCase())}</i> ` : ''}${escapeHTML(d.t)}</div>`).join('')
+        + (res.src && !(ar && res.simple.length) ? `<div class="dc-src">${escapeHTML(res.src)}</div>` : '');
     if (!body && ctx && ctx.fromSelection && !ar && w.includes(' ')) { card.hidden = true; return; } // a short phrase with no entry: the popup is enough
     card.querySelector('.dc-body').outerHTML = body ? `<div class="dc-body">${body}</div>` : `<div class="dc-body muted">No meaning found. Try the dictionary or Ask Gemini.</div>`;
     placeCard(card, rect);
@@ -9482,7 +9549,7 @@ async function showLookupPanel(info) {
     card.innerHTML = `<div class="dc-quote" dir="auto">${escapeHTML(t.length > 160 ? t.slice(0, 160) + '…' : t)}</div>
         ${ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(t) ? `<div class="dc-sent"><span class="muted">Translating…</span></div>` : ''}
         <div class="dc-wiki"><span class="muted">Searching Wikipedia…</span></div>
-        <div class="dc-links"><a href="https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}" target="_blank" rel="noopener">Google ↗</a><a href="#" onclick="askAboutWord(); return false;">✨ Ask ${AI_SITES[aiSite()].name}</a></div>`;
+        <div class="dc-links"><a href="https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}" target="_blank" rel="noopener">Google ↗</a><a href="#" onclick="askAboutWord(); return false;">✨ Ask ${escapeHTML(siteLabel(lookCtx.sentence || lookCtx.word))}</a></div>`;
     placeCard(card, info.rect);
     const sent = card.querySelector('.dc-sent');
     if (sent) quickTranslate(t).then(tr => { if (card.contains(sent)) { sent.innerHTML = tr ? `<div class="dc-src">In English</div><div>${escapeHTML(tr)}</div>` : ''; placeCard(card, info.rect); } });
@@ -9503,7 +9570,13 @@ const AI_SITES = {
     claude: { name: 'Claude', url: q => `https://claude.ai/new?q=${encodeURIComponent(q)}` }
 };
 let aiAsk = null;
-function aiSite() { return AI_SITES[rv().ai] ? rv().ai : 'gemini'; }
+function myGems() { const g = rv().gems || {}; return { en: g.en || { name: 'English helper', url: '' }, ar: g.ar || { name: 'Arabic helper', url: '' } }; }
+const gemOk = u => /^https:\/\/(gemini\.google\.com\/(u\/\d+\/)?gem\/|g\.co\/gemini\/)/.test(String(u || '').trim());
+function hasGems() { const g = myGems(); return gemOk(g.en.url) || gemOk(g.ar.url); }
+function aiSite() { const a = rv().ai; if (a === 'gem' && hasGems()) return 'gem'; return AI_SITES[a] ? a : (hasGems() && !a ? 'gem' : 'gemini'); }
+// Which of your Gems gets this text: the Arabic helper for Arabic, the English helper otherwise (or whichever one is set).
+function gemFor(t) { const g = myGems(); const want = isArabic(t) ? 'ar' : 'en', other = want === 'ar' ? 'en' : 'ar'; return gemOk(g[want].url) ? g[want] : gemOk(g[other].url) ? g[other] : null; }
+function siteLabel(t) { const k = aiSite(); if (k === 'gem') { const g = gemFor(t || ''); return g ? g.name : 'Gemini'; } return AI_SITES[k].name; }
 function selectionScopes() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed) return {};
     const r = sel.getRangeAt(0), box = sentenceContainer(r.startContainer), host = box && box.closest('[data-src]');
@@ -9529,8 +9602,8 @@ function openAiAsk(o) {
 function aiAskText() { const s = aiAsk.scopes.find(x => x.k === aiAsk.scope) || aiAsk.scopes[0]; return s ? s.t : ''; }
 function renderAiAsk() {
     if (!aiAsk) return;
-    const t = aiAskText(), ar = isArabic(t), site = AI_SITES[aiSite()];
-    $r('ai-ask-title').innerText = 'Ask ' + site.name;
+    const t = aiAskText(), ar = isArabic(t), gem = aiSite() === 'gem', name = siteLabel(t);
+    $r('ai-ask-title').innerText = 'Ask ' + name;
     $r('ai-ask-scopes').innerHTML = aiAsk.scopes.length > 1 ? aiAsk.scopes.map(s => `<button class="filter-pill ${s.k === aiAsk.scope ? 'active' : ''}" onclick="setAiScope('${s.k}')">${s.label}</button>`).join('') : '';
     $r('ai-ask-text').innerText = t.length > 700 ? t.slice(0, 700) + '…' : t;
     $r('ai-ask-text').dir = 'auto';
@@ -9539,19 +9612,39 @@ function renderAiAsk() {
     if (aiAsk.scope === 'word') tasks.unshift(['word', 'This word']);
     if (!tasks.some(x => x[0] === aiAsk.task)) aiAsk.task = tasks[0][0];
     $r('ai-ask-tasks').innerHTML = tasks.map(([k, l]) => `<button class="filter-pill ${k === aiAsk.task ? 'active' : ''}" onclick="setAiTask('${k}')">${l}</button>`).join('');
+    $r('ai-ask-tasks-wrap').style.display = gem ? 'none' : '';
+    $r('ai-ask-gemnote').hidden = !gem;
+    if (gem) $r('ai-ask-gemnote').innerHTML = `Your <b>${escapeHTML(name)}</b> Gem already knows what to do, so only the text${$r('ai-ask-q').value.trim() ? ' and your question are' : ' is'} sent.`;
+    const g = myGems();
+    $r('ai-ask-site').innerHTML = (hasGems() ? `<option value="gem">My Gems (${[gemOk(g.en.url) && g.en.name, gemOk(g.ar.url) && g.ar.name].filter(Boolean).map(escapeHTML).join(' / ')})</option>` : '') + Object.entries(AI_SITES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
     $r('ai-ask-site').value = aiSite();
-    $r('ai-ask-go').innerText = 'Open in ' + site.name;
+    $r('ai-ask-go').innerText = 'Open ' + (gem ? name : 'in ' + name);
     const share = $r('ai-ask-share'); if (share) share.style.display = navigator.share && matchMedia('(pointer: coarse)').matches ? '' : 'none';
     const quick = $r('ai-ask-quick'); quick.hidden = true; quick.innerHTML = '';
     $r('ai-ask-trbtn').style.display = ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(t) ? '' : 'none';
 }
 function setAiScope(k) { aiAsk.scope = k; renderAiAsk(); }
 function setAiTask(k) { aiAsk.task = k; renderAiAsk(); }
-function setAiSite(k) { if (AI_SITES[k]) { rv().ai = k; saveData(); } renderAiAsk(); }
+function setAiSite(k) { if (AI_SITES[k] || k === 'gem') { rv().ai = k; saveData(); } renderAiAsk(); }
+function toggleGemSetup(open) {
+    const box = $r('ai-gem-setup'); const show = open === undefined ? box.hidden : open;
+    box.hidden = !show;
+    if (show) { const g = myGems(); $r('gem-en-name').value = g.en.name; $r('gem-en-url').value = g.en.url; $r('gem-ar-name').value = g.ar.name; $r('gem-ar-url').value = g.ar.url; }
+}
+function saveGems() {
+    const read = k => ({ name: $r(`gem-${k}-name`).value.trim() || (k === 'en' ? 'English helper' : 'Arabic helper'), url: $r(`gem-${k}-url`).value.trim() });
+    const en = read('en'), ar = read('ar');
+    for (const [g, label] of [[en, 'English'], [ar, 'Arabic']]) if (g.url && !gemOk(g.url)) { showToast(`The ${label} link should look like https://gemini.google.com/gem/…`, '⚠️'); return; }
+    rv().gems = { en, ar };
+    if (hasGems()) rv().ai = 'gem';
+    saveData(); toggleGemSetup(false); renderAiAsk();
+    showToast(hasGems() ? 'Gems saved. Text goes to the right helper by language.' : 'Gems cleared', '✨');
+}
 function aiPrompt() {
     const t = aiAskText().slice(0, 4000), ar = isArabic(t), quran = aiAsk.src && aiAsk.src.type === 'quran';
     const where = quran ? `the Quran (${aiAsk.label})` : aiAsk.label ? `"${aiAsk.label}"` : 'a book';
     const own = $r('ai-ask-q').value.trim();
+    if (aiSite() === 'gem') return own ? `${own}\n\n${t}` : t; // the Gem has its own instructions
     const block = `\n\n"""\n${t}\n"""`;
     if (own) return `I'm reading ${where}. ${own}${block}`;
     switch (aiAsk.task) {
@@ -9563,11 +9656,14 @@ function aiPrompt() {
     }
 }
 function aiAskGo() {
-    const p = aiPrompt(), site = AI_SITES[aiSite()];
+    const p = aiPrompt(), k = aiSite(), name = siteLabel(aiAskText());
     try { navigator.clipboard && navigator.clipboard.writeText(p).catch(() => { }); } catch (e) { }
-    window.open(site.url(p), '_blank', 'noopener');
+    let url;
+    if (k === 'gem') { const g = gemFor(aiAskText()); url = g.url.trim(); url += (url.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(p); }
+    else url = AI_SITES[k].url(p);
+    window.open(url, '_blank', 'noopener');
     closeModal('ai-ask-modal');
-    showToast(`Opening ${site.name}. The question is also copied, so paste it if the box is empty.`, '✨');
+    showToast(k === 'gem' ? `Opening ${name}. The text is copied: paste it into the box and send.` : `Opening ${name}. The question is also copied, so paste it if the box is empty.`, '✨');
 }
 async function aiAskShare() {
     const p = aiPrompt();
@@ -9579,4 +9675,4 @@ async function aiQuickTranslate() {
     const tr = await quickTranslate(aiAskText());
     q.innerHTML = tr ? `<div class="dc-src">Quick translation (Google)</div><div dir="auto">${escapeHTML(tr)}</div>` : `<span class="muted">Couldn't translate right now.</span>`;
 }
-Object.assign(window, { toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });
+Object.assign(window, { toggleGemSetup, saveGems, toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });

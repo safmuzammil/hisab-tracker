@@ -1364,8 +1364,9 @@
         <div class="ai-pills" id="ai-ask-scopes"></div>
         <blockquote class="note-quote ai-quote" id="ai-ask-text" dir="auto"></blockquote>
         <div class="muted" style="font-size:12px; margin:-4px 0 10px;" id="ai-ask-src"></div>
-        <label class="field-label">What do you want?</label>
-        <div class="ai-pills" id="ai-ask-tasks"></div>
+        <div id="ai-ask-tasks-wrap"><label class="field-label">What do you want?</label>
+        <div class="ai-pills" id="ai-ask-tasks"></div></div>
+        <div class="field-hint" id="ai-ask-gemnote" hidden></div>
         <label class="field-label" for="ai-ask-q">Or ask your own question (optional)</label>
         <input type="text" id="ai-ask-q" placeholder="e.g. Who is being spoken about here?">
         <div class="ai-quick" id="ai-ask-quick" hidden></div>
@@ -1373,6 +1374,13 @@
             <label class="muted" for="ai-ask-site" style="font-size:12.5px;">Send to</label>
             <select id="ai-ask-site" onchange="setAiSite(this.value)"><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select>
             <button class="btn-sm btn-soft" id="ai-ask-trbtn" onclick="aiQuickTranslate()">Quick translation</button>
+            <button class="btn-sm btn-soft" onclick="toggleGemSetup()">My Gems…</button>
+        </div>
+        <div class="ai-gem-setup" id="ai-gem-setup" hidden>
+            <div class="field-hint">Open each Gem in Gemini on your PC (gemini.google.com → Gems), copy the link from the address bar and paste it here. Arabic text goes to the Arabic Gem, everything else to the English one.</div>
+            <div class="gem-row"><input type="text" id="gem-en-name" placeholder="English helper" aria-label="English Gem name"><input type="url" id="gem-en-url" placeholder="https://gemini.google.com/gem/…" aria-label="English Gem link"></div>
+            <div class="gem-row"><input type="text" id="gem-ar-name" placeholder="Arabic helper" aria-label="Arabic Gem name"><input type="url" id="gem-ar-url" placeholder="https://gemini.google.com/gem/…" aria-label="Arabic Gem link"></div>
+            <div style="display:flex; gap:8px; justify-content:flex-end;"><button class="btn-sm btn-soft" onclick="toggleGemSetup(false)">Cancel</button><button class="btn-sm" onclick="saveGems()">Save Gems</button></div>
         </div>
         <div class="modal-actions">
             <button class="btn-secondary" onclick="aiAskCopy()">Copy</button>

@@ -1377,11 +1377,12 @@
             <button class="btn-sm btn-soft" onclick="toggleGemSetup()">My skills…</button>
         </div>
         <div class="ai-gem-setup" id="ai-gem-setup" hidden>
-            <div class="field-hint">Type the names of your Gemini skills as they appear after the / in Gemini (Skills page, or type / in a chat). Arabic text goes to the Arabic skill, everything else to the English one.</div>
+            <div class="field-hint">Type the names of your Gemini skills as they appear after the @ in Gemini (type @ in a chat to see them). Arabic text goes to the Arabic skill, everything else to the English one.</div>
             <label class="field-label" for="skill-en">English skill</label>
-            <div class="skill-row"><span>/</span><input type="text" id="skill-en" placeholder="english-helper" autocapitalize="off" spellcheck="false"></div>
+            <div class="skill-row"><span>@</span><input type="text" id="skill-en" placeholder="english-helper" autocapitalize="off" spellcheck="false"></div>
             <label class="field-label" for="skill-ar">Arabic skill</label>
-            <div class="skill-row"><span>/</span><input type="text" id="skill-ar" placeholder="arabic-helper" autocapitalize="off" spellcheck="false"></div>
+            <div class="skill-row"><span>@</span><input type="text" id="skill-ar" placeholder="arabic-helper" autocapitalize="off" spellcheck="false"></div>
+            <div class="skill-row"><label class="muted" for="skill-mark" style="font-size:12.5px;">Start with</label><select id="skill-mark" onchange="setSkillMark(this.value)" style="width:auto;flex:0 0 auto;"><option value="@">@ (mention)</option><option value="/">/ (slash)</option></select></div>
             <div style="display:flex; gap:8px; justify-content:flex-end;"><button class="btn-sm btn-soft" onclick="toggleGemSetup(false)">Cancel</button><button class="btn-sm" onclick="saveGems()">Save skills</button></div>
         </div>
         <div class="modal-actions">

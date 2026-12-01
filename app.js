@@ -9570,13 +9570,14 @@ const AI_SITES = {
     claude: { name: 'Claude', url: q => `https://claude.ai/new?q=${encodeURIComponent(q)}` }
 };
 let aiAsk = null;
-// Your Gemini skills, used with a slash: "/english-helper <text>". Arabic text goes to the Arabic one.
-const skillSlug = n => String(n || '').trim().replace(/^\/+/, '').toLowerCase().replace(/[\s_]+/g, '-').replace(/[^\p{L}\p{N}-]/gu, '');
+// Your Gemini skills, used with a mention: "@english-helper <text>" ("/" works if you switch it). Arabic text goes to the Arabic one.
+function skillMark() { return rv().skillMark === '/' ? '/' : '@'; }
+const skillSlug = n => String(n || '').trim().replace(/^[\/@]+/, '').toLowerCase().replace(/[\s_]+/g, '-').replace(/[^\p{L}\p{N}-]/gu, '');
 function mySkills() { const k = rv().skills || {}; return { en: k.en || '', ar: k.ar || '' }; }
 function hasSkills() { const k = mySkills(); return !!(k.en || k.ar); }
 function aiSite() { const a = rv().ai; if (a === 'skill' && hasSkills()) return 'skill'; return AI_SITES[a] ? a : 'gemini'; }
 function skillFor(t) { const k = mySkills(); return isArabic(t) ? (k.ar || k.en) : (k.en || k.ar); }
-function siteLabel(t) { const k = aiSite(); if (k === 'skill') return '/' + skillFor(t || ''); return AI_SITES[k].name; }
+function siteLabel(t) { const k = aiSite(); if (k === 'skill') return skillMark() + skillFor(t || ''); return AI_SITES[k].name; }
 function selectionScopes() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed) return {};
     const r = sel.getRangeAt(0), box = sentenceContainer(r.startContainer), host = box && box.closest('[data-src]');
@@ -9616,7 +9617,7 @@ function renderAiAsk() {
     $r('ai-ask-gemnote').hidden = !gem;
     if (gem) $r('ai-ask-gemnote').innerHTML = `Gemini gets <b>${escapeHTML(name)}</b> followed by the text, so your skill does the explaining.`;
     const k = mySkills();
-    $r('ai-ask-site').innerHTML = (hasSkills() ? `<option value="skill">My skills (${[k.en, k.ar].filter(Boolean).map(x => '/' + escapeHTML(x)).join(' · ')})</option>` : '') + Object.entries(AI_SITES).map(([k2, v]) => `<option value="${k2}">${v.name}</option>`).join('');
+    $r('ai-ask-site').innerHTML = (hasSkills() ? `<option value="skill">My skills (${[k.en, k.ar].filter(Boolean).map(x => skillMark() + escapeHTML(x)).join(' · ')})</option>` : '') + Object.entries(AI_SITES).map(([k2, v]) => `<option value="${k2}">${v.name}</option>`).join('');
     $r('ai-ask-site').value = aiSite();
     $r('ai-ask-go').innerText = gem ? `Open Gemini with ${name}` : 'Open in ' + name;
     const share = $r('ai-ask-share'); if (share) share.style.display = navigator.share && matchMedia('(pointer: coarse)').matches ? '' : 'none';
@@ -9629,11 +9630,12 @@ function setAiSite(k) { if (AI_SITES[k] || k === 'skill') { rv().ai = k; saveDat
 function toggleGemSetup(open) {
     const box = $r('ai-gem-setup'); const show = open === undefined ? box.hidden : open;
     box.hidden = !show;
-    if (show) { const k = mySkills(); $r('skill-en').value = k.en || (hasSkills() ? '' : 'english-helper'); $r('skill-ar').value = k.ar || (hasSkills() ? '' : 'arabic-helper'); }
+    if (show) { $r('skill-mark').value = skillMark(); document.querySelectorAll('#ai-gem-setup .skill-row span').forEach(x => x.innerText = skillMark()); const k = mySkills(); $r('skill-en').value = k.en || (hasSkills() ? '' : 'english-helper'); $r('skill-ar').value = k.ar || (hasSkills() ? '' : 'arabic-helper'); }
 }
+function setSkillMark(m) { document.querySelectorAll('#ai-gem-setup .skill-row span').forEach(x => x.innerText = m === '/' ? '/' : '@'); }
 function saveGems() {
     const en = skillSlug($r('skill-en').value), ar = skillSlug($r('skill-ar').value);
-    rv().skills = { en, ar };
+    rv().skills = { en, ar }; rv().skillMark = $r('skill-mark').value === '/' ? '/' : '@';
     rv().ai = hasSkills() ? 'skill' : (rv().ai === 'skill' ? 'gemini' : rv().ai);
     saveData(); toggleGemSetup(false); renderAiAsk();
     showToast(hasSkills() ? 'Skills saved. Text goes to the right skill by language.' : 'Skills cleared', '✨');
@@ -9642,7 +9644,7 @@ function aiPrompt() {
     const t = aiAskText().slice(0, 4000), ar = isArabic(t), quran = aiAsk.src && aiAsk.src.type === 'quran';
     const where = quran ? `the Quran (${aiAsk.label})` : aiAsk.label ? `"${aiAsk.label}"` : 'a book';
     const own = $r('ai-ask-q').value.trim();
-    if (aiSite() === 'skill') return `/${skillFor(t)} ${own ? own + '\n\n' : ''}${t}`; // the skill has its own instructions
+    if (aiSite() === 'skill') return `${skillMark()}${skillFor(t)} ${own ? own + '\n\n' : ''}${t}`; // the skill has its own instructions
     const block = `\n\n"""\n${t}\n"""`;
     if (own) return `I'm reading ${where}. ${own}${block}`;
     switch (aiAsk.task) {
@@ -9672,4 +9674,4 @@ async function aiQuickTranslate() {
     const tr = await quickTranslate(aiAskText());
     q.innerHTML = tr ? `<div class="dc-src">Quick translation (Google)</div><div dir="auto">${escapeHTML(tr)}</div>` : `<span class="muted">Couldn't translate right now.</span>`;
 }
-Object.assign(window, { toggleGemSetup, saveGems, toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });
+Object.assign(window, { setSkillMark, toggleGemSetup, saveGems, toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });

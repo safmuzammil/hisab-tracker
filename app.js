@@ -9570,13 +9570,13 @@ const AI_SITES = {
     claude: { name: 'Claude', url: q => `https://claude.ai/new?q=${encodeURIComponent(q)}` }
 };
 let aiAsk = null;
-function myGems() { const g = rv().gems || {}; return { en: g.en || { name: 'English helper', url: '' }, ar: g.ar || { name: 'Arabic helper', url: '' } }; }
-const gemOk = u => /^https:\/\/(gemini\.google\.com\/(u\/\d+\/)?gem\/|g\.co\/gemini\/)/.test(String(u || '').trim());
-function hasGems() { const g = myGems(); return gemOk(g.en.url) || gemOk(g.ar.url); }
-function aiSite() { const a = rv().ai; if (a === 'gem' && hasGems()) return 'gem'; return AI_SITES[a] ? a : (hasGems() && !a ? 'gem' : 'gemini'); }
-// Which of your Gems gets this text: the Arabic helper for Arabic, the English helper otherwise (or whichever one is set).
-function gemFor(t) { const g = myGems(); const want = isArabic(t) ? 'ar' : 'en', other = want === 'ar' ? 'en' : 'ar'; return gemOk(g[want].url) ? g[want] : gemOk(g[other].url) ? g[other] : null; }
-function siteLabel(t) { const k = aiSite(); if (k === 'gem') { const g = gemFor(t || ''); return g ? g.name : 'Gemini'; } return AI_SITES[k].name; }
+// Your Gemini skills, used with a slash: "/english-helper <text>". Arabic text goes to the Arabic one.
+const skillSlug = n => String(n || '').trim().replace(/^\/+/, '').toLowerCase().replace(/[\s_]+/g, '-').replace(/[^\p{L}\p{N}-]/gu, '');
+function mySkills() { const k = rv().skills || {}; return { en: k.en || '', ar: k.ar || '' }; }
+function hasSkills() { const k = mySkills(); return !!(k.en || k.ar); }
+function aiSite() { const a = rv().ai; if (a === 'skill' && hasSkills()) return 'skill'; return AI_SITES[a] ? a : 'gemini'; }
+function skillFor(t) { const k = mySkills(); return isArabic(t) ? (k.ar || k.en) : (k.en || k.ar); }
+function siteLabel(t) { const k = aiSite(); if (k === 'skill') return '/' + skillFor(t || ''); return AI_SITES[k].name; }
 function selectionScopes() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed) return {};
     const r = sel.getRangeAt(0), box = sentenceContainer(r.startContainer), host = box && box.closest('[data-src]');
@@ -9602,7 +9602,7 @@ function openAiAsk(o) {
 function aiAskText() { const s = aiAsk.scopes.find(x => x.k === aiAsk.scope) || aiAsk.scopes[0]; return s ? s.t : ''; }
 function renderAiAsk() {
     if (!aiAsk) return;
-    const t = aiAskText(), ar = isArabic(t), gem = aiSite() === 'gem', name = siteLabel(t);
+    const t = aiAskText(), ar = isArabic(t), gem = aiSite() === 'skill', name = siteLabel(t);
     $r('ai-ask-title').innerText = 'Ask ' + name;
     $r('ai-ask-scopes').innerHTML = aiAsk.scopes.length > 1 ? aiAsk.scopes.map(s => `<button class="filter-pill ${s.k === aiAsk.scope ? 'active' : ''}" onclick="setAiScope('${s.k}')">${s.label}</button>`).join('') : '';
     $r('ai-ask-text').innerText = t.length > 700 ? t.slice(0, 700) + '…' : t;
@@ -9614,37 +9614,35 @@ function renderAiAsk() {
     $r('ai-ask-tasks').innerHTML = tasks.map(([k, l]) => `<button class="filter-pill ${k === aiAsk.task ? 'active' : ''}" onclick="setAiTask('${k}')">${l}</button>`).join('');
     $r('ai-ask-tasks-wrap').style.display = gem ? 'none' : '';
     $r('ai-ask-gemnote').hidden = !gem;
-    if (gem) $r('ai-ask-gemnote').innerHTML = `Your <b>${escapeHTML(name)}</b> Gem already knows what to do, so only the text${$r('ai-ask-q').value.trim() ? ' and your question are' : ' is'} sent.`;
-    const g = myGems();
-    $r('ai-ask-site').innerHTML = (hasGems() ? `<option value="gem">My Gems (${[gemOk(g.en.url) && g.en.name, gemOk(g.ar.url) && g.ar.name].filter(Boolean).map(escapeHTML).join(' / ')})</option>` : '') + Object.entries(AI_SITES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+    if (gem) $r('ai-ask-gemnote').innerHTML = `Gemini gets <b>${escapeHTML(name)}</b> followed by the text, so your skill does the explaining.`;
+    const k = mySkills();
+    $r('ai-ask-site').innerHTML = (hasSkills() ? `<option value="skill">My skills (${[k.en, k.ar].filter(Boolean).map(x => '/' + escapeHTML(x)).join(' · ')})</option>` : '') + Object.entries(AI_SITES).map(([k2, v]) => `<option value="${k2}">${v.name}</option>`).join('');
     $r('ai-ask-site').value = aiSite();
-    $r('ai-ask-go').innerText = 'Open ' + (gem ? name : 'in ' + name);
+    $r('ai-ask-go').innerText = gem ? `Open Gemini with ${name}` : 'Open in ' + name;
     const share = $r('ai-ask-share'); if (share) share.style.display = navigator.share && matchMedia('(pointer: coarse)').matches ? '' : 'none';
     const quick = $r('ai-ask-quick'); quick.hidden = true; quick.innerHTML = '';
     $r('ai-ask-trbtn').style.display = ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(t) ? '' : 'none';
 }
 function setAiScope(k) { aiAsk.scope = k; renderAiAsk(); }
 function setAiTask(k) { aiAsk.task = k; renderAiAsk(); }
-function setAiSite(k) { if (AI_SITES[k] || k === 'gem') { rv().ai = k; saveData(); } renderAiAsk(); }
+function setAiSite(k) { if (AI_SITES[k] || k === 'skill') { rv().ai = k; saveData(); } renderAiAsk(); }
 function toggleGemSetup(open) {
     const box = $r('ai-gem-setup'); const show = open === undefined ? box.hidden : open;
     box.hidden = !show;
-    if (show) { const g = myGems(); $r('gem-en-name').value = g.en.name; $r('gem-en-url').value = g.en.url; $r('gem-ar-name').value = g.ar.name; $r('gem-ar-url').value = g.ar.url; }
+    if (show) { const k = mySkills(); $r('skill-en').value = k.en || (hasSkills() ? '' : 'english-helper'); $r('skill-ar').value = k.ar || (hasSkills() ? '' : 'arabic-helper'); }
 }
 function saveGems() {
-    const read = k => ({ name: $r(`gem-${k}-name`).value.trim() || (k === 'en' ? 'English helper' : 'Arabic helper'), url: $r(`gem-${k}-url`).value.trim() });
-    const en = read('en'), ar = read('ar');
-    for (const [g, label] of [[en, 'English'], [ar, 'Arabic']]) if (g.url && !gemOk(g.url)) { showToast(`The ${label} link should look like https://gemini.google.com/gem/…`, '⚠️'); return; }
-    rv().gems = { en, ar };
-    if (hasGems()) rv().ai = 'gem';
+    const en = skillSlug($r('skill-en').value), ar = skillSlug($r('skill-ar').value);
+    rv().skills = { en, ar };
+    rv().ai = hasSkills() ? 'skill' : (rv().ai === 'skill' ? 'gemini' : rv().ai);
     saveData(); toggleGemSetup(false); renderAiAsk();
-    showToast(hasGems() ? 'Gems saved. Text goes to the right helper by language.' : 'Gems cleared', '✨');
+    showToast(hasSkills() ? 'Skills saved. Text goes to the right skill by language.' : 'Skills cleared', '✨');
 }
 function aiPrompt() {
     const t = aiAskText().slice(0, 4000), ar = isArabic(t), quran = aiAsk.src && aiAsk.src.type === 'quran';
     const where = quran ? `the Quran (${aiAsk.label})` : aiAsk.label ? `"${aiAsk.label}"` : 'a book';
     const own = $r('ai-ask-q').value.trim();
-    if (aiSite() === 'gem') return own ? `${own}\n\n${t}` : t; // the Gem has its own instructions
+    if (aiSite() === 'skill') return `/${skillFor(t)} ${own ? own + '\n\n' : ''}${t}`; // the skill has its own instructions
     const block = `\n\n"""\n${t}\n"""`;
     if (own) return `I'm reading ${where}. ${own}${block}`;
     switch (aiAsk.task) {
@@ -9659,11 +9657,10 @@ function aiAskGo() {
     const p = aiPrompt(), k = aiSite(), name = siteLabel(aiAskText());
     try { navigator.clipboard && navigator.clipboard.writeText(p).catch(() => { }); } catch (e) { }
     let url;
-    if (k === 'gem') { const g = gemFor(aiAskText()); url = g.url.trim(); url += (url.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(p); }
-    else url = AI_SITES[k].url(p);
+    url = AI_SITES[k === 'skill' ? 'gemini' : k].url(p);
     window.open(url, '_blank', 'noopener');
     closeModal('ai-ask-modal');
-    showToast(k === 'gem' ? `Opening ${name}. The text is copied: paste it into the box and send.` : `Opening ${name}. The question is also copied, so paste it if the box is empty.`, '✨');
+    showToast(k === 'skill' ? `Opening Gemini. "${name} …" is copied: paste it into the box and send.` : `Opening ${name}. The question is also copied, so paste it if the box is empty.`, '✨');
 }
 async function aiAskShare() {
     const p = aiPrompt();

@@ -1322,3 +1322,6 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .ai-gem-setup[hidden] { display: none; }
 .gem-row { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
 @media (max-width: 480px) { .gem-row { grid-template-columns: 1fr; } }
+.skill-row { display: flex; align-items: center; gap: 6px; }
+.skill-row span { font-weight: 700; color: var(--text-muted, #888); font-size: 18px; }
+.skill-row input { flex: 1; }

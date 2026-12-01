@@ -8449,6 +8449,7 @@ function renderReaderFoot() {
         const ch = bState.book.chapters;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
+            <button class="rf-tool rf-mean ${v.bookTap ? 'on' : ''}" onclick="toggleBookTap()" aria-label="Word meanings" aria-pressed="${v.bookTap ? 'true' : 'false'}" title="Tap a word for its meaning">${pager.rtl ? 'ع' : 'a'}<small>?</small></button>
             <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>`;
     }
@@ -8477,6 +8478,11 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         const word = e.target.closest('#reader-body .w');
         if (word && wbwMode() !== 'off' && !rv().hlMode) { showWordCard(word); return; }
         if (!$r('dict-card').hidden) { $r('dict-card').hidden = true; document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on')); return; }
+        if (readerMode === 'book' && bookTapOn() && !rv().hlMode && !e.target.closest('mark.hl')) {
+            // a word wins; the blank margins and swipes still turn pages
+            const hit = wordAtPoint(e.clientX, e.clientY);
+            if (hit) { showLookupCard(hit.word, hit.rect, hit); return; }
+        }
         const mark = e.target.closest('mark.hl');
         if (rv().hlMode) {
             if (mark) { const n = rd().notes.find(x => x.id === mark.dataset.note); if (n && n.note) openReadNote({ id: n.id }); else removeHighlight(mark.dataset.note); return; }
@@ -8734,7 +8740,8 @@ function showSelTools(info) {
     const left = r ? Math.max(8, Math.min(vw - tw - 8, r.left + r.width / 2 - tw / 2)) : (vw - tw) / 2;
     tools.style.top = top + 'px'; tools.style.left = left + 'px';
     const words = info.text.split(/\s+/).length;
-    if (words <= 3 && info.text.length <= 40) showDictCard(info.text, top, left, tw); else $r('dict-card').hidden = true;
+    if (words <= 3 && info.text.length <= 40) { const sc = selectionScopes(); showLookupCard(info.text, info.rect, { sentence: sc.sentence, para: sc.para, src: info.src, label: info.label, fromSelection: true }); }
+    else $r('dict-card').hidden = true;
 }
 function hideSelTools(all) { const t = $r('sel-tools'); if (t) t.style.display = 'none'; const d = $r('dict-card'); if (d && (all || d.dataset.kind !== 'word')) d.hidden = true; }
 const dictCache = new Map();
@@ -8792,13 +8799,15 @@ function selAction(kind) {
         saveData(); showToast('Highlighted', '🖍️');
     }
     else if (kind === 'copy') copyText(t);
-    else if (kind === 'meaning') open(isArabic(t) ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(t)}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + t)}`);
-    else if (kind === 'search') open(`https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}`);
-    else if (kind === 'ai') {
-        const where = info.src && info.src.type === 'quran' ? `the Quran (${info.label})` : info.label ? `"${info.label}"` : 'a book I am reading';
-        const prompt = `I'm reading ${where}. Explain this${isArabic(t) ? ', with the meaning of each word and any relevant tafsir' : ', with the key concepts and context'}:\n\n"${t.slice(0, 1500)}"`;
-        open(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+    else if (kind === 'meaning' || kind === 'search') {
+        const sc = selectionScopes();
+        try { window.getSelection().removeAllRanges(); } catch (e) { }
+        $r('sel-tools').style.display = 'none';
+        if (t.split(/\s+/).length <= 3 && t.length <= 40) showLookupCard(t, info.rect, { sentence: sc.sentence, para: sc.para, src: info.src, label: info.label });
+        else showLookupPanel(Object.assign({}, info, { para: sc.para }));
+        return;
     }
+    else if (kind === 'ai') { const sc = selectionScopes(); openAiAsk({ text: t, sentence: sc.sentence, para: sc.para, src: info.src, label: info.label }); return; }
     else if (kind === 'note') openReadNote({ quote: t, src: info.src, label: info.label, color: 'yellow' });
     else if (kind === 'journal') addToJournal(t, info.label);
     else if (kind === 'bookmark' && info.src && info.src.type === 'quran') toggleQuranBookmark(info.src.s, info.src.a);
@@ -8972,6 +8981,7 @@ function showWordCard(el) {
     const s = Number(ayah.dataset.s), a = Number(ayah.dataset.a), i = Number(el.dataset.w);
     const wd = ((wbwCache.get(s + '|' + wbwLang()) || {})[a] || [])[i] || { t: el.textContent, m: '', tl: '' };
     const card = $r('dict-card');
+    card.classList.remove('wide');
     card.hidden = false; card.dataset.kind = 'word';
     card.innerHTML = `<div class="dc-word dc-ar" dir="rtl" lang="ar">${escapeHTML(wd.t)}</div>
         ${wd.tl ? `<div class="dc-ph">${escapeHTML(wd.tl)}</div>` : ''}
@@ -8988,8 +8998,9 @@ function showWordCard(el) {
 }
 function askAiWord(s, a, i) {
     const wd = ((wbwCache.get(s + '|' + wbwLang()) || {})[a] || [])[i]; if (!wd) return;
-    const prompt = `In the Quran, ${quranLabel(s, a)}, explain the word "${wd.t}"${wd.m ? ` (usually translated "${wd.m}")` : ''}: its root, grammar, meaning in this ayah and how it is used elsewhere in the Quran.`;
-    window.open(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`, '_blank', 'noopener');
+    const host = $r('ay-' + a);
+    $r('dict-card').hidden = true;
+    openAiAsk({ word: wd.t, text: paraText(host) || wd.t, src: { type: 'quran', s, a }, label: quranLabel(s, a) });
 }
 function wordsHTML(words) { return words.map((w, i) => `<span class="w" data-w="${i}" data-gloss="${escapeHTML(w.m)}">${escapeHTML(w.t)}</span>`).join(' '); }
 
@@ -9315,3 +9326,257 @@ function removeBookmark(id) { readerData.bookmarks = rd().bookmarks.filter(b => 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isReaderOpen()) { saveReaderPosition(); saveData(); } });
 window.onThemeChanged = (prev => () => { try { prev && prev(); } catch (e) { } if (isReaderOpen() && (rv().theme || 'auto') === 'auto') applyReaderLook(); })(window.onThemeChanged);
 Object.assign(window, { setWbw, toggleWbw, showWordCard, askAiWord, toggleArabicOnly, toggleReaderDark, toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });
+
+// ---------- Meanings, look-up and Ask Gemini (books and Quran) ----------
+const TASHKEEL = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
+const stripTags = h => { const d = document.createElement('div'); d.innerHTML = String(h || ''); return (d.textContent || '').replace(/\s+/g, ' ').trim(); };
+const lookCache = new Map();
+async function quickTranslate(text, to = 'en') {
+    const key = 'tr:' + to + ':' + text; if (lookCache.has(key)) return lookCache.get(key);
+    let out = '';
+    try {
+        const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${to}&dt=t&q=${encodeURIComponent(text.slice(0, 1800))}`);
+        if (r.ok) { const j = await r.json(); out = ((j && j[0]) || []).map(x => x && x[0] || '').join('').trim(); }
+    } catch (e) { }
+    if (!out) {
+        try {
+            const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.slice(0, 480))}&langpair=${isArabic(text) ? 'ar' : 'auto'}|${to}`);
+            if (r.ok) { const j = await r.json(); out = (j.responseData && j.responseData.translatedText) || ''; }
+        } catch (e) { }
+    }
+    if (out) lookCache.set(key, out);
+    return out;
+}
+async function wiktionaryDefs(word, lang) {
+    try {
+        const r = await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`);
+        if (!r.ok) return [];
+        const j = await r.json();
+        const groups = lang === 'ar' ? (j.ar || []).concat(...Object.values(j).flat().filter(g => g && /Arabic/.test(g.language || '') && !(j.ar || []).includes(g))) : (j.en || []);
+        const out = [];
+        for (const g of groups) for (const d of (g.definitions || [])) { const t = stripTags(d.definition); if (t && out.length < 4 && !out.some(o => o.t === t)) out.push({ pos: g.partOfSpeech || '', t }); }
+        return out;
+    } catch (e) { return []; }
+}
+// Arabic words carry prefixes (و ف ب ك ل ال) the dictionaries don't list: try the plain forms too.
+function arabicCandidates(w) {
+    const base = w.replace(TASHKEEL, '').replace(/[أإآ]/g, m => m);
+    const c = [base];
+    const add = x => { if (x && x.length >= 2 && !c.includes(x)) c.push(x); };
+    let x = base.replace(/^[وف]/, ''); add(x);
+    for (const y of [base, x]) {
+        add(y.replace(/^(بال|كال|فال|وال|لل|ال)/, ''));
+        add(y.replace(/^[بكل]/, ''));
+    }
+    add(base.replace(/(ها|هم|هن|هما|كم|كن|نا|ه|ك|ي)$/, ''));
+    return c.slice(0, 5);
+}
+async function lookupWord(word) {
+    const ar = isArabic(word), w = ar ? word.replace(TASHKEEL, '') : word.toLowerCase();
+    const key = (ar ? 'ar:' : 'en:') + w; if (lookCache.has(key)) return lookCache.get(key);
+    const res = { word, gloss: '', ph: '', defs: [], src: '' };
+    if (ar) {
+        const [gloss] = await Promise.all([quickTranslate(w), (async () => {
+            for (const c of arabicCandidates(w)) { const d = await wiktionaryDefs(c, 'ar'); if (d.length) { res.defs = d; res.src = 'Wiktionary' + (c !== w ? ` (${c})` : ''); break; } }
+        })()]);
+        res.gloss = gloss;
+    } else if (w.split(/\s+/).length === 1) {
+        try {
+            const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`);
+            if (r.ok) { const j = await r.json(), e = j[0] || {}; res.ph = e.phonetic || ((e.phonetics || []).find(p => p.text) || {}).text || ''; for (const m of (e.meanings || [])) for (const d of (m.definitions || []).slice(0, 2)) if (res.defs.length < 4) res.defs.push({ pos: m.partOfSpeech || '', t: d.definition || '' }); res.src = 'Dictionary'; }
+        } catch (e) { }
+        if (!res.defs.length) { res.defs = await wiktionaryDefs(w, 'en'); if (res.defs.length) res.src = 'Wiktionary'; }
+    }
+    if (!res.defs.length && !res.gloss) {
+        try {
+            const r = await fetch(`https://${ar ? 'ar' : 'en'}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(w.replace(/\s+/g, '_'))}`);
+            if (r.ok) { const j = await r.json(); if (j.extract && j.type !== 'disambiguation') { res.defs = [{ pos: '', t: j.extract.slice(0, 260) + (j.extract.length > 260 ? '…' : '') }]; res.src = 'Wikipedia'; } }
+        } catch (e) { }
+    }
+    if (!ar && !res.defs.length) res.gloss = '';
+    lookCache.set(key, res);
+    return res;
+}
+let lookCtx = null; // { word, sentence, src, label }
+function placeCard(card, rect) {
+    const vw = window.innerWidth, vh = window.innerHeight, cw = card.offsetWidth, ch = card.offsetHeight;
+    const tools = $r('sel-tools');
+    if (tools && tools.style.display !== 'none') {
+        // keep clear of the selection popup: above it if there's room, otherwise below it
+        const t = tools.getBoundingClientRect();
+        const top = t.top - ch - 8 > 56 ? t.top - ch - 8 : Math.min(vh - ch - 8, t.bottom + 8);
+        card.style.top = Math.max(8, top) + 'px';
+        card.style.left = Math.max(8, Math.min(vw - cw - 8, t.left + t.width / 2 - cw / 2)) + 'px';
+        return;
+    }
+    let top = rect ? rect.bottom + 10 : vh / 3; if (top + ch > vh - 10) top = Math.max(56, (rect ? rect.top : vh) - ch - 10);
+    card.style.top = top + 'px';
+    card.style.left = Math.max(8, Math.min(vw - cw - 8, rect ? rect.left + rect.width / 2 - cw / 2 : (vw - cw) / 2)) + 'px';
+}
+// The meaning card, for a tapped word or a short selection.
+async function showLookupCard(word, rect, ctx) {
+    const card = $r('dict-card');
+    const w = String(word || '').replace(/[^\p{L}\p{M}\s'’-]/gu, '').trim(); if (!w) { card.hidden = true; return; }
+    const ar = isArabic(w);
+    lookCtx = Object.assign({ word: w, sentence: '', src: null, label: '' }, ctx || {});
+    card.classList.remove('wide');
+    card.hidden = false; card.dataset.kind = lookCtx.fromSelection ? 'sel' : 'word'; // a selection's card goes when the selection does
+    const links = `<a href="${ar ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w.replace(TASHKEEL, ''))}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + w)}`}" target="_blank" rel="noopener">Dictionary ↗</a>${lookCtx.sentence && (ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(lookCtx.sentence)) ? `<a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a>` : ''}<a href="#" onclick="askAboutWord(); return false;">✨ Ask ${AI_SITES[aiSite()].name}</a>`;
+    card.innerHTML = `<div class="dc-word${ar ? ' dc-arw' : ''}" dir="auto">${escapeHTML(w)}</div><div class="dc-body muted">Looking up…</div><div class="dc-sent" hidden></div><div class="dc-links">${links}</div>`;
+    placeCard(card, rect);
+    const res = await lookupWord(w);
+    if (card.hidden || lookCtx.word !== w) return;
+    const body = (res.ph ? `<div class="dc-ph">${escapeHTML(res.ph)}</div>` : '')
+        + (res.gloss ? `<div class="dc-gloss">${escapeHTML(res.gloss)}</div>` : '')
+        + res.defs.map(d => `<div class="dc-def" dir="auto">${d.pos ? `<i>${escapeHTML(d.pos.toLowerCase())}</i> ` : ''}${escapeHTML(d.t)}</div>`).join('')
+        + (res.src ? `<div class="dc-src">${escapeHTML(res.src)}</div>` : '');
+    if (!body && ctx && ctx.fromSelection && !ar && w.includes(' ')) { card.hidden = true; return; } // a short phrase with no entry: the popup is enough
+    card.querySelector('.dc-body').outerHTML = body ? `<div class="dc-body">${body}</div>` : `<div class="dc-body muted">No meaning found. Try the dictionary or Ask Gemini.</div>`;
+    placeCard(card, rect);
+}
+async function translateLookSentence() {
+    const card = $r('dict-card'), box = card.querySelector('.dc-sent'); if (!box || !lookCtx || !lookCtx.sentence) return;
+    card.dataset.kind = 'word'; clearTimeout(selHideTimer);
+    box.hidden = false; box.innerHTML = `<span class="muted">Translating…</span>`;
+    const t = await quickTranslate(lookCtx.sentence);
+    box.innerHTML = t ? `<div class="dc-src">This sentence in English</div><div dir="auto">${escapeHTML(t)}</div>` : `<span class="muted">Couldn't translate right now.</span>`;
+}
+function askAboutWord() {
+    if (!lookCtx) return;
+    $r('dict-card').hidden = true;
+    openAiAsk({ text: lookCtx.sentence || lookCtx.word, word: lookCtx.word, src: lookCtx.src, label: lookCtx.label, sentence: lookCtx.sentence, para: lookCtx.para });
+}
+// The word under a tap, with the sentence and paragraph around it.
+function wordAtPoint(x, y) {
+    const c = caretAt(x, y); if (!c || !c.node || c.node.nodeType !== 3) return null;
+    const box = sentenceContainer(c.node), host = box && box.closest('[data-src]'); if (!box || !host) return null;
+    const t = c.node.data, isW = ch => /[\p{L}\p{M}'’-]/u.test(ch || '');
+    let s = c.offset, e = c.offset;
+    if (!isW(t[s]) && isW(t[s - 1])) s = e = s - 1;
+    if (!isW(t[s])) return null;
+    while (s > 0 && isW(t[s - 1])) s--;
+    while (e < t.length && isW(t[e])) e++;
+    const word = t.slice(s, e).replace(/^['’-]+|['’-]+$/g, ''); if (!word) return null;
+    let rect = null; try { const r = document.createRange(); r.setStart(c.node, s); r.setEnd(c.node, e); rect = r.getBoundingClientRect(); } catch (err) { }
+    if (rect && (x < rect.left - 4 || x > rect.right + 4 || y < rect.top - 4 || y > rect.bottom + 4)) return null; // tapped beside the text
+    const info = hostSrc(host) || {};
+    return { word, rect, sentence: sentenceAround(box, c.node, s), para: paraText(host), src: info.src || null, label: info.label || '' };
+}
+function paraText(host) {
+    if (!host) return '';
+    const c = host.cloneNode(true); c.querySelectorAll('.ay-n, .tr-ref, .sajda, .ay-tools, button').forEach(x => x.remove());
+    return (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim();
+}
+function bookTapOn() { return !!rv().bookTap; }
+function toggleBookTap() {
+    rv().bookTap = !rv().bookTap; saveData(); renderReaderFoot();
+    showToast(rv().bookTap ? 'Tap any word to see its meaning' : 'Word meanings off', '📖');
+}
+// "Search" in the selection popup: answers in the app, the web stays one tap away.
+async function showLookupPanel(info) {
+    const t = info.text.slice(0, 600), ar = isArabic(t);
+    const card = $r('dict-card');
+    lookCtx = { word: '', sentence: t, src: info.src, label: info.label, para: info.para };
+    card.classList.add('wide'); card.hidden = false; card.dataset.kind = 'word';
+    const lang = ar ? 'ar' : 'en';
+    card.innerHTML = `<div class="dc-quote" dir="auto">${escapeHTML(t.length > 160 ? t.slice(0, 160) + '…' : t)}</div>
+        ${ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(t) ? `<div class="dc-sent"><span class="muted">Translating…</span></div>` : ''}
+        <div class="dc-wiki"><span class="muted">Searching Wikipedia…</span></div>
+        <div class="dc-links"><a href="https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}" target="_blank" rel="noopener">Google ↗</a><a href="#" onclick="askAboutWord(); return false;">✨ Ask ${AI_SITES[aiSite()].name}</a></div>`;
+    placeCard(card, info.rect);
+    const sent = card.querySelector('.dc-sent');
+    if (sent) quickTranslate(t).then(tr => { if (card.contains(sent)) { sent.innerHTML = tr ? `<div class="dc-src">In English</div><div>${escapeHTML(tr)}</div>` : ''; placeCard(card, info.rect); } });
+    let html = '';
+    try {
+        const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(t.slice(0, 250))}&srlimit=3&format=json&origin=*`);
+        if (r.ok) { const j = await r.json(); html = ((j.query && j.query.search) || []).map(x => `<a class="dc-res" href="https://${lang}.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, '_'))}" target="_blank" rel="noopener" dir="auto"><b>${escapeHTML(x.title)}</b><span>${escapeHTML(stripTags(x.snippet))}…</span></a>`).join(''); }
+    } catch (e) { }
+    const wk = card.querySelector('.dc-wiki'); if (!wk) return;
+    wk.innerHTML = html ? `<div class="dc-src">Wikipedia</div>${html}` : `<div class="muted" style="font-size:12.5px;">Nothing on Wikipedia. Try Google or Ask Gemini.</div>`;
+    placeCard(card, info.rect);
+}
+
+// ---------- Ask Gemini (or another AI) about a word, sentence or paragraph ----------
+const AI_SITES = {
+    gemini: { name: 'Gemini', url: q => `https://gemini.google.com/app?q=${encodeURIComponent(q)}` },
+    chatgpt: { name: 'ChatGPT', url: q => `https://chatgpt.com/?q=${encodeURIComponent(q)}` },
+    claude: { name: 'Claude', url: q => `https://claude.ai/new?q=${encodeURIComponent(q)}` }
+};
+let aiAsk = null;
+function aiSite() { return AI_SITES[rv().ai] ? rv().ai : 'gemini'; }
+function selectionScopes() {
+    const sel = window.getSelection(); if (!sel || sel.isCollapsed) return {};
+    const r = sel.getRangeAt(0), box = sentenceContainer(r.startContainer), host = box && box.closest('[data-src]');
+    if (!box) return {};
+    const endBox = sentenceContainer(r.endContainer);
+    return { sentence: endBox === box ? sentenceAround(box, r.startContainer, r.startOffset, r.endContainer, r.endOffset) : sentenceAround(box, r.startContainer, r.startOffset), para: paraText(host || box) };
+}
+function openAiAsk(o) {
+    const sel = o.text || '';
+    const scopes = [];
+    const add = (k, label, t) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t && !scopes.some(s => s.t === t)) scopes.push({ k, label, t }); };
+    if (o.word) add('word', 'Word', o.word);
+    add('sel', o.word ? 'Sentence' : 'Selected', sel);
+    add('sentence', 'Sentence', o.sentence);
+    add('para', o.src && o.src.type === 'quran' ? 'Whole ayah' : 'Paragraph', o.para);
+    aiAsk = { scopes, scope: scopes.find(s => s.k === 'sel') ? 'sel' : (scopes[0] || {}).k, task: o.word ? 'word' : 'detail', src: o.src, label: o.label, word: o.word };
+    $r('ai-ask-q').value = '';
+    renderAiAsk();
+    try { window.getSelection().removeAllRanges(); } catch (e) { }
+    hideSelTools(true);
+    openModal('ai-ask-modal');
+}
+function aiAskText() { const s = aiAsk.scopes.find(x => x.k === aiAsk.scope) || aiAsk.scopes[0]; return s ? s.t : ''; }
+function renderAiAsk() {
+    if (!aiAsk) return;
+    const t = aiAskText(), ar = isArabic(t), site = AI_SITES[aiSite()];
+    $r('ai-ask-title').innerText = 'Ask ' + site.name;
+    $r('ai-ask-scopes').innerHTML = aiAsk.scopes.length > 1 ? aiAsk.scopes.map(s => `<button class="filter-pill ${s.k === aiAsk.scope ? 'active' : ''}" onclick="setAiScope('${s.k}')">${s.label}</button>`).join('') : '';
+    $r('ai-ask-text').innerText = t.length > 700 ? t.slice(0, 700) + '…' : t;
+    $r('ai-ask-text').dir = 'auto';
+    $r('ai-ask-src').innerText = aiAsk.label || '';
+    const tasks = [['detail', 'Explain in detail'], ['simple', 'Simple English'], ...(ar ? [['translate', 'Translate'], ['words', 'Word by word']] : [['words', 'Hard words']])];
+    if (aiAsk.scope === 'word') tasks.unshift(['word', 'This word']);
+    if (!tasks.some(x => x[0] === aiAsk.task)) aiAsk.task = tasks[0][0];
+    $r('ai-ask-tasks').innerHTML = tasks.map(([k, l]) => `<button class="filter-pill ${k === aiAsk.task ? 'active' : ''}" onclick="setAiTask('${k}')">${l}</button>`).join('');
+    $r('ai-ask-site').value = aiSite();
+    $r('ai-ask-go').innerText = 'Open in ' + site.name;
+    const share = $r('ai-ask-share'); if (share) share.style.display = navigator.share && matchMedia('(pointer: coarse)').matches ? '' : 'none';
+    const quick = $r('ai-ask-quick'); quick.hidden = true; quick.innerHTML = '';
+    $r('ai-ask-trbtn').style.display = ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(t) ? '' : 'none';
+}
+function setAiScope(k) { aiAsk.scope = k; renderAiAsk(); }
+function setAiTask(k) { aiAsk.task = k; renderAiAsk(); }
+function setAiSite(k) { if (AI_SITES[k]) { rv().ai = k; saveData(); } renderAiAsk(); }
+function aiPrompt() {
+    const t = aiAskText().slice(0, 4000), ar = isArabic(t), quran = aiAsk.src && aiAsk.src.type === 'quran';
+    const where = quran ? `the Quran (${aiAsk.label})` : aiAsk.label ? `"${aiAsk.label}"` : 'a book';
+    const own = $r('ai-ask-q').value.trim();
+    const block = `\n\n"""\n${t}\n"""`;
+    if (own) return `I'm reading ${where}. ${own}${block}`;
+    switch (aiAsk.task) {
+        case 'word': return `I'm reading ${where}. Explain the word "${aiAsk.word}"${ar ? ': its root, its meaning here, and how it is used' : ': its meaning here, in simple English, with an example'}. It appears in this sentence:\n\n"""\n${(aiAsk.scopes.find(s => s.k !== 'word') || {}).t || t}\n"""`;
+        case 'simple': return `I'm reading ${where}. ${ar ? 'Translate this into English and then explain' : 'Explain'} it in simple, plain English, in a few short sentences that a beginner can follow. Avoid difficult words.${block}`;
+        case 'translate': return `Translate this from ${where} into clear English. Then list the difficult words with their meanings.${block}`;
+        case 'words': return `I'm reading ${where}. ${ar ? 'Give a word-by-word English meaning of this, then the meaning of the whole.' : 'List the difficult words and phrases in this and explain each one simply.'}${block}`;
+        default: return `I'm reading ${where}. Explain this in detail: what it means, the key ideas${ar ? ', an English translation first' : ''}, and any background needed to understand it${quran ? ', with what the main tafsirs say' : ''}.${block}`;
+    }
+}
+function aiAskGo() {
+    const p = aiPrompt(), site = AI_SITES[aiSite()];
+    try { navigator.clipboard && navigator.clipboard.writeText(p).catch(() => { }); } catch (e) { }
+    window.open(site.url(p), '_blank', 'noopener');
+    closeModal('ai-ask-modal');
+    showToast(`Opening ${site.name}. The question is also copied, so paste it if the box is empty.`, '✨');
+}
+async function aiAskShare() {
+    const p = aiPrompt();
+    try { await navigator.share({ text: p }); closeModal('ai-ask-modal'); } catch (e) { }
+}
+function aiAskCopy() { copyText(aiPrompt()); }
+async function aiQuickTranslate() {
+    const q = $r('ai-ask-quick'); q.hidden = false; q.innerHTML = `<span class="muted">Translating…</span>`;
+    const tr = await quickTranslate(aiAskText());
+    q.innerHTML = tr ? `<div class="dc-src">Quick translation (Google)</div><div dir="auto">${escapeHTML(tr)}</div>` : `<span class="muted">Couldn't translate right now.</span>`;
+}
+Object.assign(window, { toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });

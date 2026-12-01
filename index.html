@@ -1332,7 +1332,7 @@
         </div>
     </div>
     <div class="reader-foot" id="reader-foot"></div>
-    <div class="dict-card" id="dict-card" hidden></div>
+    <div class="dict-card" id="dict-card" hidden onmousedown="if(!event.target.closest('a')) event.preventDefault()"></div>
     <div class="sel-tools" id="sel-tools" style="display:none;">
         <div class="st-colors">
             <button class="sw sw-yellow" onclick="selAction('hl-yellow')" aria-label="Highlight yellow"></button>
@@ -1344,8 +1344,8 @@
             <button onclick="highlightSelectionSentence()">Whole sentence</button>
             <button onclick="selAction('note')">Note</button>
             <button onclick="selAction('copy')">Copy</button>
-            <button onclick="selAction('search')">Search</button>
-            <button onclick="selAction('ai')">Ask AI</button>
+            <button onclick="selAction('search')">Look up</button>
+            <button class="st-ai" onclick="selAction('ai')">✨ Gemini</button>
             <button onclick="selAction('journal')">Journal</button>
             <button class="q-only" onclick="selAction('bookmark')">Bookmark</button>
             <button class="q-only" onclick="selAction('recite')">Recite</button>
@@ -1353,6 +1353,33 @@
         </div>
     </div>
     <audio id="reader-audio" preload="none"></audio>
+</div>
+
+<div id="ai-ask-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('ai-ask-modal')">
+    <div class="modal-content" style="max-width:480px;">
+        <div class="modal-head">
+            <h2 id="ai-ask-title">Ask Gemini</h2>
+            <button class="btn-icon" onclick="closeModal('ai-ask-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="ai-pills" id="ai-ask-scopes"></div>
+        <blockquote class="note-quote ai-quote" id="ai-ask-text" dir="auto"></blockquote>
+        <div class="muted" style="font-size:12px; margin:-4px 0 10px;" id="ai-ask-src"></div>
+        <label class="field-label">What do you want?</label>
+        <div class="ai-pills" id="ai-ask-tasks"></div>
+        <label class="field-label" for="ai-ask-q">Or ask your own question (optional)</label>
+        <input type="text" id="ai-ask-q" placeholder="e.g. Who is being spoken about here?">
+        <div class="ai-quick" id="ai-ask-quick" hidden></div>
+        <div class="ai-row">
+            <label class="muted" for="ai-ask-site" style="font-size:12.5px;">Send to</label>
+            <select id="ai-ask-site" onchange="setAiSite(this.value)"><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select>
+            <button class="btn-sm btn-soft" id="ai-ask-trbtn" onclick="aiQuickTranslate()">Quick translation</button>
+        </div>
+        <div class="modal-actions">
+            <button class="btn-secondary" onclick="aiAskCopy()">Copy</button>
+            <button class="btn-secondary" id="ai-ask-share" onclick="aiAskShare()">Share to app</button>
+            <button id="ai-ask-go" onclick="aiAskGo()">Open in Gemini</button>
+        </div>
+    </div>
 </div>
 
 <div id="read-note-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('read-note-modal')">

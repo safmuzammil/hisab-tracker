@@ -1360,3 +1360,12 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .daily-chip .dc-open .dc-ar { font-size: 17px; line-height: 1.4; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 .juz-grid .jp-head button { font-family: inherit; padding: 0 14px; min-height: 34px; background: var(--brand); color: #fff; border-color: var(--brand); }
 #quran-daily .field-hint { margin-top: 10px; }
+/* Library sections and online books */
+.book-sec h4 { display: flex; align-items: baseline; gap: 8px; margin: 14px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.book-sec h4 .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.book-sec-toggle { margin: 10px 0 8px; padding: 6px 2px; background: none; border: 0; color: var(--text-muted); font-size: 13px; font-weight: 600; min-height: 0; filter: none; }
+.book-cloud { flex: 0 0 auto; width: 38px; height: 38px; margin: 0; padding: 0; background: none; border: 1px dashed var(--border); border-radius: 50%; color: var(--text-muted); font-size: 18px; filter: none; }
+.book-cloud.on { border: 0; background: color-mix(in srgb, var(--brand) 15%, transparent); color: var(--brand); }
+.book-cloud.busy { display: grid; place-items: center; border: 0; color: var(--brand); animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .35; } to { opacity: 1; } }
+.book-card.away { opacity: .6; }

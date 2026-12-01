@@ -4273,6 +4273,24 @@ function updateGoogleButton(busy) {
     lbl.innerText = busy ? 'Loading…' : c ? `Refresh Google (${c.list.length})` : 'Google contacts';
     const btn = document.getElementById('contact-google-btn'); if (btn) btn.disabled = !!busy;
 }
+// An access token for one Google API scope, kept for 50 minutes in this tab.
+async function googleToken(scope, key, force) {
+    if (!force) try {
+        const t = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (t && t.exp > Date.now() + 60000) return t.token;
+    } catch (e) { }
+    const prov = new GoogleAuthProvider();
+    prov.addScope(scope);
+    const result = currentUser
+        ? await reauthenticateWithPopup(currentUser, (prov.setCustomParameters({ login_hint: currentUser.email || '' }), prov))
+        : await signInWithPopup(auth, (prov.setCustomParameters({ prompt: 'select_account' }), prov));
+    const cred = GoogleAuthProvider.credentialFromResult(result);
+    const token = cred && cred.accessToken;
+    if (!token) throw new Error('Google did not give Hisab access.');
+    try { sessionStorage.setItem(key, JSON.stringify({ token, exp: Date.now() + 50 * 60000 })); } catch (e) { }
+    return token;
+}
+window.__googleToken = (...a) => googleToken(...a);
 async function googleContactsToken() {
     try {
         const t = JSON.parse(sessionStorage.getItem('hisab_gc_token') || 'null');
@@ -9262,19 +9280,194 @@ async function importBookFile(input) {
         let res;
         if (ext === 'epub' || file.type === 'application/epub+zip') res = await parseEpub(await file.arrayBuffer());
         else if (ext === 'pdf' || file.type === 'application/pdf') res = await parsePdf(await file.arrayBuffer());
+        else if (ext === 'docx' || /wordprocessingml/.test(file.type)) res = await parseDocx(await file.arrayBuffer());
+        else if (ext === 'doc' || file.type === 'application/msword') res = parseOldDoc(await file.arrayBuffer());
         else if (ext === 'html' || ext === 'htm' || file.type === 'text/html') { const doc = new DOMParser().parseFromString(await file.text(), 'text/html'); res = { title: (doc.title || '').trim(), lang: doc.documentElement.lang || '', chapters: blocksToChapters(htmlToBlocks(doc)) }; }
         else res = { title: '', lang: '', chapters: textToChapters(await file.text()) };
         const meta = await addBookToLibrary(res.title || name, res.chapters, res.lang, ext);
-        st.innerText = ext === 'pdf' ? `Added "${meta.title}". PDFs are read as plain text — if the words look broken, an EPUB or text copy of the book will read better.` : `Added "${meta.title}".`;
+        st.innerText = ext === 'pdf' ? `Added "${meta.title}". PDFs are read as plain text — if the words look broken, an EPUB or text copy of the book will read better.` : ext === 'doc' ? `Added "${meta.title}". Old Word files come in as plain text; if anything looks wrong, save it as .docx and add that instead.` : `Added "${meta.title}".`;
+        offerOnline(meta);
         renderRead();
     } catch (e) { console.warn(e); st.innerText = `Couldn't read that file: ${e.message || e}`; }
 }
+// Word (.docx): paragraphs from word/document.xml; Heading / Title styles start chapters.
+async function parseDocx(buf) {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const zip = await window.JSZip.loadAsync(buf);
+    const f = zip.file('word/document.xml'); if (!f) throw new Error('Not a Word document');
+    const xml = new DOMParser().parseFromString(await f.async('string'), 'application/xml');
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const blocks = [];
+    for (const p of xml.getElementsByTagNameNS(W, 'p')) {
+        let t = '';
+        for (const n of p.getElementsByTagNameNS(W, '*')) {
+            if (n.localName === 't') t += n.textContent;
+            else if (n.localName === 'tab') t += ' ';
+            else if (n.localName === 'br' || n.localName === 'cr') t += ' ';
+        }
+        t = t.replace(/\s+/g, ' ').trim(); if (!t) continue;
+        const st = p.getElementsByTagNameNS(W, 'pStyle')[0], style = st ? (st.getAttributeNS(W, 'val') || st.getAttribute('w:val') || '') : '';
+        const list = p.getElementsByTagNameNS(W, 'numPr').length > 0;
+        blocks.push(/^(Heading[1-3]|Title|berschrift[1-3])$/i.test(style.replace(/\s/g, '')) && t.length < 140 ? { t, h: 1 } : { t: list ? '• ' + t : t });
+    }
+    let title = '';
+    try { const core = zip.file('docProps/core.xml'); if (core) title = ((new DOMParser().parseFromString(await core.async('string'), 'application/xml').getElementsByTagName('dc:title')[0] || {}).textContent || '').trim(); } catch (e) { }
+    if (!blocks.length) throw new Error('No text found in this Word file.');
+    return { title, lang: '', chapters: blocksToChapters(blocks) };
+}
+// Old Word (.doc): no full parser here, so pull out the readable text runs (Unicode first, then plain).
+function parseOldDoc(buf) {
+    const b = new Uint8Array(buf);
+    // Latin, punctuation and Arabic only: other ranges are where plain bytes read as two-byte characters land
+    const ok = c => (c >= 32 && c < 0x7F) || (c >= 0xA0 && c < 0x250) || (c >= 0x600 && c < 0x700) || (c >= 0x750 && c < 0x780) || (c >= 0x2000 && c < 0x2070) || (c >= 0xFB50 && c < 0xFE00) || (c >= 0xFE70 && c < 0xFF00) || c === 13 || c === 9 || c === 11;
+    const letters = t => (t.match(/[\p{L}]/gu) || []).length;
+    // UTF-16LE runs
+    let u = [], cur = '';
+    for (let i = 0; i + 1 < b.length; i += 2) {
+        const c = b[i] | (b[i + 1] << 8);
+        if (ok(c)) cur += String.fromCharCode(c); else { if (cur.length >= 12 && letters(cur) > cur.length * 0.5) u.push(cur); cur = ''; }
+    }
+    if (cur.length >= 12) u.push(cur);
+    // 8-bit runs (Windows-1252)
+    let a = []; cur = '';
+    for (let i = 0; i < b.length; i++) {
+        const c = b[i];
+        if ((c >= 32 && c < 127) || c >= 160 || c === 13 || c === 9) cur += String.fromCharCode(c); else { if (cur.length >= 30 && letters(cur) > cur.length * 0.6) a.push(cur); cur = ''; }
+    }
+    if (cur.length >= 30) a.push(cur);
+    const pick = letters(u.join('')) >= letters(a.join('')) * 0.8 ? u : a;
+    const text = pick.join('\r').replace(/[\u0007\u000b]/g, '\r').split(/\r+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x.length > 1 && letters(x) >= 2);
+    // drop font tables / style names that sneak in at the end
+    const seen = new Set(), paras = text.filter(x => { if (seen.has(x)) return false; seen.add(x); return !/^(Times New Roman|Arial|Calibri|Normal|Default Paragraph Font|Table Normal|Heading \d|Title|Microsoft Office Word|Word\.Document\.\d+|MSWordDoc)$/i.test(x); });
+    if (!paras.length) throw new Error('No readable text found in this .doc file. Save it as .docx and try again.');
+    return { title: '', lang: '', chapters: textToChapters(paras.join('\n\n')) };
+}
+// Google Docs link: shared docs open with the app key; others ask once for read access to your Drive.
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+const DRIVE_API_ENABLE_URL = `https://console.cloud.google.com/apis/library/drive.googleapis.com?project=${firebaseConfig.projectId}`;
+function gdocId(url) { const m = String(url || '').match(/\/document\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{20,})/) || String(url || '').match(/[?&]id=([a-zA-Z0-9_-]{20,})/); return m ? m[1] : (/^[a-zA-Z0-9_-]{25,}$/.test(String(url || '').trim()) ? url.trim() : ''); }
+async function driveError(r) {
+    let m = ''; try { m = (await r.json()).error.message || ''; } catch (e) { }
+    const err = new Error(m || ('HTTP ' + r.status)); err.status = r.status;
+    if (r.status === 403 && /Drive API|has not been used|disabled/i.test(m)) err.enable = true;
+    return err;
+}
+function openGdocImport() { document.getElementById('gdoc-url').value = ''; document.getElementById('gdoc-status').innerHTML = ''; openModal('gdoc-modal'); focusSoon('gdoc-url'); }
+async function importGdoc() {
+    const id = gdocId(document.getElementById('gdoc-url').value), st = document.getElementById('gdoc-status');
+    if (!id) { st.innerText = 'That doesn\'t look like a Google Docs link (docs.google.com/document/d/…).'; return; }
+    st.innerText = 'Opening the document…';
+    const exp = (auth) => fetch(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=text/html${auth ? '' : '&key=' + firebaseConfig.apiKey}`, auth ? { headers: { Authorization: 'Bearer ' + auth } } : {});
+    try {
+        let r = await exp('').catch(() => null);
+        if (!r || !r.ok) {
+            st.innerText = 'Asking Google for permission to read it…';
+            const tok = await googleToken(DRIVE_READ_SCOPE, 'hisab_gd_read');
+            r = await exp(tok);
+            if (r.status === 401) r = await exp(await googleToken(DRIVE_READ_SCOPE, 'hisab_gd_read', true));
+        }
+        if (!r.ok) throw await driveError(r);
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        let title = (doc.title || '').trim();
+        try { const m = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name&key=${firebaseConfig.apiKey}`); if (m.ok) title = (await m.json()).name || title; } catch (e) { }
+        const meta = await addBookToLibrary(title || 'Google Doc', blocksToChapters(htmlToBlocks(doc)), doc.documentElement.lang || '', 'gdoc');
+        closeModal('gdoc-modal'); renderRead(); showToast(`Added "${meta.title}"`, '📚'); offerOnline(meta);
+    } catch (e) {
+        console.warn(e);
+        st.innerHTML = e.enable ? `Google Drive isn't switched on for Hisab yet. <a href="${DRIVE_API_ENABLE_URL}" target="_blank" rel="noopener">Enable the Google Drive API</a> (one click, signed in as the app's owner), wait a minute, then try again.`
+            : e.status === 404 ? 'Couldn\'t find that document. Check the link, or that it\'s shared with the Google account you use in Hisab.'
+            : `Couldn't open it (${escapeHTML(e.message || String(e))}). In Google Docs you can also use File → Download → Microsoft Word (.docx) and add that file here.`;
+    }
+}
+window.importGdoc = importGdoc; window.openGdocImport = openGdocImport;
+
+// ---------- Online books: up to 5 books kept in a "Hisab books" folder in your Google Drive ----------
+const ONLINE_MAX = 5;
+const onlineBooks = () => rd().books.filter(b => b.drive && b.drive.id);
+async function driveToken(force) { return googleToken(DRIVE_FILE_SCOPE, 'hisab_gd_file', force); }
+async function driveFetch(url, opts = {}) {
+    let tok = await driveToken();
+    let r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + tok }) }));
+    if (r.status === 401) { tok = await driveToken(true); r = await fetch(url, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + tok }) })); }
+    if (!r.ok) throw await driveError(r);
+    return r;
+}
+async function driveFolder() {
+    const cached = localStorage.getItem('hisab_drive_folder'); if (cached) return cached;
+    const q = encodeURIComponent("name='Hisab books' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+    const found = await (await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`)).json();
+    let id = found.files && found.files[0] && found.files[0].id;
+    if (!id) id = (await (await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Hisab books', mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
+    localStorage.setItem('hisab_drive_folder', id);
+    return id;
+}
+async function driveUpload(name, json, props) {
+    const folder = await driveFolder();
+    const meta = { name, parents: [folder], mimeType: 'application/json', appProperties: props || {} };
+    const boundary = 'hisab' + Math.random().toString(36).slice(2);
+    const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${json}\r\n--${boundary}--`;
+    try { return await (await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body })).json(); }
+    catch (e) { if (e.status === 404) { localStorage.removeItem('hisab_drive_folder'); } throw e; }
+}
+function driveFail(e, what) {
+    console.warn(e);
+    if (e && e.enable) showConfirmSheet(`Google Drive isn't switched on for Hisab yet. Open the Google Cloud page, click Enable (signed in as the app's owner), wait a minute, then try again.`, { title: 'Turn on Google Drive', icon: '☁️', okText: 'Open the page', cancelText: 'Later' }).then(ok => { if (ok) window.open(DRIVE_API_ENABLE_URL, '_blank', 'noopener'); });
+    else if (e && /popup|cancel/i.test(e.code || e.message || '')) showToast('Google sign-in was closed. Try again when you\'re ready.', '☁️');
+    else showToast(`${what}: ${e && e.message || e}`, '⚠️');
+}
+let onlineBusy = new Set();
+async function putBookOnline(id) {
+    const meta = rd().books.find(b => b.id === id); if (!meta || onlineBusy.has(id)) return;
+    if (meta.drive && meta.drive.id) return;
+    if (onlineBooks().length >= ONLINE_MAX) { showConfirmSheet(`${ONLINE_MAX} books are already online. Take one of them offline first (tap ☁ on it), then put this one online.`, { title: 'Online library is full', icon: '☁️', okText: 'OK', cancelText: 'Close' }); return; }
+    const book = await bookGet(id).catch(() => null);
+    if (!book) { showToast('The file for this book is on your other device. Put it online from there.', '📚'); return; }
+    onlineBusy.add(id); renderBookList();
+    try {
+        const up = await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.hisab-book.json`, JSON.stringify({ v: 1, id: book.id, title: book.title, lang: book.lang, chapters: book.chapters }), { hisabBookId: id });
+        meta.drive = { id: up.id, at: Date.now(), size: Number(up.size) || 0 };
+        saveData(); showToast(`"${meta.title}" is online. It opens on your phone and PC.`, '☁️');
+    } catch (e) { driveFail(e, 'Couldn\'t put it online'); }
+    onlineBusy.delete(id); renderBookList();
+}
+function takeBookOffline(id) {
+    const meta = rd().books.find(b => b.id === id); if (!meta || !meta.drive) return;
+    const here = localBookIds && localBookIds.has(id);
+    showConfirmSheet(`Take "${meta.title}" offline? ${here ? 'It stays on this device' : 'It will no longer open on this device'}, and it's removed from your Hisab books folder in Google Drive (to the Drive bin). Devices that already opened it keep their copy.`, { title: 'Take offline', icon: '☁️', okText: 'Take offline', cancelText: 'Keep online' }).then(async ok => {
+        if (!ok) return;
+        const driveId = meta.drive.id;
+        delete meta.drive; saveData(); renderBookList();
+        try { await driveFetch(`https://www.googleapis.com/drive/v3/files/${driveId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
+        catch (e) { if (e.status !== 404) console.warn('Drive: could not move the old copy to the bin', e); }
+    });
+}
+async function downloadOnlineBook(meta) {
+    const st = document.getElementById('book-import-status'); if (st) st.innerText = `Downloading "${meta.title}" from your Drive…`;
+    const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${meta.drive.id}?alt=media`)).json();
+    if (!data || !Array.isArray(data.chapters)) throw new Error('The online copy is damaged.');
+    await bookPut({ id: meta.id, title: data.title || meta.title, lang: data.lang || meta.lang, chapters: data.chapters });
+    localBookIds && localBookIds.add(meta.id);
+    if (st) st.innerText = '';
+    return bookGet(meta.id);
+}
+// After adding a book: a "Put online" button next to the "Added" message, while there's room.
+function offerOnline(meta) {
+    const st = document.getElementById('book-import-status'); if (!st) return;
+    st.querySelectorAll('.offer-online, .offer-online-note').forEach(x => x.remove());
+    if (meta && !st.innerText.includes(meta.title)) st.innerText = `Added "${meta.title}".`;
+    if (!meta || (meta.drive && meta.drive.id) || onlineBooks().length >= ONLINE_MAX) return;
+    if (!st.innerText.trim()) st.innerText = `Added "${meta.title}".`;
+    st.insertAdjacentHTML('beforeend', ` <button class="btn-sm btn-soft offer-online" onclick="this.remove(); putBookOnline('${meta.id}')">☁ Put online</button> <span class="muted offer-online-note">to read it on your phone and PC too (${onlineBooks().length} of ${ONLINE_MAX} used)</span>`);
+}
+Object.assign(window, { putBookOnline, takeBookOffline });
+
 function openPasteBook() { document.getElementById('paste-book-title').value = ''; document.getElementById('paste-book-text').value = ''; openModal('paste-book-modal'); focusSoon('paste-book-title'); }
 async function savePastedBook() {
     const title = document.getElementById('paste-book-title').value.trim() || 'Untitled';
     const text = document.getElementById('paste-book-text').value;
     if (!text.trim()) return alert('Paste some text first.');
-    try { await addBookToLibrary(title, textToChapters(text), '', 'paste'); closeModal('paste-book-modal'); renderRead(); showToast(`Added "${title}"`, '📚'); }
+    try { const meta = await addBookToLibrary(title, textToChapters(text), '', 'paste'); closeModal('paste-book-modal'); renderRead(); showToast(`Added "${title}"`, '📚'); offerOnline(meta); }
     catch (e) { alert(e.message || e); }
 }
 async function renderBookList() {
@@ -9282,19 +9475,35 @@ async function renderBookList() {
     const books = rd().books;
     if (!books.length) { el.innerHTML = `<div class="muted" style="font-size:13px; padding:4px 2px;">No books yet.</div>`; return; }
     if (!localBookIds) await refreshLocalBookIds();
-    el.innerHTML = books.map(b => {
-        const here = localBookIds.has(b.id);
+    const card = b => {
+        const here = localBookIds.has(b.id), online = !!(b.drive && b.drive.id), busy = onlineBusy.has(b.id);
         const pct = b.chapters ? Math.round(((b.pos && b.pos.ch) || 0) / b.chapters * 100) : 0;
-        return `<div class="book-card ${b.lang === 'ar' ? 'ar' : ''}">
-            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'} · ${here ? (b.finishedAt ? 'finished' : pct ? pct + '% read' : 'not started') : 'file is on another device'}</small>${here ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
+        const state = b.finishedAt ? 'finished' : pct ? pct + '% read' : 'not started';
+        const where = busy ? 'putting online…' : online ? (here ? state : state + ' · tap to download') : here ? state : 'on your other device';
+        const cloud = busy ? `<span class="book-cloud busy" aria-hidden="true">☁</span>`
+            : online ? `<button class="book-cloud on" onclick="takeBookOffline('${b.id}')" aria-label="Online: tap to take offline" title="Online on all your devices">☁</button>`
+            : here ? `<button class="book-cloud" onclick="putBookOnline('${b.id}')" aria-label="Put online" title="Put online (opens on all your devices)">☁</button>` : '';
+        return `<div class="book-card ${b.lang === 'ar' ? 'ar' : ''} ${!here && !online ? 'away' : ''}">
+            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
+            ${cloud}
             <button class="btn-icon" onclick="removeBook('${b.id}')" aria-label="Remove book"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button>
         </div>`;
-    }).join('');
+    };
+    const on = books.filter(b => b.drive && b.drive.id);
+    const local = books.filter(b => !(b.drive && b.drive.id) && localBookIds.has(b.id));
+    const away = books.filter(b => !(b.drive && b.drive.id) && !localBookIds.has(b.id));
+    const open = localStorage.getItem('hisab_books_away') === '1';
+    el.innerHTML = `<div class="book-sec"><h4>Online on all devices <span class="muted">${on.length} of ${ONLINE_MAX}</span></h4>
+            ${on.length ? on.map(card).join('') : `<div class="field-hint" style="margin:0 0 10px;">Tap ☁ on a book to keep it in your Google Drive and read it on both your phone and PC (up to ${ONLINE_MAX}).</div>`}</div>
+        ${local.length ? `<div class="book-sec"><h4>On this device</h4>${local.map(card).join('')}</div>` : ''}
+        ${away.length ? `<div class="book-sec"><button class="book-sec-toggle" onclick="localStorage.setItem('hisab_books_away', '${open ? '0' : '1'}'); renderBookList();">${open ? '▾' : '▸'} On your other devices (${away.length})</button>${open ? away.map(card).join('') : ''}</div>` : ''}`;
 }
+window.renderBookList = renderBookList;
 function removeBook(id) {
     const b = rd().books.find(x => x.id === id); if (!b) return;
     showConfirmSheet(`Remove "${b.title}" from your library? Your notes from it stay in Notes.`, { title: 'Remove book', icon: '📚', okText: 'Remove', danger: true }).then(async ok => {
         if (!ok) return;
+        if (b.drive && b.drive.id) driveFetch(`https://www.googleapis.com/drive/v3/files/${b.drive.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(e => console.warn('Drive: could not bin the online copy', e));
         readerData.books = readerData.books.filter(x => x.id !== id);
         readerData.bookmarks = readerData.bookmarks.filter(x => x.bookId !== id);
         await bookDel(id); localBookIds && localBookIds.delete(id);
@@ -9303,7 +9512,11 @@ function removeBook(id) {
 }
 async function openBook(id, ch, p) {
     const meta = rd().books.find(b => b.id === id);
-    const book = await bookGet(id).catch(() => null);
+    let book = await bookGet(id).catch(() => null);
+    if (!book && meta && meta.drive && meta.drive.id) {
+        try { book = await downloadOnlineBook(meta); renderBookList(); }
+        catch (e) { const st = document.getElementById('book-import-status'); if (st) st.innerText = ''; driveFail(e, "Couldn't download it"); return; }
+    }
     if (!book) {
         showConfirmSheet(`"${meta ? meta.title : 'This book'}" was added on another device. The file itself doesn't sync, so add the same file here once and your place, bookmarks and notes will be waiting.`, { title: 'Add the file on this device', icon: '📚', okText: 'Choose the file', cancelText: 'Not now' }).then(ok => { if (ok) { setReadView('library'); document.getElementById('book-file').click(); } });
         return;

@@ -548,10 +548,11 @@
         <div class="read-view" data-rview="library">
             <div class="card">
                 <div class="card-head"><h3>Add a book</h3></div>
-                <div class="field-hint" style="margin-top:0;">Arabic or English. EPUB, PDF, TXT, HTML or Markdown files, or paste text. The book itself stays on this device; your place, bookmarks and notes sync to your other devices.</div>
+                <div class="field-hint" style="margin-top:0;">Arabic or English: EPUB, PDF, Word (.docx, .doc), TXT, HTML or Markdown, a Google Docs link, or pasted text. Books are saved on this device; put up to 5 online (☁) to read them on your phone and PC. Your place, bookmarks and notes always sync.</div>
                 <div class="add-book-row">
                     <label class="btn-like" for="book-file"><svg class="icon icon-sm"><use href="#i-upload"/></svg>Choose a file</label>
-                    <input type="file" id="book-file" accept=".epub,.pdf,.txt,.md,.markdown,.html,.htm,application/epub+zip,application/pdf,text/plain,text/html" onchange="importBookFile(this)" hidden>
+                    <input type="file" id="book-file" accept=".epub,.pdf,.docx,.doc,.txt,.md,.markdown,.html,.htm,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/html" onchange="importBookFile(this)" hidden>
+                    <button class="btn-secondary" onclick="openGdocImport()" style="margin:0;">Google Docs link</button>
                     <button class="btn-secondary" onclick="openPasteBook()" style="margin:0;">Paste text</button>
                 </div>
                 <div class="field-hint" id="book-import-status"></div>
@@ -1416,6 +1417,20 @@
             <button class="btn-secondary btn-danger-soft" id="read-note-delete" onclick="deleteReadNote()" style="display:none;">Delete</button>
             <button onclick="saveReadNote()">Save note</button>
         </div>
+    </div>
+</div>
+
+<div id="gdoc-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('gdoc-modal')">
+    <div class="modal-content" style="max-width:480px;">
+        <div class="modal-head">
+            <h2>Add a Google Doc</h2>
+            <button class="btn-icon" onclick="closeModal('gdoc-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <label class="field-label" for="gdoc-url">Link to the document</label>
+        <input type="url" id="gdoc-url" placeholder="https://docs.google.com/document/d/…" onkeydown="if(event.key==='Enter') importGdoc()">
+        <div class="field-hint">Docs shared as "Anyone with the link" open straight away. For your private docs, Google asks once to let Hisab read your Drive.</div>
+        <div class="field-hint" id="gdoc-status"></div>
+        <div class="modal-actions"><button onclick="importGdoc()">Add to library</button></div>
     </div>
 </div>
 

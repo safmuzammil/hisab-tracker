@@ -140,7 +140,10 @@ function toggleAnalyticsView() {
 // Android Back Gesture & Popstate Interceptor (Never closes app on subpages!)
 let lastBackPressTime = 0;
 
+let swallowNextPop = 0; // set when the app itself steps back (closing the reader), so that step isn't treated as the Back button
 window.addEventListener('popstate', (event) => {
+    if (swallowNextPop && Date.now() - swallowNextPop < 1500) { swallowNextPop = 0; return; }
+    swallowNextPop = 0;
     // 0. If quick action sheet is open, close it!
     const quickSheet = document.getElementById('quick-action-sheet');
     if (quickSheet && quickSheet.classList.contains('active')) {
@@ -215,6 +218,7 @@ window.addEventListener('touchstart', (e) => {
 }, { passive: true });
 
 window.addEventListener('touchend', (e) => {
+    if (typeof isReaderOpen === 'function' && isReaderOpen()) { edgeTouchStartX = 0; return; } // the reader uses swipes to turn pages
     if (edgeTouchStartX > 0 && e.changedTouches && e.changedTouches.length === 1) {
         const endX = e.changedTouches[0].clientX;
         const endY = e.changedTouches[0].clientY;
@@ -732,7 +736,7 @@ let readerSigCloud = '';
 function readerSignature(r) {
     if (!r || typeof r !== 'object') return '';
     const f = a => (Array.isArray(a) ? a : []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(',');
-    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',');
+    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',');
 }
 function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
@@ -8027,7 +8031,7 @@ const TR_LABEL = { 'en.sahih': 'Sahih International', 'ml.abdulhameed': 'Malayal
 function rd() {
     if (!readerData || typeof readerData !== 'object') readerData = {};
     if (!readerData.quran || typeof readerData.quran !== 'object') readerData.quran = { s: 1, a: 1, tr: 'en.sahih', reciter: 'ar.alafasy', size: 30, bsize: 19 };
-    for (const k of ['bookmarks', 'notes', 'books']) if (!Array.isArray(readerData[k])) readerData[k] = [];
+    for (const k of ['bookmarks', 'notes', 'books', 'daily']) if (!Array.isArray(readerData[k])) readerData[k] = [];
     return readerData;
 }
 const isArabic = t => /[؀-ۿ]/.test(String(t || ''));
@@ -8109,8 +8113,9 @@ function renderQuranHome() {
         const sl = surahList && surahList[q.s - 1];
         cont.innerHTML = `<button class="open-reader-cta" onclick="openQuran(${q.s}, ${q.a})"><svg class="icon"><use href="#i-quran"/></svg><span><b>${q.opened ? 'Continue reading' : 'Start reading'}</b><small>${sl ? `${escapeHTML(sl.englishName)} · ayah ${q.a}` : `Surah ${q.s} · ayah ${q.a}`}</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>`;
     }
+    renderDailySurahs();
     const jg = document.getElementById('quran-juz-grid');
-    if (jg && !jg.dataset.built) { jg.dataset.built = '1'; jg.innerHTML = JUZ_START.map((x, i) => `<button onclick="openQuran(${x[0]}, ${x[1]})">${i + 1}</button>`).join(''); }
+    if (jg && !jg.dataset.built) { jg.dataset.built = '1'; jg.innerHTML = JUZ_START.map((x, i) => `<button data-juz="${i + 1}" onclick="openJuzPanel(${i + 1})">${i + 1}</button>`).join(''); }
     const ded = document.getElementById('quran-dedications');
     if (ded) {
         const pending = (deenData.quran || []).map((d, i) => ({ d, i })).filter(x => !x.d.completed);
@@ -8119,11 +8124,46 @@ function renderQuranHome() {
     if (!surahList) loadSurahList().then(() => { renderSurahList(); renderQuranHome(); }).catch(() => { const el = document.getElementById('quran-surah-list'); if (el) el.innerHTML = `<div class="muted" style="font-size:13px;">Couldn't load the surah list. Check your connection and open this tab again.</div>`; });
     else renderSurahList();
 }
+// Each Juz opens a small panel: read the Juz, or jump to its two Hizbs and their quarters.
+function sAFromGlobal(g) {
+    let n = g;
+    for (let i = 0; i < (surahList || []).length; i++) { const c = surahList[i].ayahs; if (n <= c) return [i + 1, n]; n -= c; }
+    return [1, 1];
+}
+let openJuz = 0;
+async function openJuzPanel(j) {
+    const jg = document.getElementById('quran-juz-grid'); if (!jg) return;
+    jg.querySelectorAll(':scope > button[data-juz]').forEach(b => b.classList.toggle('active', +b.dataset.juz === j && openJuz !== j));
+    let panel = document.getElementById('juz-panel');
+    if (openJuz === j) { openJuz = 0; if (panel) panel.remove(); return; }
+    openJuz = j;
+    if (!panel) { panel = document.createElement('div'); panel.id = 'juz-panel'; panel.className = 'juz-panel'; }
+    // put the panel right after the row holding this Juz
+    const btns = [...jg.querySelectorAll(':scope > button[data-juz]')], me = btns[j - 1], top = me.offsetTop;
+    let last = me; for (const b of btns) if (b.offsetTop === top) last = b;
+    last.after(panel);
+    const st = JUZ_START[j - 1];
+    panel.innerHTML = `<div class="jp-head"><b>Juz ${j}</b><button class="btn-sm" onclick="openQuran(${st[0]}, ${st[1]})">Read Juz ${j}</button></div><div class="muted" style="font-size:12.5px;">Loading the Hizbs…</div>`;
+    await loadSurahList().catch(() => { });
+    const meta = await loadQuranMeta();
+    if (openJuz !== j) return;
+    if (!meta || !surahList) { panel.querySelector('.muted').innerText = "Couldn't load the Hizbs. Check your connection."; return; }
+    const lbl = ['Start', '¼', '½', '¾'];
+    const hizb = h => {
+        const qs = [0, 1, 2, 3].map(k => { const [s, a] = sAFromGlobal(meta.q[(h - 1) * 4 + k]); return { s, a, k }; });
+        const sl = surahList[qs[0].s - 1];
+        return `<div class="jp-hizb"><div class="jp-hname"><b>Hizb ${h}</b><small>${escapeHTML(sl ? sl.englishName : '')} ${qs[0].s}:${qs[0].a}</small></div>
+            <div class="jp-qs">${qs.map(q => `<button onclick="openQuran(${q.s}, ${q.a})" title="${quranLabel(q.s, q.a)}"><b>${lbl[q.k]}</b><small>${q.s}:${q.a}</small></button>`).join('')}</div></div>`;
+    };
+    panel.innerHTML = `<div class="jp-head"><b>Juz ${j}</b><button class="btn-sm" onclick="openQuran(${st[0]}, ${st[1]})">Read Juz ${j}</button></div>${hizb(j * 2 - 1)}${hizb(j * 2)}`;
+}
+window.openJuzPanel = openJuzPanel;
 function renderSurahList() {
     const el = document.getElementById('quran-surah-list'); if (!el || !surahList) return;
     const f = (document.getElementById('surah-filter')?.value || '').trim().toLowerCase();
     const list = surahList.filter(x => !f || String(x.number) === f || x.englishName.toLowerCase().includes(f) || (x.meaning || '').toLowerCase().includes(f) || x.name.includes(f));
-    el.innerHTML = list.map(x => `<button class="surah-row" onclick="openQuran(${x.number}, 1)"><span class="sn">${x.number}</span><span class="se"><b>${escapeHTML(x.englishName)}</b><small>${escapeHTML(x.meaning || '')} · ${x.ayahs} ayahs</small></span><span class="sa" dir="rtl">${escapeHTML(x.name.replace(/^سُورَةُ\s*/, ''))}</span></button>`).join('') || `<div class="muted" style="font-size:13px;">No surah matches.</div>`;
+    const daily = new Set(rd().daily.map(d => d.s));
+    el.innerHTML = list.map(x => `<div class="surah-row-wrap"><button class="surah-row" onclick="openQuran(${x.number}, 1)"><span class="sn">${x.number}</span><span class="se"><b>${escapeHTML(x.englishName)}</b><small>${escapeHTML(x.meaning || '')} · ${x.ayahs} ayahs</small></span><span class="sa" dir="rtl">${escapeHTML(x.name.replace(/^سُورَةُ\s*/, ''))}</span></button><button class="surah-star ${daily.has(x.number) ? 'on' : ''}" onclick="toggleDailySurah(${x.number})" aria-label="${daily.has(x.number) ? 'Remove from' : 'Add to'} daily surahs" title="${daily.has(x.number) ? 'In your daily surahs' : 'Add to daily surahs'}">${daily.has(x.number) ? '★' : '☆'}</button></div>`).join('') || `<div class="muted" style="font-size:13px;">No surah matches.</div>`;
 }
 async function quranSearch() {
     const q = document.getElementById('quran-search-q').value.trim(); const box = document.getElementById('quran-search-results');
@@ -8238,7 +8278,7 @@ function closeReader(fromPop) {
     r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('reader-open');
     const had = r.dataset.hist; delete r.dataset.hist;
-    if (had && !fromPop) { try { history.back(); } catch (e) { } }
+    if (had && !fromPop) { try { swallowNextPop = Date.now(); history.back(); } catch (e) { swallowNextPop = 0; } }
     const hadSession = readerMode === 'quran' && qState && sessionQuarters().total > 0 && !qState.logged;
     readerMode = null;
     saveData();
@@ -8393,6 +8433,7 @@ function markPageRead() {
         const g = Number(el.dataset.g); if (!g || qState.read.has(g)) continue;
         qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true;
     }
+    checkDailyEnd(elementsOnPage());
     if (added) renderReaderFoot();
 }
 // Reading speed, learned from how long you stay on each page (for "min left in chapter").
@@ -8460,16 +8501,26 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
 // ---------- Taps, swipes and keys ----------
 (function wireReaderInput() {
     const stage = document.getElementById('reader-stage'); if (!stage) return setTimeout(wireReaderInput, 50);
-    let sx = 0, sy = 0, st = 0, swiped = false;
-    stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; st = Date.now(); swiped = false; }, { passive: true });
-    stage.addEventListener('pointerup', e => {
-        if (!isPaged() || e.pointerType === 'mouse') return;
-        const dx = e.clientX - sx, dy = e.clientY - sy;
-        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - st < 700 && !String(window.getSelection())) {
-            swiped = true;
-            const forward = dx < 0 ? !pager.rtl : pager.rtl;
-            forward ? nextPage() : prevPage();
-        }
+    // Swipe left / right to turn the page. Touch events, not pointer events: on phones the browser
+    // cancels the pointer as soon as a finger moves sideways, so a pointer swipe never finished.
+    let sx = 0, sy = 0, st = 0, swiped = false, track = false;
+    stage.addEventListener('touchstart', e => {
+        track = e.touches.length === 1 && !e.target.closest('button, a, select, input, .dict-card, .sel-tools');
+        if (!track) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); swiped = false;
+    }, { passive: true });
+    stage.addEventListener('touchmove', e => { if (e.touches.length > 1) track = false; }, { passive: true });
+    stage.addEventListener('touchend', e => {
+        if (!track || !e.changedTouches.length) return; track = false;
+        const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.3 || Date.now() - st > 900) return;
+        if (String(window.getSelection()).trim()) return; // dragging a selection handle, not swiping
+        swiped = true; setTimeout(() => { swiped = false; }, 400);
+        const rtl = isPaged() && pager.rtl, forward = dx < 0 ? !rtl : rtl;
+        $r('dict-card').hidden = true;
+        if (isPaged()) { forward ? nextPage() : prevPage(); setChrome(false); }
+        else turnPast(forward ? 1 : -1); // scrolling layout: swipe to the next / previous surah or chapter
+        if (typeof triggerHaptic === 'function') triggerHaptic(8);
     }, { passive: true });
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
@@ -8525,7 +8576,9 @@ function onScrollProgress() {
         // scroll layout: an ayah counts once it has been fully on screen
         const body = $r('reader-body'), top = body.getBoundingClientRect().top, bottom = body.getBoundingClientRect().bottom;
         let added = false;
-        flowEl().querySelectorAll('[data-g]').forEach(el => { const r = el.getBoundingClientRect(); const g = Number(el.dataset.g); if (r.bottom <= bottom && r.top >= top - r.height && r.top < bottom && !qState.read.has(g)) { qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true; } });
+        const seen = [];
+        flowEl().querySelectorAll('[data-g]').forEach(el => { const r = el.getBoundingClientRect(); const g = Number(el.dataset.g); if (r.bottom <= bottom && r.top >= top - r.height && r.top < bottom) { seen.push(el); if (!qState.read.has(g)) { qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true; } } });
+        checkDailyEnd(seen);
     }
     onPageShown();
 }
@@ -9675,3 +9728,68 @@ async function aiQuickTranslate() {
     q.innerHTML = tr ? `<div class="dc-src">Quick translation (Google)</div><div dir="auto">${escapeHTML(tr)}</div>` : `<span class="muted">Couldn't translate right now.</span>`;
 }
 Object.assign(window, { setSkillMark, toggleGemSetup, saveGems, toggleBookTap, translateLookSentence, askAboutWord, openAiAsk, setAiScope, setAiTask, setAiSite, aiAskGo, aiAskShare, aiAskCopy, aiQuickTranslate });
+// Read-only snapshot of the reader's position (used by the automated tests).
+window.__reader = () => ({ page: pager.page, rtl: !!pager.rtl, paged: isPaged(), s: qState ? qState.s : 0, open: isReaderOpen() });
+
+// ---------- Daily surahs: your bookmarked surahs to read every day (or on Fridays) ----------
+const DAILY_SUGGEST = [[36, 'Yaseen'], [67, 'Al-Mulk'], [56, "Al-Waqi'a"], [18, 'Al-Kahf', 'fri'], [55, 'Ar-Rahman'], [32, 'As-Sajda']];
+const isFriday = () => new Date().getDay() === 5;
+function dailyDue(d) { return d.when !== 'fri' || isFriday(); }
+function dailyDoneToday(d) { return d.lastRead === toDateKey(Date.now()); }
+function surahName(s) { const x = surahList && surahList[s - 1]; return x ? x.englishName : (DAILY_SUGGEST.find(y => y[0] === s) || [0, 'Surah ' + s])[1]; }
+let dailyEditing = false;
+function renderDailySurahs() {
+    const box = document.getElementById('quran-daily'); if (!box) return;
+    const list = rd().daily.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+    const due = list.filter(dailyDue), done = due.filter(dailyDoneToday).length;
+    const chip = d => {
+        const sl = surahList && surahList[d.s - 1], ok = dailyDoneToday(d), off = !dailyDue(d);
+        return `<div class="daily-chip ${ok ? 'done' : ''} ${off ? 'off' : ''}">
+            <button class="dc-open" onclick="openQuran(${d.s}, 1)"><span class="dc-ar" dir="rtl">${sl ? escapeHTML(sl.name.replace(/^سُورَةُ\s*/, '')) : ''}</span><b>${escapeHTML(surahName(d.s))}</b><small>${off ? 'Fridays' : ok ? 'Read today' : d.when === 'fri' ? 'Friday' : sl ? sl.ayahs + ' ayahs' : 'Daily'}</small></button>
+            ${dailyEditing
+                ? `<div class="dc-edit"><button onclick="setDailyWhen('${d.id}')" title="Every day or Fridays">${d.when === 'fri' ? 'Fri' : 'Daily'}</button><button onclick="moveDaily('${d.id}', -1)" aria-label="Move up">↑</button><button onclick="toggleDailySurah(${d.s})" aria-label="Remove">✕</button></div>`
+                : `<button class="dc-tick ${ok ? 'on' : ''}" onclick="toggleDailyDone('${d.id}')" aria-label="${ok ? 'Mark not read' : 'Mark read today'}">${ok ? '✓' : ''}</button>`}
+        </div>`;
+    };
+    const have = new Set(list.map(d => d.s));
+    const sugg = DAILY_SUGGEST.filter(x => !have.has(x[0]));
+    box.innerHTML = `<div class="card">
+        <div class="card-head"><h3>Daily surahs</h3>${list.length ? `<span class="muted" style="font-size:12.5px;">${done} of ${due.length} read today</span><button class="btn-sm btn-soft" onclick="toggleDailyEdit()">${dailyEditing ? 'Done' : 'Edit'}</button>` : ''}</div>
+        ${list.length ? `<div class="daily-grid">${list.map(chip).join('')}</div>` : `<div class="muted" style="font-size:13px; margin-bottom:8px;">Keep the surahs you read every day here. Tap ☆ next to any surah below, or add one of these:</div>`}
+        ${(!list.length || dailyEditing) && sugg.length ? `<div class="ai-pills" style="margin:8px 0 0;">${sugg.map(x => `<button class="filter-pill" onclick="toggleDailySurah(${x[0]}${x[2] ? ", 'fri'" : ''})">＋ ${escapeHTML(x[1])}${x[2] ? ' (Fri)' : ''}</button>`).join('')}</div>` : ''}
+        ${list.length && !dailyEditing ? `<div class="field-hint">Ticks itself when you read to the end of the surah here. Tap ☆ beside a surah below to add more.</div>` : ''}
+    </div>`;
+}
+function toggleDailySurah(s, when) {
+    const R = rd(), i = R.daily.findIndex(d => d.s === s);
+    if (i >= 0) { R.daily.splice(i, 1); showToast(`${surahName(s)} removed from daily surahs`, '☆'); }
+    else { R.daily.push({ id: 'ds' + Date.now().toString(36) + s, s, when: when || 'daily', order: Math.max(0, ...R.daily.map(d => d.order || 0)) + 1, lastRead: '' }); showToast(`${surahName(s)} added to daily surahs`, '★'); }
+    saveData(); renderDailySurahs(); renderSurahList();
+}
+function toggleDailyDone(id) {
+    const d = rd().daily.find(x => x.id === id); if (!d) return;
+    d.lastRead = dailyDoneToday(d) ? '' : toDateKey(Date.now());
+    if (typeof triggerHaptic === 'function') triggerHaptic(10);
+    saveData(); renderDailySurahs();
+}
+function markDailyRead(s) {
+    const d = rd().daily.find(x => x.s === s); if (!d || dailyDoneToday(d)) return;
+    d.lastRead = toDateKey(Date.now()); saveData();
+    showToast(`${surahName(s)} read today ✓`, '★');
+    renderDailySurahs();
+}
+function toggleDailyEdit() { dailyEditing = !dailyEditing; renderDailySurahs(); }
+function setDailyWhen(id) { const d = rd().daily.find(x => x.id === id); if (!d) return; d.when = d.when === 'fri' ? 'daily' : 'fri'; saveData(); renderDailySurahs(); }
+function moveDaily(id, dir) {
+    const list = rd().daily.slice().sort((a, b) => (a.order || 0) - (b.order || 0)), i = list.findIndex(d => d.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]]; list.forEach((d, k) => { if (d.order !== k + 1) d.order = k + 1; });
+    saveData(); renderDailySurahs();
+}
+Object.assign(window, { toggleDailySurah, toggleDailyDone, toggleDailyEdit, setDailyWhen, moveDaily });
+
+// Reaching the last ayah of a daily surah ticks it for today.
+function checkDailyEnd(els) {
+    if (!rd().daily.length || !surahList) return;
+    for (const el of els || []) { const sl = surahList[Number(el.dataset.s) - 1]; if (sl && Number(el.dataset.a) === sl.ayahs) markDailyRead(Number(el.dataset.s)); }
+}

@@ -1325,3 +1325,38 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .skill-row { display: flex; align-items: center; gap: 6px; }
 .skill-row span { font-weight: 700; color: var(--text-muted, #888); font-size: 18px; }
 .skill-row input { flex: 1; }
+/* Swipes are ours inside the reader */
+.reader-stage { touch-action: pan-y pinch-zoom; }
+.reader.paged .reader-stage { touch-action: pinch-zoom; }
+/* Juz → Hizb panel */
+.juz-grid button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+.juz-panel { grid-column: 1 / -1; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.jp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.jp-head .btn-sm { margin: 0; }
+.jp-hizb { display: flex; flex-direction: column; gap: 6px; }
+.jp-hname { display: flex; align-items: baseline; gap: 8px; }
+.jp-hname small { color: var(--text-muted); font-size: 12px; }
+.jp-qs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.juz-grid .jp-qs button { min-height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-family: inherit; }
+.jp-qs button small { font-size: 10.5px; color: var(--text-muted); font-weight: 500; font-family: var(--mono); }
+/* Daily surahs */
+.daily-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.daily-chip { position: relative; display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); overflow: hidden; }
+.daily-chip.done { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, var(--surface-2)); }
+.daily-chip.off { opacity: .55; }
+.daily-chip .dc-open { flex: 1; margin: 0; padding: 10px 12px; background: none; border: 0; color: var(--text); text-align: left; display: flex; flex-direction: column; gap: 1px; min-width: 0; filter: none; }
+.daily-chip .dc-open b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.daily-chip .dc-open small { font-size: 11.5px; color: var(--text-muted); font-weight: 500; }
+.daily-chip .dc-ar { font-family: 'Amiri', 'Noto Naskh Arabic', serif; font-size: 18px; line-height: 1.3; align-self: flex-end; color: var(--text-muted); }
+.daily-chip .dc-tick { width: 40px; margin: 0; padding: 0; background: none; border: 0; border-left: 1px solid var(--border); color: var(--brand); font-size: 18px; font-weight: 800; filter: none; }
+.daily-chip .dc-tick::before { content: ''; display: inline-block; width: 18px; height: 18px; border: 2px solid var(--border); border-radius: 50%; vertical-align: middle; }
+.daily-chip .dc-tick.on::before { display: none; }
+.daily-chip .dc-edit { display: flex; flex-direction: column; border-left: 1px solid var(--border); }
+.daily-chip .dc-edit button { flex: 1; margin: 0; padding: 0 8px; min-height: 0; background: none; border: 0; color: var(--text); font-size: 12px; filter: none; }
+.surah-row-wrap { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.surah-row-wrap .surah-row { flex: 1; min-width: 0; }
+.surah-star { flex: 0 0 auto; width: 40px; height: 40px; margin: 0; padding: 0; background: none; border: 0; color: var(--text-muted); font-size: 20px; filter: none; }
+.surah-star.on { color: #f5b301; }
+.daily-chip .dc-open .dc-ar { font-size: 17px; line-height: 1.4; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
+.juz-grid .jp-head button { font-family: inherit; padding: 0 14px; min-height: 34px; background: var(--brand); color: #fff; border-color: var(--brand); }
+#quran-daily .field-hint { margin-top: 10px; }

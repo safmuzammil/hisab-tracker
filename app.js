@@ -524,11 +524,11 @@ function runBudgetRepair() {
     setTimeout(() => showToast(`Fixed your budget: ${r.removed.length ? `${r.removed.length} wrong expense${r.removed.length === 1 ? '' : 's'} removed` : ''}${r.removed.length && bits.length ? ', ' : ''}${bits.length ? bits.join(', ') + ' restored' : ''}.`, '🛠️'), 900);
     return true;
 }
-// ---------- Email link scanners ----------
-// Mail apps and Gmail's safety check open every link in an email to test it. The evening email
-// has a 1-click link for each task, habit and dhikr, so a scan "taps" all of them within a few
-// seconds — completing every task, logging a sin AND a clean day at once. Such bursts are ignored.
-const SHEET_ONLY_TITLE = /^(Clean Day\b|Swalath$|Quran Hizb$|Qada:)/i;
+// ---------- The evening email logging itself ----------
+// Older versions of the Sheet's Apps Script read its own 9:15 pm email as if it were your reply,
+// so its example template ("SIN: Lie | 1", "QADA: Asr | 1", "SWALATH: 100", every pending TASK,
+// "CLEAN: YES") was logged every night at ~9:23 pm. A sin and a clean day logged together within
+// seconds can't both be true, so such bursts are ignored. Real replies still come through.
 function scanBursts(entries) {
     const list = entries.filter(e => e && SHEET_PULL_TYPES.has(e.actionType)).slice().sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
     const groups = []; let g = [];
@@ -540,9 +540,7 @@ function scanBursts(entries) {
     return groups.filter(grp => {
         if (grp.length < 4) return false;
         const types = new Set(grp.map(e => e.actionType));
-        const fromMail = grp.some(e => SHEET_ONLY_TITLE.test(String(e.title || '')));
-        const contradicts = types.has('bad') && grp.some(e => /^Clean Day/i.test(String(e.title || '')));
-        return contradicts || (fromMail && types.size >= 3);
+        return types.has('bad') && grp.some(e => /^Clean Day/i.test(String(e.title || '')));
     });
 }
 // Take back what an earlier version imported from such scans.
@@ -566,7 +564,7 @@ function undoEmailScans() {
     activityHistory = activityHistory.filter(h => !ids.has(String(h.id)));
     // these counters sync by "largest wins"; mark them as corrected so the lower number is kept everywhere
     if (sw || hz) deenData.counterResets = { ...(deenData.counterResets || {}), ...(sw ? { swalath: Date.now() } : {}), ...(hz ? { hizb: Date.now() } : {}) };
-    setTimeout(() => showToast(`Removed ${n} entr${n === 1 ? 'y' : 'ies'} that an email safety scan "clicked" for you (tasks, habits, swalath).`, '🛠️'), 1200);
+    setTimeout(() => showToast(`Removed ${n} entr${n === 1 ? 'y' : 'ies'} that the evening email logged by itself (tasks, a sin, swalath, hizb, qada).`, '🛠️'), 1200);
     return n;
 }
 

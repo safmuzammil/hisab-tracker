@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hisab-v38';
+const CACHE_NAME = 'hisab-v39';
 const urlsToCache = [
     './',
     './index.html',
@@ -29,12 +29,16 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
-    if (event.request.url.includes('/api/')) return; // Pass serverless API requests directly to network
+    if (event.request.url.includes('/api/') && !event.request.url.includes('api.alquran.cloud')) return; // Pass serverless API requests directly to network
+    // Recitation audio streams straight from the network (too big to keep, and uses partial requests).
+    if (event.request.destination === 'audio' || /cdn\.islamic\.network|everyayah\.com|\.mp3(\?|$)/.test(event.request.url)) return;
     event.respondWith(
         fetch(event.request)
             .then(response => {
-                const resClone = response.clone();
-                caches.open(CACHE_NAME).then(cache => cache.put(event.request, resClone));
+                if (response && (response.ok || response.type === 'opaque') && response.status !== 206) {
+                    const resClone = response.clone();
+                    caches.open(CACHE_NAME).then(cache => cache.put(event.request, resClone)).catch(() => { });
+                }
                 return response;
             })
             .catch(() => caches.match(event.request))

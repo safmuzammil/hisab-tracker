@@ -32,7 +32,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Amiri+Quran&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -101,6 +101,11 @@
         <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
         <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
         <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></symbol>
+        <symbol id="i-quran" viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
         <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -154,6 +159,7 @@
     <button class="drawer-item" id="drawer-nav-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg>Deen</button>
     <button class="drawer-item" id="drawer-nav-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg>Budget</button>
     <button class="drawer-item" id="drawer-nav-backlog" onclick="switchTab('backlog')"><svg class="icon"><use href="#i-bookmark"/></svg>Saved</button>
+    <button class="drawer-item" id="drawer-nav-read" onclick="switchTab('read')"><svg class="icon"><use href="#i-quran"/></svg>Read</button>
     <button class="drawer-item" id="drawer-nav-journal" onclick="switchTab('journal')"><svg class="icon"><use href="#i-book"/></svg>Journal</button>
 
     <div class="drawer-section">Tools</div>
@@ -427,6 +433,7 @@
 
         <!-- ---------- Quran ---------- -->
         <div class="deen-view" data-dview="quran">
+        <button class="open-reader-cta" onclick="switchTab('read'); setReadView('quran')"><svg class="icon"><use href="#i-quran"/></svg><span><b>Open the Quran</b><small>Read, listen and log straight into your hizb and Juz</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>
             <div class="card">
                 <div class="card-head"><h3>Quran progress</h3><button class="btn-icon" onclick="resetHizbCounter()" title="Start afresh" aria-label="Reset Hizb counter"><svg class="icon icon-sm"><use href="#i-refresh"/></svg></button></div>
                 <div class="grid-3" style="margin-bottom:14px;">
@@ -504,6 +511,58 @@
             <div class="card-head"><h3>Zakat</h3><button class="btn-sm btn-soft" onclick="openZakatInBudget()">Open calculator</button></div>
             <div id="deen-zakat-summary"></div>
         </div>
+        </div>
+    </section>
+
+    <!-- ===================== READ ===================== -->
+    <section id="tab-read" class="tab-content">
+        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran and your books, with notes</div></div></div>
+        <div class="horizontal-pill-slider" id="read-view-pills">
+            <button class="filter-pill active" data-rview="quran" onclick="setReadView('quran')">Quran</button>
+            <button class="filter-pill" data-rview="library" onclick="setReadView('library')">Books <span class="c" id="rview-books-count"></span></button>
+            <button class="filter-pill" data-rview="notes" onclick="setReadView('notes')">Notes &amp; bookmarks <span class="c" id="rview-notes-count"></span></button>
+        </div>
+
+        <div class="read-view active" data-rview="quran">
+            <div id="quran-continue"></div>
+            <div class="card">
+                <div class="card-head"><h3>Search the Quran</h3></div>
+                <div class="inline-form">
+                    <input type="search" id="quran-search-q" placeholder="A word in English or Arabic, or 2:255" onkeydown="if(event.key==='Enter') quranSearch()">
+                    <button onclick="quranSearch()"><svg class="icon icon-sm"><use href="#i-search"/></svg></button>
+                </div>
+                <div id="quran-search-results"></div>
+            </div>
+            <div id="quran-dedications"></div>
+            <div class="card">
+                <div class="card-head"><h3>Juz</h3></div>
+                <div class="juz-grid" id="quran-juz-grid"></div>
+            </div>
+            <div class="card">
+                <div class="card-head"><h3>Surahs</h3><input type="search" id="surah-filter" placeholder="Filter" oninput="renderSurahList()" style="max-width:150px; margin:0;"></div>
+                <div id="quran-surah-list" class="surah-list"><div class="muted" style="font-size:13px;">Loading the list of surahs…</div></div>
+            </div>
+        </div>
+
+        <div class="read-view" data-rview="library">
+            <div class="card">
+                <div class="card-head"><h3>Add a book</h3></div>
+                <div class="field-hint" style="margin-top:0;">Arabic or English. EPUB, PDF, TXT, HTML or Markdown files, or paste text. The book itself stays on this device; your place, bookmarks and notes sync to your other devices.</div>
+                <div class="add-book-row">
+                    <label class="btn-like" for="book-file"><svg class="icon icon-sm"><use href="#i-upload"/></svg>Choose a file</label>
+                    <input type="file" id="book-file" accept=".epub,.pdf,.txt,.md,.markdown,.html,.htm,application/epub+zip,application/pdf,text/plain,text/html" onchange="importBookFile(this)" hidden>
+                    <button class="btn-secondary" onclick="openPasteBook()" style="margin:0;">Paste text</button>
+                </div>
+                <div class="field-hint" id="book-import-status"></div>
+            </div>
+            <div id="book-list"></div>
+        </div>
+
+        <div class="read-view" data-rview="notes">
+            <div class="inline-form" style="margin-bottom:12px;">
+                <input type="search" id="notes-filter" placeholder="Search your notes and bookmarks" oninput="renderReadNotes()">
+            </div>
+            <div id="read-notes-list"></div>
         </div>
     </section>
 
@@ -1248,6 +1307,90 @@
 </div>
 
 <!-- Confirm sheet -->
+<div id="reader" class="reader" aria-hidden="true">
+    <div class="reader-bar">
+        <button class="btn-icon" onclick="closeReader()" aria-label="Back"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+        <div class="reader-title"><div id="reader-title"></div><div class="reader-sub" id="reader-sub"></div></div>
+        <button class="btn-icon" id="reader-play" onclick="toggleRecitation()" aria-label="Recite" style="display:none;"><svg class="icon"><use href="#i-play"/></svg></button>
+        <button class="btn-icon" onclick="toggleReaderSettings()" aria-label="Reading settings"><span style="font-weight:800; font-size:15px;">Aa</span></button>
+    </div>
+    <div class="reader-settings" id="reader-settings" style="display:none;">
+        <div class="rs-row"><span>Text size</span><div><button class="btn-sm btn-ghost" onclick="readerFont(-2)">A−</button><button class="btn-sm btn-ghost" onclick="readerFont(2)">A+</button></div></div>
+        <div class="rs-row quran-only"><span>Translation</span><select id="reader-tr" onchange="setQuranTranslation(this.value)">
+            <option value="en.sahih">English · Sahih International</option>
+            <option value="ml.abdulhameed">Malayalam · Abdul Hameed &amp; Kunhi Mohammed</option>
+            <option value="ur.jalandhry">Urdu · Jalandhry</option>
+            <option value="">Arabic only</option>
+        </select></div>
+        <div class="rs-row quran-only"><span>Reciter</span><select id="reader-reciter" onchange="setReciter(this.value)">
+            <option value="ar.alafasy">Mishary Alafasy</option>
+            <option value="ar.abdulbasitmurattal">Abdul Basit (murattal)</option>
+            <option value="ar.husary">Mahmoud Khalil Al-Husary</option>
+            <option value="ar.minshawi">Muhammad Siddiq Al-Minshawi</option>
+        </select></div>
+    </div>
+    <div class="reader-body" id="reader-body"></div>
+    <div class="reader-foot" id="reader-foot"></div>
+    <div class="sel-tools" id="sel-tools" style="display:none;">
+        <button onclick="selAction('copy')"><svg class="icon icon-sm"><use href="#i-copy"/></svg><span>Copy</span></button>
+        <button onclick="selAction('meaning')"><svg class="icon icon-sm"><use href="#i-book"/></svg><span>Meaning</span></button>
+        <button onclick="selAction('search')"><svg class="icon icon-sm"><use href="#i-globe"/></svg><span>Search</span></button>
+        <button onclick="selAction('ai')"><svg class="icon icon-sm"><use href="#i-sparkles"/></svg><span>Ask AI</span></button>
+        <button onclick="selAction('note')"><svg class="icon icon-sm"><use href="#i-pen"/></svg><span>Note</span></button>
+        <button onclick="selAction('journal')"><svg class="icon icon-sm"><use href="#i-book"/></svg><span>Journal</span></button>
+    </div>
+    <audio id="reader-audio" preload="none"></audio>
+</div>
+
+<div id="read-note-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('read-note-modal')">
+    <div class="modal-content" style="max-width:460px;">
+        <div class="modal-head">
+            <h2>Save a note</h2>
+            <button class="btn-icon" onclick="closeModal('read-note-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <input type="hidden" id="read-note-id">
+        <blockquote class="note-quote" id="read-note-quote" dir="auto"></blockquote>
+        <div class="muted" style="font-size:12px; margin:-4px 0 10px;" id="read-note-src"></div>
+        <label class="field-label" for="read-note-text">Your note (optional)</label>
+        <textarea id="read-note-text" rows="3" placeholder="What this means to you, a reference, a question…"></textarea>
+        <label class="check-row" for="read-note-journal"><input type="checkbox" id="read-note-journal"> Also add to today's journal</label>
+        <div class="modal-actions">
+            <button class="btn-secondary btn-danger-soft" id="read-note-delete" onclick="deleteReadNote()" style="display:none;">Delete</button>
+            <button onclick="saveReadNote()">Save note</button>
+        </div>
+    </div>
+</div>
+
+<div id="paste-book-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('paste-book-modal')">
+    <div class="modal-content" style="max-width:520px;">
+        <div class="modal-head">
+            <h2>Paste text</h2>
+            <button class="btn-icon" onclick="closeModal('paste-book-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <label class="field-label" for="paste-book-title">Title</label>
+        <input type="text" id="paste-book-title" placeholder="e.g. Riyad as-Salihin, chapter 1">
+        <label class="field-label" for="paste-book-text">Text</label>
+        <textarea id="paste-book-text" rows="10" dir="auto" placeholder="Paste Arabic or English text. Lines starting with # become chapter headings."></textarea>
+        <div class="modal-actions"><button onclick="savePastedBook()">Add to library</button></div>
+    </div>
+</div>
+
+<div id="quran-log-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('quran-log-modal')">
+    <div class="modal-content" style="max-width:440px;">
+        <div class="modal-head">
+            <h2>Log your reading</h2>
+            <button class="btn-icon" onclick="closeModal('quran-log-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="quran-log-range" style="font-weight:650; margin-bottom:4px;"></div>
+        <div class="muted" style="font-size:12.5px; margin-bottom:12px;" id="quran-log-sub"></div>
+        <label class="field-label" for="quran-log-amount">Hizb to add to today</label>
+        <div class="inline-form"><input type="number" id="quran-log-amount" min="0.25" step="0.25" inputmode="decimal"></div>
+        <div class="field-hint">A hizb is half a juz. Adjust it if you read more or less than this.</div>
+        <div id="quran-log-dedications"></div>
+        <div class="modal-actions"><button onclick="saveQuranLog()">Log reading</button></div>
+    </div>
+</div>
+
 <div id="confirm-sheet" class="modal-overlay" style="z-index:2000;">
     <div class="modal-content" style="max-width:440px; text-align:center;">
         <div style="font-size:28px; margin-bottom:8px;" id="confirm-sheet-icon">❓</div>

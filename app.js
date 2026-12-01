@@ -8428,7 +8428,7 @@ function onPageShown() {
     hideSelTools(true);
     const on = elementsOnPage();
     const first = on[0];
-    if (readerMode === 'quran' && qState && first) { rd().quran.s = Number(first.dataset.s); rd().quran.a = Number(first.dataset.a); }
+    if (readerMode === 'quran' && qState && first) { const Q = rd().quran, ns = Number(first.dataset.s), na = Number(first.dataset.a); if (Q.s !== ns || Q.a !== na) { Q.s = ns; Q.a = na; savePlaceSoon(); } }
     if (readerMode === 'book' && bState) trackBookProgress(first);
     // bookmark ribbon
     const bmd = on.some(el => isBookmarked(el));
@@ -8710,8 +8710,12 @@ function trackBookProgress(first) {
     if (readerMode !== 'book' || !bState) return;
     const m = rd().books.find(b => b.id === bState.id); if (!m) return;
     const el = first || currentAnchor();
-    m.pos = { ch: bState.ch, p: el && el.dataset.p != null ? Number(el.dataset.p) : 0 };
+    const p = el && el.dataset.p != null ? Number(el.dataset.p) : 0;
+    if (!m.pos || m.pos.ch !== bState.ch || m.pos.p !== p) { m.pos = { ch: bState.ch, p, at: Date.now() }; savePlaceSoon(); }
 }
+// Send the reading place to your other devices a few seconds after you stop turning pages.
+let placeT = 0;
+function savePlaceSoon() { clearTimeout(placeT); placeT = setTimeout(() => { if (isReaderOpen()) saveData(); }, 4000); }
 function bookmarkBookPara(p) {
     const { book, id, ch } = bState;
     const R = rd(), i = R.bookmarks.findIndex(b => b.bookId === id && b.ch === ch && b.p === p);
@@ -9420,7 +9424,12 @@ let onlineBusy = new Set();
 async function putBookOnline(id) {
     const meta = rd().books.find(b => b.id === id); if (!meta || onlineBusy.has(id)) return;
     if (meta.drive && meta.drive.id) return;
-    if (onlineBooks().length >= ONLINE_MAX) { showConfirmSheet(`${ONLINE_MAX} books are already online. Take one of them offline first (tap ☁ on it), then put this one online.`, { title: 'Online library is full', icon: '☁️', okText: 'OK', cancelText: 'Close' }); return; }
+    if (onlineBooks().length >= ONLINE_MAX) {
+        const done = onlineBooks().find(b => b.finishedAt);
+        if (done) { showConfirmSheet(`${ONLINE_MAX} books are already online. You've finished "${done.title}": delete its online copy from Drive and put this one online instead?`, { title: 'Online library is full', icon: '☁️', okText: 'Swap them', cancelText: 'Not now' }).then(async ok => { if (!ok) return; try { await driveDelete(done.drive.id); delete done.drive; saveData(); putBookOnline(id); } catch (e) { driveFail(e, "Couldn't delete it from Drive"); } }); }
+        else showConfirmSheet(`${ONLINE_MAX} books are already online. Tap ☁ on one of them to delete it from Drive, then put this one online.`, { title: 'Online library is full', icon: '☁️', okText: 'OK', cancelText: 'Close' });
+        return;
+    }
     const book = await bookGet(id).catch(() => null);
     if (!book) { showToast('The file for this book is on your other device. Put it online from there.', '📚'); return; }
     onlineBusy.add(id); renderBookList();
@@ -9431,15 +9440,22 @@ async function putBookOnline(id) {
     } catch (e) { driveFail(e, 'Couldn\'t put it online'); }
     onlineBusy.delete(id); renderBookList();
 }
-function takeBookOffline(id) {
+async function driveDelete(fileId) {
+    try { await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' }); return true; }
+    catch (e) { if (e.status === 404) return true; throw e; }
+}
+// Delete the online copy from Google Drive to free a slot. The book stays on devices that already have it.
+function takeBookOffline(id, why) {
     const meta = rd().books.find(b => b.id === id); if (!meta || !meta.drive) return;
     const here = localBookIds && localBookIds.has(id);
-    showConfirmSheet(`Take "${meta.title}" offline? ${here ? 'It stays on this device' : 'It will no longer open on this device'}, and it's removed from your Hisab books folder in Google Drive (to the Drive bin). Devices that already opened it keep their copy.`, { title: 'Take offline', icon: '☁️', okText: 'Take offline', cancelText: 'Keep online' }).then(async ok => {
+    const lead = why === 'finished' ? `You finished "${meta.title}". ` : '';
+    showConfirmSheet(`${lead}Delete its online copy from your Google Drive to free a slot (${onlineBooks().length} of ${ONLINE_MAX} used)? ${here ? 'It stays on this device' : 'It will no longer open on this device'}, and on any device that already downloaded it. Your place, bookmarks and notes stay. This can't be undone.`, { title: 'Delete from Drive', icon: '☁️', okText: 'Delete from Drive', cancelText: 'Keep online', danger: true }).then(async ok => {
         if (!ok) return;
         const driveId = meta.drive.id;
+        try { await driveDelete(driveId); }
+        catch (e) { driveFail(e, "Couldn't delete it from Drive"); return; }
         delete meta.drive; saveData(); renderBookList();
-        try { await driveFetch(`https://www.googleapis.com/drive/v3/files/${driveId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); }
-        catch (e) { if (e.status !== 404) console.warn('Drive: could not move the old copy to the bin', e); }
+        showToast(`Deleted from Drive. ${ONLINE_MAX - onlineBooks().length} online slot${ONLINE_MAX - onlineBooks().length === 1 ? '' : 's'} free.`, '☁️');
     });
 }
 async function downloadOnlineBook(meta) {
@@ -9479,9 +9495,9 @@ async function renderBookList() {
         const here = localBookIds.has(b.id), online = !!(b.drive && b.drive.id), busy = onlineBusy.has(b.id);
         const pct = b.chapters ? Math.round(((b.pos && b.pos.ch) || 0) / b.chapters * 100) : 0;
         const state = b.finishedAt ? 'finished' : pct ? pct + '% read' : 'not started';
-        const where = busy ? 'putting online…' : online ? (here ? state : state + ' · tap to download') : here ? state : 'on your other device';
+        const where = busy ? 'putting online…' : online ? (b.finishedAt ? 'finished · tap ☁ to free its slot' : here ? state : state + ' · tap to download') : here ? state : 'on your other device';
         const cloud = busy ? `<span class="book-cloud busy" aria-hidden="true">☁</span>`
-            : online ? `<button class="book-cloud on" onclick="takeBookOffline('${b.id}')" aria-label="Online: tap to take offline" title="Online on all your devices">☁</button>`
+            : online ? `<button class="book-cloud on" onclick="takeBookOffline('${b.id}')" aria-label="Online: tap to delete from Drive" title="Online on all your devices · tap to delete from Drive">☁</button>`
             : here ? `<button class="book-cloud" onclick="putBookOnline('${b.id}')" aria-label="Put online" title="Put online (opens on all your devices)">☁</button>` : '';
         return `<div class="book-card ${b.lang === 'ar' ? 'ar' : ''} ${!here && !online ? 'away' : ''}">
             <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
@@ -9501,9 +9517,9 @@ async function renderBookList() {
 window.renderBookList = renderBookList;
 function removeBook(id) {
     const b = rd().books.find(x => x.id === id); if (!b) return;
-    showConfirmSheet(`Remove "${b.title}" from your library? Your notes from it stay in Notes.`, { title: 'Remove book', icon: '📚', okText: 'Remove', danger: true }).then(async ok => {
+    showConfirmSheet(`Remove "${b.title}" from your library on all your devices?${b.drive && b.drive.id ? ' Its online copy is deleted from your Google Drive too.' : ''} Your notes from it stay in Notes.`, { title: 'Remove book', icon: '📚', okText: 'Remove', danger: true }).then(async ok => {
         if (!ok) return;
-        if (b.drive && b.drive.id) driveFetch(`https://www.googleapis.com/drive/v3/files/${b.drive.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(e => console.warn('Drive: could not bin the online copy', e));
+        if (b.drive && b.drive.id) driveDelete(b.drive.id).catch(e => console.warn('Drive: could not delete the online copy', e));
         readerData.books = readerData.books.filter(x => x.id !== id);
         readerData.bookmarks = readerData.bookmarks.filter(x => x.bookId !== id);
         await bookDel(id); localBookIds && localBookIds.delete(id);
@@ -9525,8 +9541,9 @@ async function openBook(id, ch, p) {
     bState = { id, book, meta };
     const pos = meta && meta.pos || { ch: 0, p: 0 };
     renderBookChapter(ch != null ? ch : pos.ch, p != null ? p : pos.p);
+    if (ch == null && (pos.ch || pos.p)) setTimeout(() => showToast(`Back where you left off${book.chapters.length > 1 ? ' · ' + (book.chapters[pos.ch] && book.chapters[pos.ch].title || 'part ' + (pos.ch + 1)) : ''}`, '📖'), 400);
 }
-function markBookFinished() { const m = rd().books.find(b => b.id === bState.id); if (m) { m.finishedAt = Date.now(); m.pos = { ch: bState.ch, p: 0 }; } saveData(); showToast(`Finished "${bState.book.title}" — well done`, '🎉'); closeReader(); }
+function markBookFinished() { const m = rd().books.find(b => b.id === bState.id); if (m) { m.finishedAt = Date.now(); m.pos = { ch: bState.ch, p: 0, at: Date.now() }; } saveData(); showToast(`Finished "${bState.book.title}" — well done`, '🎉'); closeReader(); if (m && m.drive && m.drive.id) setTimeout(() => takeBookOffline(m.id, 'finished'), 900); }
 
 // ---------- Selecting text: copy, meaning, search, AI, note, journal ----------
 function addToJournal(quote, label, note) {

@@ -1320,6 +1320,15 @@
         <div class="reader-ribbon" id="reader-ribbon" aria-hidden="true"></div>
         <div class="reader-body" id="reader-body"><div class="page-flow" id="page-flow"></div></div>
         <div class="reader-status" id="reader-status"></div>
+        <div class="reader-sizebadge" id="reader-sizebadge" hidden></div>
+        <div class="reader-tips" id="reader-tips" hidden>
+            <b>Reading tips</b>
+            <div>👉 Tap the right edge or swipe to turn the page</div>
+            <div>👆 Tap the middle for the menu: <b>A− A+</b> text size, <b>🖍️</b> highlighter, <b>Aa</b> themes</div>
+            <div>✌️ Pinch with two fingers to change the text size</div>
+            <div>✍️ Long-press to select text, then pick a colour, <b>Whole sentence</b>, Note or Ask AI</div>
+            <button onclick="closeReaderTips()">Got it</button>
+        </div>
     </div>
     <div class="reader-foot" id="reader-foot"></div>
     <div class="dict-card" id="dict-card" hidden></div>
@@ -1331,6 +1340,7 @@
             <button class="sw sw-orange" onclick="selAction('hl-orange')" aria-label="Highlight orange"></button>
         </div>
         <div class="st-actions">
+            <button onclick="highlightSelectionSentence()">Whole sentence</button>
             <button onclick="selAction('note')">Note</button>
             <button onclick="selAction('copy')">Copy</button>
             <button onclick="selAction('search')">Search</button>

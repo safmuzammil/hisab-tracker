@@ -8220,6 +8220,8 @@ function openReaderShell(mode) {
     document.body.classList.add('reader-open');
     $r('reader-settings').hidden = true; $r('reader-find').hidden = true;
     applyReaderLook();
+    r.classList.toggle('hl-mode', !!rv().hlMode);
+    setTimeout(maybeShowReaderTips, 600);
     if (!r.dataset.hist && history.pushState) { history.pushState({ reader: 1, tab: localStorage.getItem('hisab_active_tab') || 'read' }, '', '#read'); r.dataset.hist = '1'; }
     clearTimeout(pager.chromeTimer); pager.chromeTimer = setTimeout(() => { if (isPaged() && $r('reader-settings').hidden && $r('reader-find').hidden && !$r('reader-foot').contains(document.activeElement)) setChrome(false); }, 2500);
 }
@@ -8267,10 +8269,13 @@ function setReaderOpt(key, val) {
     repaginate(anchor);
 }
 function readerFont(d) {
+    if (!d) return;
     const v = rv(), anchor = currentAnchor();
     if (readerMode === 'quran') v.qsize = Math.max(20, Math.min(56, (v.qsize || 30) + d * 2));
     else v.size = Math.max(13, Math.min(34, (v.size || 19) + d));
     applyReaderLook(); repaginate(anchor);
+    clearTimeout(pager.sizeT); const sb = $r('reader-sizebadge');
+    if (sb) { sb.textContent = `Text size ${readerMode === 'quran' ? v.qsize : v.size}`; sb.hidden = false; pager.sizeT = setTimeout(() => { sb.hidden = true; }, 900); }
 }
 
 // ---------- Pagination ----------
@@ -8417,17 +8422,24 @@ function renderReaderStatus(on) {
 }
 function renderReaderFoot() {
     const f = $r('reader-foot'); if (!f) return;
+    const v = rv();
+    const tools = `<div class="rf-tools">
+        <button class="rf-tool" onclick="readerFont(-1)" aria-label="Smaller text"><span style="font-size:13px;">A−</span></button>
+        <button class="rf-tool" onclick="readerFont(1)" aria-label="Bigger text"><span style="font-size:18px;">A+</span></button>
+        <button class="rf-tool ${v.hlMode ? 'on' : ''}" onclick="toggleHighlighter()" aria-label="Highlighter" aria-pressed="${v.hlMode ? 'true' : 'false'}">🖍️<span class="rf-dot sw-${v.hlColor || 'yellow'}"></span></button>
+        ${v.hlMode ? ['yellow', 'blue', 'pink', 'orange'].map(c => `<button class="sw sw-${c} ${(v.hlColor || 'yellow') === c ? 'on' : ''}" onclick="setHlColor('${c}')" aria-label="${c}"></button>`).join('') : `<button class="rf-tool" onclick="toggleReaderSettings()" aria-label="More display settings">Aa</button>`}
+    </div>`;
     const scrub = isPaged() && pager.pages > 1 ? `<input type="range" class="rf-scrub" min="1" max="${pager.pages}" value="${pager.page + 1}" ${pager.rtl ? 'dir="rtl"' : ''} oninput="goPage(Number(this.value) - 1, true); markPageReadLater()" aria-label="Page">` : '';
     if (readerMode === 'quran' && qState) {
         const est = sessionQuarters(), n = qState.read.size;
-        f.innerHTML = `${scrub}<div class="rf-row">
+        f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="openQuran(Number(this.value), 1)" aria-label="Go to surah">${(surahList || []).map(x => `<option value="${x.number}" ${x.number === qState.s ? 'selected' : ''}>${x.number}. ${escapeHTML(x.englishName)}</option>`).join('')}</select>
             <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
             <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
         </div>`;
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters;
-        f.innerHTML = `${scrub}<div class="rf-row">
+        f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
             <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>`;
@@ -8453,8 +8465,13 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
         if (String(window.getSelection()).trim()) return;
-        const mark = e.target.closest('mark.hl'); if (mark) { openReadNote({ id: mark.dataset.note }); return; }
-        if (e.target.closest('button, a, select, input, .q-end')) return;
+        if (e.target.closest('button, a, select, input, .q-end, .reader-tips')) return;
+        const mark = e.target.closest('mark.hl');
+        if (rv().hlMode) {
+            if (mark) { const n = rd().notes.find(x => x.id === mark.dataset.note); if (n && n.note) openReadNote({ id: n.id }); else removeHighlight(mark.dataset.note); return; }
+            if (e.target.closest('#reader-body [data-src]') && highlightSentenceAt(e.clientX, e.clientY)) return;
+        }
+        if (mark) { openReadNote({ id: mark.dataset.note }); return; }
         const r = stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
         if (isPaged() && x < 0.28) { pager.rtl ? nextPage() : prevPage(); setChrome(false); }
         else if (isPaged() && x > 0.72) { pager.rtl ? prevPage() : nextPage(); setChrome(false); }
@@ -8791,6 +8808,112 @@ function saveReadNote() {
 }
 function setNoteColor(c) { $r('read-note-modal').dataset.color = c; document.querySelectorAll('#read-note-colors button').forEach(b => b.classList.toggle('on', b.dataset.c === c)); }
 
+
+// ---------- Highlighter pen: tap a sentence to highlight it ----------
+function toggleHighlighter(force) {
+    const v = rv();
+    v.hlMode = typeof force === 'boolean' ? force : !v.hlMode;
+    if (!v.hlColor) v.hlColor = 'yellow';
+    $r('reader').classList.toggle('hl-mode', !!v.hlMode);
+    renderReaderFoot();
+    if (v.hlMode) showToast('Highlighter on: tap any sentence to highlight it. Swipe or use the arrows to turn pages.', '🖍️');
+}
+function setHlColor(c) { rv().hlColor = c; renderReaderFoot(); }
+function sentenceContainer(node) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el && el.closest('#reader-body p, #reader-body .ayah-i, #reader-body h3');
+}
+function caretAt(x, y) {
+    if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); return p ? { node: p.offsetNode, offset: p.offset } : null; }
+    if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r ? { node: r.startContainer, offset: r.startOffset } : null; }
+    return null;
+}
+// The sentence around a point (or around a selection) inside one paragraph / ayah.
+function sentenceAround(container, node, offset, endNode, endOffset) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('.ay-n, .tr-ref, .sajda') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    let flat = '', at = -1, atEnd = -1, t;
+    while ((t = walker.nextNode())) {
+        if (t === node) at = flat.length + offset;
+        if (t === endNode) atEnd = flat.length + endOffset;
+        flat += t.data;
+    }
+    if (at < 0) at = 0;
+    if (atEnd < 0) atEnd = at;
+    const isEnd = ch => /[.!?؟۔।…]/.test(ch);
+    let s = at; while (s > 0 && !(isEnd(flat[s - 1]) && /\s/.test(flat[s] || ' '))) s--;
+    let e = Math.max(at, atEnd); while (e < flat.length && !isEnd(flat[e])) e++;
+    while (e < flat.length && isEnd(flat[e])) e++;
+    // closing quotes / brackets stay with the sentence
+    while (e < flat.length && /["'”’»)\]]/.test(flat[e])) e++;
+    return flat.slice(s, e).replace(/\s+/g, ' ').trim();
+}
+function hostSrc(host) {
+    if (!host) return null;
+    if (host.dataset.src === 'quran') { const s = Number(host.dataset.s), a = Number(host.dataset.a); return { src: { type: 'quran', s, a }, label: quranLabel(s, a) }; }
+    if (bState) return { src: { type: 'book', bookId: bState.id, ch: bState.ch, p: Number(host.dataset.p) }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` };
+    return null;
+}
+function addHighlight(host, quote, color) {
+    const info = hostSrc(host); if (!info || !quote) return null;
+    const n = { id: 'nt' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), quote, note: '', src: info.src, label: info.label, color: color || rv().hlColor || 'yellow', at: Date.now() };
+    rd().notes.unshift(n);
+    wrapTextIn(host, quote, n);
+    saveData();
+    return n;
+}
+function removeHighlight(id) {
+    readerData.notes = rd().notes.filter(x => x.id !== id);
+    document.querySelectorAll(`mark.hl[data-note="${id}"]`).forEach(m => { const par = m.parentNode; m.replaceWith(...m.childNodes); par && par.normalize(); });
+    saveData();
+}
+function highlightSentenceAt(x, y) {
+    const c = caretAt(x, y); if (!c) return false;
+    const box = sentenceContainer(c.node), host = box && box.closest('[data-src]');
+    if (!box || !host) return false;
+    const text = sentenceAround(box, c.node, c.offset);
+    if (!text) return false;
+    addHighlight(host, text);
+    triggerHaptic && triggerHaptic(8);
+    return true;
+}
+// "Whole sentence" in the selection popup: grow the selection to full sentences, then highlight.
+function highlightSelectionSentence() {
+    const sel = window.getSelection(); if (!sel || sel.isCollapsed) return;
+    const r = sel.getRangeAt(0);
+    const box = sentenceContainer(r.startContainer), host = box && box.closest('[data-src]');
+    if (!box || !host) return;
+    const endBox = sentenceContainer(r.endContainer);
+    const text = endBox === box ? sentenceAround(box, r.startContainer, r.startOffset, r.endContainer, r.endOffset) : sentenceAround(box, r.startContainer, r.startOffset);
+    try { sel.removeAllRanges(); } catch (e) { }
+    hideSelTools();
+    addHighlight(host, text);
+    showToast('Sentence highlighted', '🖍️');
+}
+
+// ---------- Text size: pinch on phones, Ctrl + wheel on PC ----------
+(function wireTextSizeGestures() {
+    const stage = document.getElementById('reader-stage'); if (!stage) return setTimeout(wireTextSizeGestures, 60);
+    let d0 = 0, applied = 0;
+    const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    stage.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e.touches); applied = 0; } }, { passive: true });
+    stage.addEventListener('touchmove', e => {
+        if (e.touches.length !== 2 || !d0) return;
+        e.preventDefault();
+        const steps = Math.trunc(Math.log(dist(e.touches) / d0) / Math.log(1.12));
+        if (steps !== applied) { readerFont(steps - applied); applied = steps; }
+    }, { passive: false });
+    stage.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = 0; }, { passive: true });
+    stage.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); readerFont(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+})();
+
+// ---------- First-time tips ----------
+function maybeShowReaderTips() {
+    const v = rv(); if (v.tipsSeen) return;
+    const el = $r('reader-tips'); if (!el) return;
+    el.hidden = false;
+}
+function closeReaderTips() { rv().tipsSeen = true; $r('reader-tips').hidden = true; saveData(); }
+
 // ---------- Recitation ----------
 const recite = { playing: false, s: 0, a: 0, urls: null };
 async function recitationUrls(s) {
@@ -9057,7 +9180,7 @@ function openReadNote(o) {
 function deleteReadNote() {
     const id = document.getElementById('read-note-id').value;
     readerData.notes = rd().notes.filter(x => x.id !== id);
-    document.querySelectorAll(`mark.hl[data-note="${id}"]`).forEach(m => { m.replaceWith(...m.childNodes); });
+    document.querySelectorAll(`mark.hl[data-note="${id}"]`).forEach(m => { const par = m.parentNode; m.replaceWith(...m.childNodes); par && par.normalize(); });
     closeModal('read-note-modal'); saveData(); if (!isReaderOpen()) renderRead();
 }
 function openReadSource(src) {
@@ -9092,4 +9215,4 @@ function removeBookmark(id) { readerData.bookmarks = rd().bookmarks.filter(b => 
 
 // scroll tracking + save when leaving
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isReaderOpen()) { saveReaderPosition(); saveData(); } });
-Object.assign(window, { setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });
+Object.assign(window, { toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });

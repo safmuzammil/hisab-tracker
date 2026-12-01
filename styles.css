@@ -1284,3 +1284,12 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .reader-tips { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 6; width: min(380px, calc(100vw - 24px)); padding: 16px; border-radius: 16px; background: var(--r-bar); color: var(--r-fg); border: 1px solid var(--r-line); box-shadow: 0 14px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.45; }
 .reader-tips[hidden] { display: none; }
 .reader-tips button { margin: 6px 0 0; min-height: 40px; background: var(--r-accent); color: var(--r-bg); }
+/* word-by-word */
+.reader .w { cursor: pointer; border-radius: 4px; transition: background .15s; }
+.reader .w:hover, .reader .w.on { background: color-mix(in srgb, var(--r-accent) 18%, transparent); }
+.reader.wbw-lines .w { display: inline-flex; flex-direction: column; align-items: center; vertical-align: top; line-height: 1.5; margin: 0 .08em .35em; }
+.reader.wbw-lines .w::after { content: attr(data-gloss); font-family: Literata, Georgia, serif; font-size: max(11px, calc(var(--q-size, 30px) * .36)); line-height: 1.2; color: var(--r-muted); direction: ltr; text-align: center; max-width: 7.5em; white-space: normal; margin-top: -.15em; }
+.reader.wbw-lines .mushaf, .reader.wbw-lines .ayah .ar { line-height: 1.6; }
+.dc-ar { font-family: 'Amiri Quran', 'Amiri', serif !important; font-size: 30px !important; line-height: 1.6; color: var(--r-accent, #0f8a7e); }
+.rf-tool small { font-size: 10px; margin-left: 1px; }
+.reader .rf-ar { font-family: 'Amiri', serif; font-size: 18px; min-width: 40px; padding: 0 8px; }

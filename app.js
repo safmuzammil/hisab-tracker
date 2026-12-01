@@ -8196,11 +8196,13 @@ function setFlow(html) { const f = flowEl(); f.innerHTML = html; }
 function readerTheme() {
     const t = rv().theme;
     if (t && t !== 'auto') return t;
-    return document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches && localStorage.getItem('hisab_theme_mode') !== 'light' ? 'black' : 'white';
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'black' : 'white';
 }
 function applyReaderLook() {
     const v = rv(), r = $r('reader'), body = $r('reader-body');
     r.dataset.rtheme = readerTheme();
+    updateThemeButton();
+    r.classList.toggle('wbw-lines', wbwMode() === 'lines');
     r.dataset.font = v.font || 'literata';
     r.dataset.arfont = v.arFont || 'amiri';
     r.classList.toggle('paged', isPaged());
@@ -8230,7 +8232,7 @@ function closeReader(fromPop) {
     markPageRead();
     stopRecitation();
     saveReaderPosition();
-    hideSelTools();
+    hideSelTools(true);
     r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('reader-open');
     const had = r.dataset.hist; delete r.dataset.hist;
@@ -8259,10 +8261,12 @@ function renderReaderSettings() {
         <div class="rs-row"><span>Spacing</span>${seg('lh', [['1.4', '≡'], ['1.6', '☰'], ['1.9', '⫶']], v.lh)}</div>
         <div class="rs-row"><span>Margins</span>${seg('margin', [['s', '▯ Narrow'], ['m', '▭ Normal'], ['l', '▢ Wide']], v.margin)}</div>
         <div class="rs-row"><span>Layout</span>${seg('layout', [['pages', 'Pages'], ['scroll', 'Scroll']], v.layout)}</div>
+        ${quran ? `<div class="rs-row"><span>Word meanings</span>${seg('wbw', [['off', 'Off'], ['tap', 'Tap a word'], ['lines', 'Under words']], wbwMode())}</div>` : ''}
         ${quran ? `<div class="rs-row"><span>Translation</span><select onchange="setQuranTranslation(this.value)">${[['en.sahih', 'English · Sahih International'], ['ml.abdulhameed', 'Malayalam · Abdul Hameed & Kunhi Mohammed'], ['ur.jalandhry', 'Urdu · Jalandhry'], ['', 'None (Mushaf: Arabic only)']].map(([k, l]) => `<option value="${k}" ${(q.tr || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="rs-row"><span>Reciter</span><select id="reader-reciter" onchange="setReciter(this.value)">${[['ar.alafasy', 'Mishary Alafasy'], ['ar.abdulbasitmurattal', 'Abdul Basit (murattal)'], ['ar.husary', 'Mahmoud Khalil Al-Husary'], ['ar.minshawi', 'Muhammad Siddiq Al-Minshawi']].map(([k, l]) => `<option value="${k}" ${(q.reciter || 'ar.alafasy') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}`;
 }
 function setReaderOpt(key, val) {
+    if (key === 'wbw') return setWbw(val);
     const anchor = currentAnchor();
     rv()[key] = val;
     applyReaderLook();
@@ -8361,7 +8365,7 @@ function revealElement(el) {
     else el.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 function onPageShown() {
-    hideSelTools();
+    hideSelTools(true);
     const on = elementsOnPage();
     const first = on[0];
     if (readerMode === 'quran' && qState && first) { rd().quran.s = Number(first.dataset.s); rd().quran.a = Number(first.dataset.a); }
@@ -8404,7 +8408,7 @@ function renderReaderStatus(on) {
     const pg = isPaged() ? `Page ${pager.page + 1} of ${pager.pages}` : '';
     if (readerMode === 'quran' && qState && on[0]) {
         const a = ayahObj(Number(on[0].dataset.a));
-        left = a ? `Juz ${a.juz} · Hizb ${Math.ceil(a.q / 4)}` : '';
+        left = recite.playing ? `▶ Reciting ${recite.s}:${recite.a}` : a ? `Juz ${a.juz} · Hizb ${Math.ceil(a.q / 4)}` : '';
         right = [`${qState.s}:${on[0].dataset.a}`, pg].filter(Boolean).join(' · ');
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters, i = bState.ch;
@@ -8434,6 +8438,8 @@ function renderReaderFoot() {
         const est = sessionQuarters(), n = qState.read.size;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="openQuran(Number(this.value), 1)" aria-label="Go to surah">${(surahList || []).map(x => `<option value="${x.number}" ${x.number === qState.s ? 'selected' : ''}>${x.number}. ${escapeHTML(x.englishName)}</option>`).join('')}</select>
+            <button class="rf-tool rf-ar ${rd().quran.tr ? '' : 'on'}" onclick="toggleArabicOnly()" aria-label="Arabic only" title="Arabic only (no translation)">ع</button>
+            <button class="rf-tool rf-ar ${wbwMode() !== 'off' ? 'on' : ''}" onclick="toggleWbw()" aria-label="Word meanings" title="Tap a word for its meaning">ع<small>?</small></button>
             <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
             <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
         </div>`;
@@ -8466,6 +8472,9 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         if (swiped) { swiped = false; return; }
         if (String(window.getSelection()).trim()) return;
         if (e.target.closest('button, a, select, input, .q-end, .reader-tips')) return;
+        const word = e.target.closest('#reader-body .w');
+        if (word && wbwMode() !== 'off' && !rv().hlMode) { showWordCard(word); return; }
+        if (!$r('dict-card').hidden) { $r('dict-card').hidden = true; document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on')); return; }
         const mark = e.target.closest('mark.hl');
         if (rv().hlMode) {
             if (mark) { const n = rd().notes.find(x => x.id === mark.dataset.note); if (n && n.note) openReadNote({ id: n.id }); else removeHighlight(mark.dataset.note); return; }
@@ -8491,7 +8500,15 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
     window.addEventListener('resize', () => { if (!isReaderOpen()) return; clearTimeout(rt); rt = setTimeout(() => { const a = currentAnchor(); applyReaderLook(); repaginate(a); }, 200); });
     const au = document.getElementById('reader-audio');
     if (au) {
-        au.addEventListener('ended', () => { if (!recite.playing) return; if (recite.a < (recite.urls || []).length) { recite.a++; playCurrentAyah(); } else { stopRecitation(); showToast('End of the surah', '📖'); } });
+        au.addEventListener('ended', async () => {
+            if (!recite.playing) return;
+            if (recite.a < (recite.urls || []).length) { recite.a++; playCurrentAyah(); return; }
+            if (recite.s >= 114) { stopRecitation(); showToast('End of the Quran', '📖'); return; }
+            // carry on into the next surah
+            const next = recite.s + 1;
+            if (readerMode === 'quran' && isReaderOpen()) await openQuran(next, 1);
+            try { recite.urls = await recitationUrls(next); recite.s = next; recite.a = 1; playCurrentAyah(); } catch (e) { stopRecitation(); }
+        });
         au.addEventListener('error', () => { if (recite.playing) { stopRecitation(); showToast("Couldn't play the recitation.", '⚠️'); } });
     }
 })();
@@ -8516,6 +8533,8 @@ async function openQuran(s, a, atEnd) {
         loadQuranMeta();
         const tr = rd().quran.tr || '';
         const su = await loadSurah(s, tr);
+        let wbw = null;
+        if (wbwMode() !== 'off') { try { wbw = await loadWbw(s); } catch (e) { showToast("Couldn't load word meanings. Check your internet connection.", '⚠️'); } }
         qState.s = s; qState.data = su;
         const sl = surahList[s - 1] || {};
         $r('reader-title').innerText = su.englishName;
@@ -8524,9 +8543,10 @@ async function openQuran(s, a, atEnd) {
         const bm = new Set(rd().bookmarks.filter(b => b.type === 'quran' && b.s === s).map(b => b.a));
         const attrs = x => `id="ay-${x.a}" data-src="quran" data-s="${s}" data-a="${x.a}" data-g="${x.g}" data-q="${x.q}"`;
         const mark = x => ` <span class="ay-n">﴿${arNum(x.a)}﴾</span>${x.sajda ? ' <span class="sajda" title="Sajda">۩</span>' : ''}`;
+        const arOf = x => wbw && wbw[x.a] && wbw[x.a].length ? wordsHTML(wbw[x.a]) : escapeHTML(x.ar);
         const body = tr
-            ? su.ayahs.map(x => `<div class="ayah${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}><p class="ar" dir="rtl" lang="ar">${escapeHTML(x.ar)}${mark(x)}</p>${x.tr ? `<p class="tr" dir="auto">${escapeHTML(x.tr)}<span class="tr-ref"> ${s}:${x.a}</span></p>` : ''}</div>`).join('')
-            : `<div class="mushaf" dir="rtl" lang="ar">${su.ayahs.map(x => `<span class="ayah-i${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}>${escapeHTML(x.ar)}${mark(x)}</span>`).join(' ')}</div>`;
+            ? su.ayahs.map(x => `<div class="ayah${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}><p class="ar" dir="rtl" lang="ar">${arOf(x)}${mark(x)}</p>${x.tr ? `<p class="tr" dir="auto">${escapeHTML(x.tr)}<span class="tr-ref"> ${s}:${x.a}</span></p>` : ''}</div>`).join('')
+            : `<div class="mushaf" dir="rtl" lang="ar">${su.ayahs.map(x => `<span class="ayah-i${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}>${arOf(x)}${mark(x)}</span>`).join(' ')}</div>`;
         setFlow(`<div class="q-flow ${tr ? '' : 'is-mushaf'}" dir="${tr ? 'ltr' : 'rtl'}">${head}${body}<div class="q-end">${s < 114 ? `<span class="muted">Next: ${escapeHTML((surahList[s] || {}).englishName || '')}</span>` : '<div class="muted" dir="rtl">صَدَقَ ٱللَّهُ ٱلْعَظِيمُ</div>'}</div></div>`);
         flowEl().dir = tr ? 'ltr' : 'rtl'; // Arabic-only pages turn like a mushaf
         applyHighlights();
@@ -8582,7 +8602,7 @@ function playCurrentAyah() {
     document.querySelectorAll('#reader-body .playing').forEach(x => x.classList.remove('playing'));
     const el = $r('ay-' + recite.a);
     if (el && recite.s === (qState && qState.s)) { el.classList.add('playing'); revealElement(el); }
-    setPlayIcon(true);
+    setPlayIcon(true); renderReaderStatus();
     if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: 'Quran recitation', album: 'Quran' }); } catch (e) { }
 }
 function toggleRecitation() {
@@ -8714,7 +8734,7 @@ function showSelTools(info) {
     const words = info.text.split(/\s+/).length;
     if (words <= 3 && info.text.length <= 40) showDictCard(info.text, top, left, tw); else $r('dict-card').hidden = true;
 }
-function hideSelTools() { const t = $r('sel-tools'); if (t) t.style.display = 'none'; const d = $r('dict-card'); if (d) d.hidden = true; }
+function hideSelTools(all) { const t = $r('sel-tools'); if (t) t.style.display = 'none'; const d = $r('dict-card'); if (d && (all || d.dataset.kind !== 'word')) d.hidden = true; }
 const dictCache = new Map();
 async function showDictCard(word, toolsTop, left, tw) {
     const card = $r('dict-card');
@@ -8724,7 +8744,7 @@ async function showDictCard(word, toolsTop, left, tw) {
     const links = ar
         ? `<a href="https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w)}/" target="_blank" rel="noopener">Almaany dictionary ↗</a><a href="https://ar.wikipedia.org/wiki/${encodeURIComponent(w)}" target="_blank" rel="noopener">ويكيبيديا ↗</a>`
         : `<a href="https://www.google.com/search?q=${encodeURIComponent('define ' + w)}" target="_blank" rel="noopener">Full definition ↗</a><a href="https://en.wikipedia.org/wiki/${encodeURIComponent(w)}" target="_blank" rel="noopener">Wikipedia ↗</a>`;
-    card.hidden = false;
+    card.hidden = false; card.dataset.kind = 'sel';
     card.innerHTML = `<div class="dc-word" dir="auto">${escapeHTML(w)}</div><div class="dc-body muted">Looking up…</div><div class="dc-links">${links}</div>`;
     place();
     const key = (ar ? 'ar:' : 'en:') + w.toLowerCase();
@@ -8914,6 +8934,81 @@ function maybeShowReaderTips() {
 }
 function closeReaderTips() { rv().tipsSeen = true; $r('reader-tips').hidden = true; saveData(); }
 
+
+// ---------- Word-by-word meanings (quran.com) ----------
+const wbwCache = new Map();
+function wbwLang() { const tr = rd().quran.tr || rd().quran.lastTr || 'en.sahih'; return tr.startsWith('ur') ? 'ur' : 'en'; }
+async function loadWbw(s) {
+    const lang = wbwLang(), key = s + '|' + lang;
+    if (wbwCache.has(key)) return wbwCache.get(key);
+    const out = {};
+    let page = 1, pages = 1;
+    do {
+        const r = await fetch(`https://api.quran.com/api/v4/verses/by_chapter/${s}?language=${lang}&words=true&word_fields=text_uthmani&per_page=50&page=${page}`);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        for (const v of j.verses || []) {
+            out[v.verse_number] = (v.words || []).filter(w => w.char_type_name === 'word').map(w => ({ t: w.text_uthmani || w.text || '', m: (w.translation && w.translation.text) || '', tl: (w.transliteration && w.transliteration.text) || '' }));
+        }
+        pages = (j.pagination && j.pagination.total_pages) || 1;
+        page++;
+    } while (page <= pages && page < 12);
+    wbwCache.set(key, out);
+    return out;
+}
+function wbwMode() { const w = rv().wbw; return w === 'tap' || w === 'lines' ? w : 'off'; }
+function setWbw(mode) {
+    rv().wbw = mode;
+    $r('reader').classList.toggle('wbw-lines', mode === 'lines');
+    renderReaderSettings();
+    if (readerMode === 'quran' && qState) { const a = currentAnchor(); openQuran(qState.s, a ? Number(a.dataset.a) : 1); }
+    if (mode !== 'off') showToast(mode === 'lines' ? 'Meanings shown under each word' : 'Tap any Arabic word to see its meaning', 'ع');
+}
+function toggleWbw() { setWbw(wbwMode() === 'off' ? 'tap' : 'off'); }
+function showWordCard(el) {
+    const ayah = el.closest('[data-src="quran"]'); if (!ayah) return;
+    const s = Number(ayah.dataset.s), a = Number(ayah.dataset.a), i = Number(el.dataset.w);
+    const wd = ((wbwCache.get(s + '|' + wbwLang()) || {})[a] || [])[i] || { t: el.textContent, m: '', tl: '' };
+    const card = $r('dict-card');
+    card.hidden = false; card.dataset.kind = 'word';
+    card.innerHTML = `<div class="dc-word dc-ar" dir="rtl" lang="ar">${escapeHTML(wd.t)}</div>
+        ${wd.tl ? `<div class="dc-ph">${escapeHTML(wd.tl)}</div>` : ''}
+        <div class="dc-def" dir="auto" style="font-size:15px;"><b>${escapeHTML(wd.m || '—')}</b></div>
+        <div class="dc-src">${escapeHTML(quranLabel(s, a))} · word ${i + 1}</div>
+        <div class="dc-links"><a href="https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(wd.t)}/" target="_blank" rel="noopener">Dictionary ↗</a><a href="https://quran.com/${s}:${a}" target="_blank" rel="noopener">Word by word ↗</a><a href="#" onclick="askAiWord(${s}, ${a}, ${i}); return false;">Ask AI</a></div>`;
+    const r = el.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    const cw = card.offsetWidth, ch = card.offsetHeight;
+    let top = r.bottom + 10; if (top + ch > vh - 10) top = Math.max(56, r.top - ch - 10);
+    card.style.top = top + 'px'; card.style.left = Math.max(8, Math.min(vw - cw - 8, r.left + r.width / 2 - cw / 2)) + 'px';
+    document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on'));
+    el.classList.add('on');
+    clearTimeout(pager.wordT);
+}
+function askAiWord(s, a, i) {
+    const wd = ((wbwCache.get(s + '|' + wbwLang()) || {})[a] || [])[i]; if (!wd) return;
+    const prompt = `In the Quran, ${quranLabel(s, a)}, explain the word "${wd.t}"${wd.m ? ` (usually translated "${wd.m}")` : ''}: its root, grammar, meaning in this ayah and how it is used elsewhere in the Quran.`;
+    window.open(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`, '_blank', 'noopener');
+}
+function wordsHTML(words) { return words.map((w, i) => `<span class="w" data-w="${i}" data-gloss="${escapeHTML(w.m)}">${escapeHTML(w.t)}</span>`).join(' '); }
+
+// ---------- Arabic only / light-dark quick switches ----------
+function toggleArabicOnly() {
+    const q = rd().quran;
+    if (q.tr) { q.lastTr = q.tr; setQuranTranslation(''); showToast('Arabic only', 'ع'); }
+    else { setQuranTranslation(q.lastTr || 'en.sahih'); showToast('Translation on', '🌐'); }
+}
+function toggleReaderDark() {
+    const dark = readerTheme() === 'black';
+    setReaderOpt('theme', dark ? 'white' : 'black');
+    updateThemeButton();
+}
+function updateThemeButton() {
+    const b = $r('reader-theme-btn'); if (!b) return;
+    const dark = readerTheme() === 'black';
+    b.innerHTML = `<svg class="icon"><use href="#i-${dark ? 'sun' : 'moon'}"/></svg>`;
+    b.setAttribute('aria-label', dark ? 'Light mode' : 'Dark mode');
+}
+
 // ---------- Recitation ----------
 const recite = { playing: false, s: 0, a: 0, urls: null };
 async function recitationUrls(s) {
@@ -8928,8 +9023,9 @@ async function recitationUrls(s) {
 function stopRecitation() {
     recite.playing = false;
     const au = document.getElementById('reader-audio'); if (au) { au.pause(); }
-    document.querySelectorAll('#reader-body .ayah.playing').forEach(x => x.classList.remove('playing'));
+    document.querySelectorAll('#reader-body .playing').forEach(x => x.classList.remove('playing'));
     setPlayIcon(false);
+    if (isReaderOpen() && readerMode === 'quran') renderReaderStatus();
 }
 function setPlayIcon(on) { const b = document.getElementById('reader-play'); if (b) b.innerHTML = `<svg class="icon"><use href="#i-${on ? 'pause' : 'play'}"/></svg>`; }
 
@@ -9215,4 +9311,5 @@ function removeBookmark(id) { readerData.bookmarks = rd().bookmarks.filter(b => 
 
 // scroll tracking + save when leaving
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isReaderOpen()) { saveReaderPosition(); saveData(); } });
-Object.assign(window, { toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });
+window.onThemeChanged = (prev => () => { try { prev && prev(); } catch (e) { } if (isReaderOpen() && (rv().theme || 'auto') === 'auto') applyReaderLook(); })(window.onThemeChanged);
+Object.assign(window, { setWbw, toggleWbw, showWordCard, askAiWord, toggleArabicOnly, toggleReaderDark, toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });

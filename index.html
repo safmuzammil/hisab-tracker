@@ -32,7 +32,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Amiri+Quran&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -1309,35 +1309,37 @@
 <!-- Confirm sheet -->
 <div id="reader" class="reader" aria-hidden="true">
     <div class="reader-bar">
-        <button class="btn-icon" onclick="closeReader()" aria-label="Back"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+        <button class="btn-icon" onclick="closeReader()" aria-label="Back to library"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
         <div class="reader-title"><div id="reader-title"></div><div class="reader-sub" id="reader-sub"></div></div>
-        <button class="btn-icon" id="reader-play" onclick="toggleRecitation()" aria-label="Recite" style="display:none;"><svg class="icon"><use href="#i-play"/></svg></button>
-        <button class="btn-icon" onclick="toggleReaderSettings()" aria-label="Reading settings"><span style="font-weight:800; font-size:15px;">Aa</span></button>
+        <button class="btn-icon" onclick="toggleReaderSettings()" aria-label="Display settings"><span style="font-weight:800; font-size:15px;">Aa</span></button>
+        <button class="btn-icon reader-bm" id="reader-bm" onclick="toggleBookmarkHere()" aria-label="Bookmark this page"><svg class="icon"><use href="#i-bookmark"/></svg></button>
     </div>
-    <div class="reader-settings" id="reader-settings" style="display:none;">
-        <div class="rs-row"><span>Text size</span><div><button class="btn-sm btn-ghost" onclick="readerFont(-2)">A−</button><button class="btn-sm btn-ghost" onclick="readerFont(2)">A+</button></div></div>
-        <div class="rs-row quran-only"><span>Translation</span><select id="reader-tr" onchange="setQuranTranslation(this.value)">
-            <option value="en.sahih">English · Sahih International</option>
-            <option value="ml.abdulhameed">Malayalam · Abdul Hameed &amp; Kunhi Mohammed</option>
-            <option value="ur.jalandhry">Urdu · Jalandhry</option>
-            <option value="">Arabic only</option>
-        </select></div>
-        <div class="rs-row quran-only"><span>Reciter</span><select id="reader-reciter" onchange="setReciter(this.value)">
-            <option value="ar.alafasy">Mishary Alafasy</option>
-            <option value="ar.abdulbasitmurattal">Abdul Basit (murattal)</option>
-            <option value="ar.husary">Mahmoud Khalil Al-Husary</option>
-            <option value="ar.minshawi">Muhammad Siddiq Al-Minshawi</option>
-        </select></div>
+    <div class="reader-settings" id="reader-settings" hidden></div>
+    <div class="reader-find" id="reader-find" hidden></div>
+    <div class="reader-stage" id="reader-stage">
+        <div class="reader-ribbon" id="reader-ribbon" aria-hidden="true"></div>
+        <div class="reader-body" id="reader-body"><div class="page-flow" id="page-flow"></div></div>
+        <div class="reader-status" id="reader-status"></div>
     </div>
-    <div class="reader-body" id="reader-body"></div>
     <div class="reader-foot" id="reader-foot"></div>
+    <div class="dict-card" id="dict-card" hidden></div>
     <div class="sel-tools" id="sel-tools" style="display:none;">
-        <button onclick="selAction('copy')"><svg class="icon icon-sm"><use href="#i-copy"/></svg><span>Copy</span></button>
-        <button onclick="selAction('meaning')"><svg class="icon icon-sm"><use href="#i-book"/></svg><span>Meaning</span></button>
-        <button onclick="selAction('search')"><svg class="icon icon-sm"><use href="#i-globe"/></svg><span>Search</span></button>
-        <button onclick="selAction('ai')"><svg class="icon icon-sm"><use href="#i-sparkles"/></svg><span>Ask AI</span></button>
-        <button onclick="selAction('note')"><svg class="icon icon-sm"><use href="#i-pen"/></svg><span>Note</span></button>
-        <button onclick="selAction('journal')"><svg class="icon icon-sm"><use href="#i-book"/></svg><span>Journal</span></button>
+        <div class="st-colors">
+            <button class="sw sw-yellow" onclick="selAction('hl-yellow')" aria-label="Highlight yellow"></button>
+            <button class="sw sw-blue" onclick="selAction('hl-blue')" aria-label="Highlight blue"></button>
+            <button class="sw sw-pink" onclick="selAction('hl-pink')" aria-label="Highlight pink"></button>
+            <button class="sw sw-orange" onclick="selAction('hl-orange')" aria-label="Highlight orange"></button>
+        </div>
+        <div class="st-actions">
+            <button onclick="selAction('note')">Note</button>
+            <button onclick="selAction('copy')">Copy</button>
+            <button onclick="selAction('search')">Search</button>
+            <button onclick="selAction('ai')">Ask AI</button>
+            <button onclick="selAction('journal')">Journal</button>
+            <button class="q-only" onclick="selAction('bookmark')">Bookmark</button>
+            <button class="q-only" onclick="selAction('recite')">Recite</button>
+            <button class="q-only" onclick="selAction('tafsir')">Tafsir</button>
+        </div>
     </div>
     <audio id="reader-audio" preload="none"></audio>
 </div>
@@ -1351,6 +1353,12 @@
         <input type="hidden" id="read-note-id">
         <blockquote class="note-quote" id="read-note-quote" dir="auto"></blockquote>
         <div class="muted" style="font-size:12px; margin:-4px 0 10px;" id="read-note-src"></div>
+        <div class="note-colors" id="read-note-colors"><span class="muted" style="font-size:12.5px;">Highlight</span>
+            <button data-c="yellow" class="sw sw-yellow" onclick="setNoteColor('yellow')" aria-label="Yellow"></button>
+            <button data-c="blue" class="sw sw-blue" onclick="setNoteColor('blue')" aria-label="Blue"></button>
+            <button data-c="pink" class="sw sw-pink" onclick="setNoteColor('pink')" aria-label="Pink"></button>
+            <button data-c="orange" class="sw sw-orange" onclick="setNoteColor('orange')" aria-label="Orange"></button>
+        </div>
         <label class="field-label" for="read-note-text">Your note (optional)</label>
         <textarea id="read-note-text" rows="3" placeholder="What this means to you, a reference, a question…"></textarea>
         <label class="check-row" for="read-note-journal"><input type="checkbox" id="read-note-journal"> Also add to today's journal</label>

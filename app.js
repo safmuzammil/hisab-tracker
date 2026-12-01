@@ -8138,115 +8138,8 @@ async function quranSearch() {
     } catch (e) { box.innerHTML = `<div class="muted" style="font-size:13px; padding:8px 2px;">${/404/.test(e.message) ? 'No ayahs found.' : "Couldn't search right now. Check your connection."}</div>`; }
 }
 
-// ---------- Reader shell ----------
-let readerMode = null; // 'quran' | 'book'
-let qState = null, bState = null;
-function openReaderShell(mode) {
-    readerMode = mode;
-    const r = document.getElementById('reader');
-    r.classList.add('open'); r.setAttribute('aria-hidden', 'false');
-    r.classList.toggle('mode-quran', mode === 'quran'); r.classList.toggle('mode-book', mode === 'book');
-    document.body.classList.add('reader-open');
-    document.getElementById('reader-play').style.display = mode === 'quran' ? '' : 'none';
-    document.getElementById('reader-settings').style.display = 'none';
-    applyReaderFont();
-    if (!r.dataset.hist && history.pushState) { history.pushState({ reader: 1, tab: localStorage.getItem('hisab_active_tab') || 'read' }, '', '#read'); r.dataset.hist = '1'; }
-}
-function closeReader(fromPop) {
-    const r = document.getElementById('reader'); if (!r.classList.contains('open')) return;
-    stopRecitation();
-    saveReaderPosition();
-    hideSelTools();
-    r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('reader-open');
-    const had = r.dataset.hist; delete r.dataset.hist;
-    if (had && !fromPop) { try { history.back(); } catch (e) { } }
-    const hadSession = readerMode === 'quran' && qState && sessionQuarters().total > 0 && !qState.logged;
-    readerMode = null;
-    saveData();
-    if (document.getElementById('tab-read')?.classList.contains('active')) renderRead();
-    if (hadSession) setTimeout(() => showToast('Read some Quran? Open it again and tap "Log reading" to add it to your hizb.', '📖'), 300);
-}
-function isReaderOpen() { return document.getElementById('reader')?.classList.contains('open'); }
-function toggleReaderSettings() { const el = document.getElementById('reader-settings'); el.style.display = el.style.display === 'none' ? '' : 'none'; document.getElementById('reader-tr').value = rd().quran.tr || ''; document.getElementById('reader-reciter').value = rd().quran.reciter || 'ar.alafasy'; }
-function applyReaderFont() {
-    const q = rd().quran, body = document.getElementById('reader-body');
-    body.style.setProperty('--q-size', (q.size || 30) + 'px');
-    body.style.setProperty('--b-size', (q.bsize || 19) + 'px');
-}
-function readerFont(d) {
-    const q = rd().quran;
-    if (readerMode === 'quran') q.size = Math.max(20, Math.min(56, (q.size || 30) + d));
-    else q.bsize = Math.max(14, Math.min(32, (q.bsize || 19) + d));
-    applyReaderFont();
-}
 
 // ---------- Quran reader ----------
-async function openQuran(s, a) {
-    s = Math.max(1, Math.min(114, Number(s) || 1)); a = Math.max(1, Number(a) || 1);
-    openReaderShell('quran');
-    const body = document.getElementById('reader-body');
-    body.innerHTML = `<div class="reader-loading">Loading…</div>`;
-    if (!qState) qState = { read: new Set(), totals: new Map(), started: Date.now(), logged: false, from: null };
-    try {
-        await loadSurahList();
-        loadQuranMeta();
-        const tr = rd().quran.tr || '';
-        const su = await loadSurah(s, tr);
-        qState.s = s; qState.data = su;
-        const sl = surahList[s - 1] || {};
-        document.getElementById('reader-title').innerText = `${su.englishName}`;
-        document.getElementById('reader-sub').innerText = `${s} · ${su.meaning || ''} · ${sl.ayahs || su.ayahs.length} ayahs`;
-        const bm = new Set(rd().bookmarks.filter(b => b.type === 'quran' && b.s === s).map(b => b.a));
-        body.innerHTML = `<div class="q-head"><div class="q-name" dir="rtl">${escapeHTML(su.name)}</div><div class="muted">${escapeHTML(su.englishName)} · ${escapeHTML(su.meaning || '')} · ${su.type === 'Medinan' ? 'Madani' : 'Makki'}</div></div>`
-            + (s !== 1 && s !== 9 ? `<div class="q-bism" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>` : '')
-            + su.ayahs.map(x => `<div class="ayah${bm.has(x.a) ? ' bm' : ''}" id="ay-${x.a}" data-src="quran" data-s="${s}" data-a="${x.a}" data-g="${x.g}" data-q="${x.q}" onclick="ayahTap(event, ${x.a})">
-                <p class="ar" dir="rtl" lang="ar">${escapeHTML(x.ar)} <span class="ay-n">﴿${arNum(x.a)}﴾</span>${x.sajda ? ' <span class="sajda" title="Sajda">۩</span>' : ''}</p>
-                ${x.tr ? `<p class="tr" dir="auto">${escapeHTML(x.tr)}</p>` : ''}
-                <div class="ay-meta"><span>${s}:${x.a}</span><span>Juz ${x.juz}</span><span class="bm-flag">🔖</span></div>
-            </div>`).join('')
-            + `<div class="q-end">${s < 114 ? `<button class="btn-secondary" onclick="openQuran(${s + 1}, 1)">Next: ${escapeHTML((surahList[s] || {}).englishName || 'Surah ' + (s + 1))} ›</button>` : '<div class="muted">صَدَقَ ٱللَّهُ ٱلْعَظِيمُ</div>'}</div>`;
-        // add this surah's ayahs to the quarter totals (for the estimate when the meta table isn't available)
-        for (const x of su.ayahs) { const t = qState.totals.get(x.q) || new Map(); t.set(x.g, 1); qState.totals.set(x.q, t); }
-        if (qState.from == null) qState.from = { s, a };
-        renderQuranFoot();
-        requestAnimationFrame(() => {
-            const el = document.getElementById('ay-' + a);
-            if (el && a > 1) el.scrollIntoView({ block: 'start' }); else body.scrollTop = 0;
-            trackQuranProgress();
-        });
-        rd().quran.opened = true;
-    } catch (e) {
-        console.warn(e);
-        body.innerHTML = `<div class="reader-loading">Couldn't load this surah. Check your internet connection — surahs you've opened before also work offline.<br><br><button class="btn-secondary" onclick="openQuran(${s}, ${a})">Try again</button></div>`;
-    }
-}
-function renderQuranFoot() {
-    const est = sessionQuarters();
-    const n = qState ? qState.read.size : 0;
-    document.getElementById('reader-foot').innerHTML = `
-        <button class="btn-icon" onclick="openQuran(${Math.max(1, (qState && qState.s || 1) - 1)}, 1)" ${qState && qState.s > 1 ? '' : 'disabled'} aria-label="Previous surah"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
-        <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
-        <button class="btn-icon" onclick="openQuran(${Math.min(114, (qState && qState.s || 1) + 1)}, 1)" ${qState && qState.s < 114 ? '' : 'disabled'} aria-label="Next surah"><svg class="icon" style="transform:scaleX(-1)"><use href="#i-chevron-left"/></svg></button>`;
-}
-// An ayah counts as read once it has been fully on screen.
-let progressRaf = 0;
-function trackQuranProgress() {
-    if (readerMode !== 'quran' || !qState) return;
-    const body = document.getElementById('reader-body');
-    const top = body.getBoundingClientRect().top, bottom = body.getBoundingClientRect().bottom;
-    let first = null, added = false;
-    body.querySelectorAll('.ayah').forEach(el => {
-        const r = el.getBoundingClientRect();
-        if (r.bottom <= bottom && r.top < bottom) {
-            const g = Number(el.dataset.g);
-            if (r.top >= top - r.height && !qState.read.has(g)) { qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true; }
-        }
-        if (first === null && r.bottom > top + 40) first = el;
-    });
-    if (first) { rd().quran.s = Number(first.dataset.s); rd().quran.a = Number(first.dataset.a); }
-    if (added) renderQuranFoot();
-}
 // Quarters read this session, as a fraction of each quarter.
 function sessionQuarters() {
     if (!qState || !qState.read.size) return { quarters: 0, total: 0, byQ: new Map() };
@@ -8263,38 +8156,14 @@ function sessionQuarters() {
     }
     // Offline fallback: share of the quarter's ayahs that were loaded in this session.
     const readByQ = new Map();
-    document.querySelectorAll('#reader-body .ayah').forEach(el => { const g = Number(el.dataset.g); if (qState.read.has(g)) readByQ.set(Number(el.dataset.q), (readByQ.get(Number(el.dataset.q)) || 0) + 1); });
+    document.querySelectorAll('#reader-body [data-g]').forEach(el => { const g = Number(el.dataset.g); if (qState.read.has(g)) readByQ.set(Number(el.dataset.q), (readByQ.get(Number(el.dataset.q)) || 0) + 1); });
     let quarters = 0;
     for (const [q, n] of readByQ) { const size = (qState.totals.get(q) || new Map()).size || n; const f = Math.min(1, n / size); byQ.set(q, f); quarters += f; }
     return { quarters, total: qState.read.size, byQ };
 }
 const roundQuarter = x => Math.max(x > 0 ? 1 : 0, Math.round(x));
-function ayahTap(ev, a) {
-    if (window.getSelection && String(window.getSelection()).trim()) return; // selecting text, not tapping
-    if (ev.target.closest('.ay-actions')) return;
-    const el = document.getElementById('ay-' + a); if (!el) return;
-    const open = el.querySelector('.ay-actions');
-    document.querySelectorAll('#reader-body .ay-actions').forEach(x => x.remove());
-    if (open) return;
-    const s = qState.s, isBm = rd().bookmarks.some(b => b.type === 'quran' && b.s === s && b.a === a);
-    el.insertAdjacentHTML('beforeend', `<div class="ay-actions">
-        <button onclick="toggleQuranBookmark(${s}, ${a})">${isBm ? '🔖 Remove bookmark' : '🔖 Bookmark'}</button>
-        <button onclick="playFrom(${a})">▶ Recite from here</button>
-        <button onclick="copyAyah(${a})">⧉ Copy</button>
-        <button onclick="noteAyah(${a})">✎ Note</button>
-        <button onclick="window.open('https://quran.com/${s}:${a}/tafsirs', '_blank', 'noopener')">Tafsir ↗</button>
-    </div>`);
-}
 function ayahObj(a) { return qState && qState.data && qState.data.ayahs.find(x => x.a === a); }
 function quranLabel(s, a) { const sl = surahList && surahList[s - 1]; return `${sl ? sl.englishName : 'Surah ' + s} ${s}:${a}`; }
-function toggleQuranBookmark(s, a) {
-    const R = rd(), i = R.bookmarks.findIndex(b => b.type === 'quran' && b.s === s && b.a === a);
-    if (i >= 0) { R.bookmarks.splice(i, 1); showToast('Bookmark removed', '🔖'); }
-    else { const x = ayahObj(a); R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'quran', s, a, label: quranLabel(s, a), text: x ? (x.tr || x.ar).slice(0, 140) : '', at: Date.now() }); showToast(`Bookmarked ${quranLabel(s, a)}`, '🔖'); }
-    document.getElementById('ay-' + a)?.classList.toggle('bm', i < 0);
-    document.querySelectorAll('#reader-body .ay-actions').forEach(x => x.remove());
-    saveData();
-}
 function copyAyah(a) {
     const x = ayahObj(a); if (!x) return;
     copyText(`${x.ar}\n${x.tr ? x.tr + '\n' : ''}— ${quranLabel(qState.s, a)}`);
@@ -8308,6 +8177,620 @@ function noteAyah(a) {
 function setQuranTranslation(v) { rd().quran.tr = v; if (readerMode === 'quran' && qState) openQuran(qState.s, rd().quran.a); }
 function setReciter(v) { rd().quran.reciter = v; if (recite.playing) { const a = recite.a; stopRecitation(); playFrom(a); } }
 
+
+// ==========================================
+// Kindle-style reader: pages, themes, highlights, dictionary
+// ==========================================
+let readerMode = null; // 'quran' | 'book'
+let qState = null, bState = null;
+const pager = { page: 0, pages: 1, step: 0, rtl: false, shownAt: 0 };
+function rv() {
+    const R = rd();
+    if (!R.view || typeof R.view !== 'object') R.view = { layout: 'pages', theme: 'auto', font: 'literata', arFont: 'amiri', size: R.quran.bsize || 19, qsize: R.quran.size || 30, lh: 1.6, margin: 'm', wpm: 0 };
+    return R.view;
+}
+const isPaged = () => rv().layout !== 'scroll';
+const $r = id => document.getElementById(id);
+function flowEl() { return $r('page-flow'); }
+function setFlow(html) { const f = flowEl(); f.innerHTML = html; }
+function readerTheme() {
+    const t = rv().theme;
+    if (t && t !== 'auto') return t;
+    return document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark') || matchMedia('(prefers-color-scheme: dark)').matches && localStorage.getItem('hisab_theme_mode') !== 'light' ? 'black' : 'white';
+}
+function applyReaderLook() {
+    const v = rv(), r = $r('reader'), body = $r('reader-body');
+    r.dataset.rtheme = readerTheme();
+    r.dataset.font = v.font || 'literata';
+    r.dataset.arfont = v.arFont || 'amiri';
+    r.classList.toggle('paged', isPaged());
+    body.style.setProperty('--b-size', (v.size || 19) + 'px');
+    body.style.setProperty('--q-size', (v.qsize || 30) + 'px');
+    body.style.setProperty('--r-lh', v.lh || 1.6);
+    const narrow = window.innerWidth < 640;
+    const M = { s: narrow ? 14 : 24, m: narrow ? 22 : 48, l: narrow ? 34 : 90 }[v.margin || 'm'];
+    body.style.setProperty('--r-margin', M + 'px');
+    renderReaderSettings();
+}
+function openReaderShell(mode) {
+    readerMode = mode;
+    const r = $r('reader');
+    r.classList.add('open', 'chrome'); r.setAttribute('aria-hidden', 'false');
+    r.classList.toggle('mode-quran', mode === 'quran'); r.classList.toggle('mode-book', mode === 'book');
+    document.body.classList.add('reader-open');
+    $r('reader-settings').hidden = true; $r('reader-find').hidden = true;
+    applyReaderLook();
+    if (!r.dataset.hist && history.pushState) { history.pushState({ reader: 1, tab: localStorage.getItem('hisab_active_tab') || 'read' }, '', '#read'); r.dataset.hist = '1'; }
+    clearTimeout(pager.chromeTimer); pager.chromeTimer = setTimeout(() => { if (isPaged() && $r('reader-settings').hidden && $r('reader-find').hidden && !$r('reader-foot').contains(document.activeElement)) setChrome(false); }, 2500);
+}
+function closeReader(fromPop) {
+    const r = $r('reader'); if (!r.classList.contains('open')) return;
+    markPageRead();
+    stopRecitation();
+    saveReaderPosition();
+    hideSelTools();
+    r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('reader-open');
+    const had = r.dataset.hist; delete r.dataset.hist;
+    if (had && !fromPop) { try { history.back(); } catch (e) { } }
+    const hadSession = readerMode === 'quran' && qState && sessionQuarters().total > 0 && !qState.logged;
+    readerMode = null;
+    saveData();
+    if (document.getElementById('tab-read')?.classList.contains('active')) renderRead();
+    if (hadSession) setTimeout(() => showToast('Read some Quran? Open it again and tap "Log reading" to add it to your hizb.', '📖'), 300);
+}
+function isReaderOpen() { return $r('reader')?.classList.contains('open'); }
+function setChrome(on) { const r = $r('reader'); r.classList.toggle('chrome', on); if (!on) { $r('reader-settings').hidden = true; $r('reader-find').hidden = true; } }
+function toggleChrome() { clearTimeout(pager.chromeTimer); setChrome(!$r('reader').classList.contains('chrome')); }
+
+// ---------- Display settings (Aa) ----------
+function toggleReaderSettings() { clearTimeout(pager.chromeTimer); const el = $r('reader-settings'); el.hidden = !el.hidden; $r('reader-find').hidden = true; renderReaderSettings(); }
+function renderReaderSettings() {
+    const el = $r('reader-settings'); if (!el || el.hidden) return;
+    const v = rv(), q = rd().quran, quran = readerMode === 'quran';
+    const seg = (key, opts, cur) => `<div class="rs-seg">${opts.map(([val, label]) => `<button class="${String(cur) === String(val) ? 'on' : ''}" onclick="setReaderOpt('${key}', '${val}')">${label}</button>`).join('')}</div>`;
+    el.innerHTML = `
+        <div class="rs-themes">${[['white', 'White'], ['sepia', 'Sepia'], ['green', 'Green'], ['black', 'Black']].map(([t, l]) => `<button class="rs-theme t-${t} ${readerTheme() === t ? 'on' : ''}" onclick="setReaderOpt('theme', '${t}')"><span>Aa</span><small>${l}</small></button>`).join('')}</div>
+        <div class="rs-row"><span>Size</span><div class="rs-size"><button onclick="readerFont(-1)" aria-label="Smaller">A</button><b>${quran ? v.qsize : v.size}</b><button onclick="readerFont(1)" aria-label="Bigger" style="font-size:20px;">A</button></div></div>
+        ${quran ? '' : `<div class="rs-row"><span>Font</span>${seg('font', [['literata', '<span style="font-family:Literata,serif">Literata</span>'], ['georgia', '<span style="font-family:Georgia,serif">Georgia</span>'], ['sans', '<span style="font-family:Plus Jakarta Sans,sans-serif">Sans</span>']], v.font)}</div>`}
+        <div class="rs-row"><span>Arabic font</span>${seg('arFont', [['amiri', '<span style="font-family:Amiri,serif">أميري</span>'], ['naskh', '<span style="font-family:Noto Naskh Arabic,serif">نسخ</span>']], v.arFont)}</div>
+        <div class="rs-row"><span>Spacing</span>${seg('lh', [['1.4', '≡'], ['1.6', '☰'], ['1.9', '⫶']], v.lh)}</div>
+        <div class="rs-row"><span>Margins</span>${seg('margin', [['s', '▯ Narrow'], ['m', '▭ Normal'], ['l', '▢ Wide']], v.margin)}</div>
+        <div class="rs-row"><span>Layout</span>${seg('layout', [['pages', 'Pages'], ['scroll', 'Scroll']], v.layout)}</div>
+        ${quran ? `<div class="rs-row"><span>Translation</span><select onchange="setQuranTranslation(this.value)">${[['en.sahih', 'English · Sahih International'], ['ml.abdulhameed', 'Malayalam · Abdul Hameed & Kunhi Mohammed'], ['ur.jalandhry', 'Urdu · Jalandhry'], ['', 'None (Mushaf: Arabic only)']].map(([k, l]) => `<option value="${k}" ${(q.tr || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="rs-row"><span>Reciter</span><select id="reader-reciter" onchange="setReciter(this.value)">${[['ar.alafasy', 'Mishary Alafasy'], ['ar.abdulbasitmurattal', 'Abdul Basit (murattal)'], ['ar.husary', 'Mahmoud Khalil Al-Husary'], ['ar.minshawi', 'Muhammad Siddiq Al-Minshawi']].map(([k, l]) => `<option value="${k}" ${(q.reciter || 'ar.alafasy') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}`;
+}
+function setReaderOpt(key, val) {
+    const anchor = currentAnchor();
+    rv()[key] = val;
+    applyReaderLook();
+    repaginate(anchor);
+}
+function readerFont(d) {
+    const v = rv(), anchor = currentAnchor();
+    if (readerMode === 'quran') v.qsize = Math.max(20, Math.min(56, (v.qsize || 30) + d * 2));
+    else v.size = Math.max(13, Math.min(34, (v.size || 19) + d));
+    applyReaderLook(); repaginate(anchor);
+}
+
+// ---------- Pagination ----------
+function repaginate(anchorEl, atEnd) {
+    const body = $r('reader-body'), flow = flowEl();
+    if (!body || !flow) return;
+    if (!isPaged()) {
+        flow.style.cssText = '';
+        requestAnimationFrame(() => { if (anchorEl && anchorEl.scrollIntoView) anchorEl.scrollIntoView({ block: 'start' }); else if (atEnd) body.scrollTop = body.scrollHeight; onPageShown(); });
+        return;
+    }
+    const W = body.clientWidth, H = body.clientHeight;
+    const M = parseFloat(getComputedStyle(body).getPropertyValue('--r-margin')) || 22;
+    const cols = W >= 1000 ? 2 : 1;
+    const gap = Math.max(2 * M, 40);
+    const flowW = Math.min(W - 2 * M, cols === 2 ? 1400 : 760);
+    const colW = (flowW - (cols - 1) * gap) / cols;
+    flow.style.width = flowW + 'px';
+    flow.style.height = Math.max(200, H - 64) + 'px';
+    flow.style.columnWidth = colW + 'px';
+    flow.style.columnGap = gap + 'px';
+    flow.style.transform = 'none';
+    pager.step = flowW + gap;
+    pager.rtl = getComputedStyle(flow).direction === 'rtl';
+    pager.pages = Math.max(1, Math.round((flow.scrollWidth + gap) / pager.step));
+    let p = 0;
+    if (atEnd) p = pager.pages - 1;
+    else if (anchorEl) p = elPage(anchorEl);
+    goPage(p, true);
+}
+function elPage(el) {
+    if (!el || !isPaged()) return 0;
+    return Math.max(0, Math.min(pager.pages - 1, pageSpan(el)[0]));
+}
+function goPage(p, silent) {
+    const flow = flowEl();
+    if (!isPaged()) return;
+    if (p >= pager.pages) return turnPast(1);
+    if (p < 0) return turnPast(-1);
+    if (!silent && p > pager.page) { noteReadingSpeed(); markPageRead(); }
+    pager.page = p;
+    flow.style.transform = `translateX(${(pager.rtl ? 1 : -1) * p * pager.step}px)`;
+    pager.shownAt = Date.now();
+    onPageShown();
+}
+// Past the last page: next chapter / surah. Before the first page: the previous one.
+function turnPast(dir) {
+    markPageRead();
+    if (readerMode === 'quran' && qState) {
+        if (dir > 0 && qState.s < 114) openQuran(qState.s + 1, 1);
+        else if (dir < 0 && qState.s > 1) openQuran(qState.s - 1, 0, true);
+        else showToast(dir > 0 ? 'End of the Quran' : 'Start of the Quran', '📖');
+    } else if (readerMode === 'book' && bState) {
+        const n = bState.book.chapters.length;
+        if (dir > 0 && bState.ch < n - 1) renderBookChapter(bState.ch + 1, 0);
+        else if (dir < 0 && bState.ch > 0) renderBookChapter(bState.ch - 1, 0, true);
+        else if (dir > 0) offerFinishBook();
+    }
+}
+function offerFinishBook() {
+    showConfirmSheet(`You've reached the end of "${bState.book.title}".`, { title: 'End of the book', icon: '📚', okText: 'Mark as finished', cancelText: 'Keep reading' }).then(ok => { if (ok) markBookFinished(); });
+}
+function nextPage() { if (isPaged()) goPage(pager.page + 1); else $r('reader-body').scrollBy({ top: $r('reader-body').clientHeight * 0.9, behavior: 'smooth' }); }
+function prevPage() { if (isPaged()) goPage(pager.page - 1); else $r('reader-body').scrollBy({ top: -$r('reader-body').clientHeight * 0.9, behavior: 'smooth' }); }
+// Elements (ayahs / paragraphs) on the page now showing.
+// Worked out from the layout, not from where things are on screen, so it's right even mid page-turn.
+function pageSpan(el) {
+    const fr = flowEl().getBoundingClientRect(), er = el.getBoundingClientRect();
+    const xs = pager.rtl ? fr.right - er.right : er.left - fr.left;
+    const xe = pager.rtl ? fr.right - er.left : er.right - fr.left;
+    return [Math.floor((xs + 2) / pager.step), Math.floor((xe - 3) / pager.step)];
+}
+function elementsOnPage() {
+    const els = [...flowEl().querySelectorAll('[data-src]')];
+    if (isPaged() && pager.step) return els.filter(el => { const [a, b] = pageSpan(el); return a <= pager.page && b >= pager.page; });
+    const br = $r('reader-body').getBoundingClientRect();
+    return els.filter(el => { const r = el.getBoundingClientRect(); return r.bottom > br.top + 2 && r.top < br.bottom - 2; });
+}
+function currentAnchor() { return elementsOnPage()[0] || null; }
+function revealElement(el) {
+    if (!el) return;
+    if (isPaged()) { const p = elPage(el); if (p !== pager.page) goPage(p, true); }
+    else el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function onPageShown() {
+    hideSelTools();
+    const on = elementsOnPage();
+    const first = on[0];
+    if (readerMode === 'quran' && qState && first) { rd().quran.s = Number(first.dataset.s); rd().quran.a = Number(first.dataset.a); }
+    if (readerMode === 'book' && bState) trackBookProgress(first);
+    // bookmark ribbon
+    const bmd = on.some(el => isBookmarked(el));
+    $r('reader-bm').classList.toggle('on', bmd);
+    $r('reader-ribbon').classList.toggle('on', bmd);
+    renderReaderStatus(on);
+    renderReaderFoot();
+    clearTimeout(pager.dwell);
+    pager.dwell = setTimeout(markPageRead, 4000); // reading a page for a few seconds counts
+}
+function isBookmarked(el) {
+    const B = rd().bookmarks;
+    if (el.dataset.src === 'quran') return B.some(b => b.type === 'quran' && b.s === Number(el.dataset.s) && b.a === Number(el.dataset.a));
+    return bState && B.some(b => b.bookId === bState.id && b.ch === bState.ch && b.p === Number(el.dataset.p));
+}
+function markPageRead() {
+    if (readerMode !== 'quran' || !qState) return;
+    let added = false;
+    for (const el of elementsOnPage()) {
+        const g = Number(el.dataset.g); if (!g || qState.read.has(g)) continue;
+        qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true;
+    }
+    if (added) renderReaderFoot();
+}
+// Reading speed, learned from how long you stay on each page (for "min left in chapter").
+function noteReadingSpeed() {
+    if (!pager.shownAt || readerMode !== 'book') return;
+    const secs = (Date.now() - pager.shownAt) / 1000; if (secs < 6 || secs > 600) return;
+    const words = elementsOnPage().reduce((a, el) => a + (el.textContent.trim().split(/\s+/).length || 0), 0); if (words < 30) return;
+    const wpm = words / (secs / 60), v = rv();
+    v.wpm = v.wpm ? Math.round(v.wpm * 0.8 + wpm * 0.2) : Math.round(wpm);
+}
+function renderReaderStatus(on) {
+    const st = $r('reader-status'); if (!st) return;
+    on = on || elementsOnPage();
+    let left = '', right = '';
+    const pg = isPaged() ? `Page ${pager.page + 1} of ${pager.pages}` : '';
+    if (readerMode === 'quran' && qState && on[0]) {
+        const a = ayahObj(Number(on[0].dataset.a));
+        left = a ? `Juz ${a.juz} · Hizb ${Math.ceil(a.q / 4)}` : '';
+        right = [`${qState.s}:${on[0].dataset.a}`, pg].filter(Boolean).join(' · ');
+    } else if (readerMode === 'book' && bState) {
+        const ch = bState.book.chapters, i = bState.ch;
+        const words = c => c.blocks.reduce((x, b) => x + b.t.split(/\s+/).length, 0);
+        const total = bState.totalWords || (bState.totalWords = ch.reduce((x, c) => x + words(c), 0));
+        const before = ch.slice(0, i).reduce((x, c) => x + words(c), 0), here = words(ch[i]);
+        const frac = isPaged() ? (pager.pages > 1 ? pager.page / (pager.pages - 1) : 1) : (() => { const b = $r('reader-body'); return b.scrollHeight > b.clientHeight ? b.scrollTop / (b.scrollHeight - b.clientHeight) : 1; })();
+        const pct = Math.min(100, Math.round((before + here * frac) / Math.max(1, total) * 100));
+        const wpm = rv().wpm || 200, left_words = here * (1 - frac);
+        const mins = Math.ceil(left_words / wpm);
+        left = frac >= 0.999 ? (i < ch.length - 1 ? 'End of chapter' : 'End of book') : `${mins < 1 ? 'Less than a minute' : mins + ' min'} left in chapter${rv().wpm ? '' : ''}`;
+        right = [pg, pct + '%'].filter(Boolean).join(' · ');
+    }
+    st.innerHTML = `<span>${escapeHTML(left)}</span><span>${escapeHTML(right)}</span>`;
+}
+function renderReaderFoot() {
+    const f = $r('reader-foot'); if (!f) return;
+    const scrub = isPaged() && pager.pages > 1 ? `<input type="range" class="rf-scrub" min="1" max="${pager.pages}" value="${pager.page + 1}" ${pager.rtl ? 'dir="rtl"' : ''} oninput="goPage(Number(this.value) - 1, true); markPageReadLater()" aria-label="Page">` : '';
+    if (readerMode === 'quran' && qState) {
+        const est = sessionQuarters(), n = qState.read.size;
+        f.innerHTML = `${scrub}<div class="rf-row">
+            <select class="rf-chapters" onchange="openQuran(Number(this.value), 1)" aria-label="Go to surah">${(surahList || []).map(x => `<option value="${x.number}" ${x.number === qState.s ? 'selected' : ''}>${x.number}. ${escapeHTML(x.englishName)}</option>`).join('')}</select>
+            <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
+            <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
+        </div>`;
+    } else if (readerMode === 'book' && bState) {
+        const ch = bState.book.chapters;
+        f.innerHTML = `${scrub}<div class="rf-row">
+            <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
+            <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
+        </div>`;
+    }
+}
+let markLaterT = 0;
+function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout(onPageShown, 150); }
+
+// ---------- Taps, swipes and keys ----------
+(function wireReaderInput() {
+    const stage = document.getElementById('reader-stage'); if (!stage) return setTimeout(wireReaderInput, 50);
+    let sx = 0, sy = 0, st = 0, swiped = false;
+    stage.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; st = Date.now(); swiped = false; }, { passive: true });
+    stage.addEventListener('pointerup', e => {
+        if (!isPaged() || e.pointerType === 'mouse') return;
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - st < 700 && !String(window.getSelection())) {
+            swiped = true;
+            const forward = dx < 0 ? !pager.rtl : pager.rtl;
+            forward ? nextPage() : prevPage();
+        }
+    }, { passive: true });
+    stage.addEventListener('click', e => {
+        if (swiped) { swiped = false; return; }
+        if (String(window.getSelection()).trim()) return;
+        const mark = e.target.closest('mark.hl'); if (mark) { openReadNote({ id: mark.dataset.note }); return; }
+        if (e.target.closest('button, a, select, input, .q-end')) return;
+        const r = stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+        if (isPaged() && x < 0.28) { pager.rtl ? nextPage() : prevPage(); setChrome(false); }
+        else if (isPaged() && x > 0.72) { pager.rtl ? prevPage() : nextPage(); setChrome(false); }
+        else toggleChrome();
+    });
+    $r('reader-body').addEventListener('scroll', () => { if (isPaged()) { $r('reader-body').scrollLeft = 0; $r('reader-body').scrollTop = 0; return; } cancelAnimationFrame(pager.raf); pager.raf = requestAnimationFrame(() => { onScrollProgress(); }); }, { passive: true });
+    document.addEventListener('keydown', e => {
+        if (!isReaderOpen() || e.target.closest('input, textarea, select') || document.querySelector('.modal-overlay[style*="flex"]')) return;
+        const fwd = ['ArrowRight', 'PageDown', ' '].includes(e.key), back = ['ArrowLeft', 'PageUp'].includes(e.key);
+        if (e.key === 'Escape') { closeReader(); return; }
+        if (!fwd && !back) return;
+        e.preventDefault();
+        const arrowFlip = pager.rtl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft');
+        (fwd !== arrowFlip) ? nextPage() : prevPage();
+    });
+    let rt = 0;
+    window.addEventListener('resize', () => { if (!isReaderOpen()) return; clearTimeout(rt); rt = setTimeout(() => { const a = currentAnchor(); applyReaderLook(); repaginate(a); }, 200); });
+    const au = document.getElementById('reader-audio');
+    if (au) {
+        au.addEventListener('ended', () => { if (!recite.playing) return; if (recite.a < (recite.urls || []).length) { recite.a++; playCurrentAyah(); } else { stopRecitation(); showToast('End of the surah', '📖'); } });
+        au.addEventListener('error', () => { if (recite.playing) { stopRecitation(); showToast("Couldn't play the recitation.", '⚠️'); } });
+    }
+})();
+function onScrollProgress() {
+    if (readerMode === 'quran' && qState) {
+        // scroll layout: an ayah counts once it has been fully on screen
+        const body = $r('reader-body'), top = body.getBoundingClientRect().top, bottom = body.getBoundingClientRect().bottom;
+        let added = false;
+        flowEl().querySelectorAll('[data-g]').forEach(el => { const r = el.getBoundingClientRect(); const g = Number(el.dataset.g); if (r.bottom <= bottom && r.top >= top - r.height && r.top < bottom && !qState.read.has(g)) { qState.read.add(g); qState.lastRead = { s: Number(el.dataset.s), a: Number(el.dataset.a) }; added = true; } });
+    }
+    onPageShown();
+}
+
+// ---------- Quran ----------
+async function openQuran(s, a, atEnd) {
+    s = Math.max(1, Math.min(114, Number(s) || 1)); a = Math.max(1, Number(a) || 1);
+    if (readerMode !== 'quran' || !isReaderOpen()) openReaderShell('quran');
+    setFlow(`<div class="reader-loading">Loading…</div>`); flowEl().style.cssText = '';
+    if (!qState) qState = { read: new Set(), totals: new Map(), started: Date.now(), logged: false, from: null };
+    try {
+        await loadSurahList();
+        loadQuranMeta();
+        const tr = rd().quran.tr || '';
+        const su = await loadSurah(s, tr);
+        qState.s = s; qState.data = su;
+        const sl = surahList[s - 1] || {};
+        $r('reader-title').innerText = su.englishName;
+        $r('reader-sub').innerText = `${s} · ${su.meaning || ''} · ${sl.ayahs || su.ayahs.length} ayahs`;
+        const head = `<header class="q-head"><div class="q-name" dir="rtl">${escapeHTML(su.name)}</div><div class="q-meta">${escapeHTML(su.englishName)} · ${escapeHTML(su.meaning || '')} · ${su.type === 'Medinan' ? 'Madani' : 'Makki'}</div>${s !== 1 && s !== 9 ? `<div class="q-bism" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>` : ''}</header>`;
+        const bm = new Set(rd().bookmarks.filter(b => b.type === 'quran' && b.s === s).map(b => b.a));
+        const attrs = x => `id="ay-${x.a}" data-src="quran" data-s="${s}" data-a="${x.a}" data-g="${x.g}" data-q="${x.q}"`;
+        const mark = x => ` <span class="ay-n">﴿${arNum(x.a)}﴾</span>${x.sajda ? ' <span class="sajda" title="Sajda">۩</span>' : ''}`;
+        const body = tr
+            ? su.ayahs.map(x => `<div class="ayah${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}><p class="ar" dir="rtl" lang="ar">${escapeHTML(x.ar)}${mark(x)}</p>${x.tr ? `<p class="tr" dir="auto">${escapeHTML(x.tr)}<span class="tr-ref"> ${s}:${x.a}</span></p>` : ''}</div>`).join('')
+            : `<div class="mushaf" dir="rtl" lang="ar">${su.ayahs.map(x => `<span class="ayah-i${bm.has(x.a) ? ' bm' : ''}" ${attrs(x)}>${escapeHTML(x.ar)}${mark(x)}</span>`).join(' ')}</div>`;
+        setFlow(`<div class="q-flow ${tr ? '' : 'is-mushaf'}" dir="${tr ? 'ltr' : 'rtl'}">${head}${body}<div class="q-end">${s < 114 ? `<span class="muted">Next: ${escapeHTML((surahList[s] || {}).englishName || '')}</span>` : '<div class="muted" dir="rtl">صَدَقَ ٱللَّهُ ٱلْعَظِيمُ</div>'}</div></div>`);
+        flowEl().dir = tr ? 'ltr' : 'rtl'; // Arabic-only pages turn like a mushaf
+        applyHighlights();
+        for (const x of su.ayahs) { const t = qState.totals.get(x.q) || new Map(); t.set(x.g, 1); qState.totals.set(x.q, t); }
+        if (qState.from == null && !atEnd) qState.from = { s, a };
+        rd().quran.opened = true;
+        await document.fonts?.ready?.catch?.(() => { });
+        requestAnimationFrame(() => repaginate(a > 1 ? $r('ay-' + a) : null, atEnd));
+    } catch (e) {
+        console.warn(e);
+        setFlow(`<div class="reader-loading">Couldn't load this surah. Check your internet connection — surahs you've opened before also work offline.<br><br><button class="btn-secondary" onclick="openQuran(${s}, ${a})">Try again</button></div>`);
+    }
+}
+function toggleQuranBookmark(s, a) {
+    const R = rd(), i = R.bookmarks.findIndex(b => b.type === 'quran' && b.s === s && b.a === a);
+    if (i >= 0) { R.bookmarks.splice(i, 1); showToast('Bookmark removed', '🔖'); }
+    else { const x = ayahObj(a); R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'quran', s, a, label: quranLabel(s, a), text: x ? (x.tr || x.ar).slice(0, 140) : '', at: Date.now() }); showToast(`Bookmarked ${quranLabel(s, a)}`, '🔖'); }
+    document.getElementById('ay-' + a)?.classList.toggle('bm', i < 0);
+    saveData(); onPageShown();
+}
+// The ribbon at the top bookmarks (or un-bookmarks) the page you're on.
+function toggleBookmarkHere() {
+    const on = elementsOnPage(); if (!on.length) return;
+    const marked = on.filter(isBookmarked);
+    if (marked.length) {
+        const R = rd();
+        for (const el of marked) {
+            if (el.dataset.src === 'quran') R.bookmarks = R.bookmarks.filter(b => !(b.type === 'quran' && b.s === Number(el.dataset.s) && b.a === Number(el.dataset.a)));
+            else R.bookmarks = R.bookmarks.filter(b => !(b.bookId === bState.id && b.ch === bState.ch && b.p === Number(el.dataset.p)));
+            el.classList.remove('bm');
+        }
+        readerData.bookmarks = R.bookmarks;
+        showToast('Bookmark removed', '🔖'); saveData(); onPageShown(); return;
+    }
+    const el = on[0];
+    if (el.dataset.src === 'quran') toggleQuranBookmark(Number(el.dataset.s), Number(el.dataset.a));
+    else bookmarkBookPara(Number(el.dataset.p));
+}
+async function playFrom(a) {
+    if (!qState) return;
+    try {
+        recite.urls = await recitationUrls(qState.s);
+        recite.s = qState.s; recite.a = a; recite.playing = true;
+        playCurrentAyah();
+    } catch (e) { showToast("Couldn't load the recitation. Check your connection.", '⚠️'); }
+}
+function playCurrentAyah() {
+    const au = $r('reader-audio');
+    const url = recite.urls && recite.urls[recite.a - 1];
+    if (!url || !recite.playing) return stopRecitation();
+    au.src = url;
+    au.play().catch(() => stopRecitation());
+    document.querySelectorAll('#reader-body .playing').forEach(x => x.classList.remove('playing'));
+    const el = $r('ay-' + recite.a);
+    if (el && recite.s === (qState && qState.s)) { el.classList.add('playing'); revealElement(el); }
+    setPlayIcon(true);
+    if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: 'Quran recitation', album: 'Quran' }); } catch (e) { }
+}
+function toggleRecitation() {
+    if (recite.playing) return stopRecitation();
+    const first = elementsOnPage().find(el => el.dataset.src === 'quran');
+    playFrom(first ? Number(first.dataset.a) : 1);
+}
+
+// ---------- Books ----------
+function renderBookChapter(ch, p, atEnd) {
+    const { book, id } = bState; ch = Math.max(0, Math.min(book.chapters.length - 1, ch || 0));
+    markPageRead();
+    bState.ch = ch;
+    const c = book.chapters[ch], rtl = book.lang === 'ar';
+    $r('reader-title').innerText = book.title;
+    $r('reader-sub').innerText = `${c.title ? c.title + ' · ' : ''}${ch + 1} of ${book.chapters.length}`;
+    const bm = new Set(rd().bookmarks.filter(b => b.bookId === id && b.ch === ch).map(b => b.p));
+    flowEl().dir = rtl ? 'rtl' : 'ltr';
+    setFlow(`<div class="book-text ${rtl ? 'ar' : ''}" ${rtl ? 'lang="ar"' : ''}>` + c.blocks.map((b, i) => b.h ? `<h3 class="bk-h${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}">${escapeHTML(b.t)}</h3>` : `<p class="bk-p${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}" dir="auto">${escapeHTML(b.t)}</p>`).join('') + `</div>`
+        + `<div class="q-end">${ch < book.chapters.length - 1 ? '' : `<button class="btn-secondary" onclick="markBookFinished()">I finished this book</button>`}</div>`);
+    applyHighlights();
+    requestAnimationFrame(() => repaginate(p ? $r('bp-' + p) : null, atEnd));
+}
+function topBookPara() { const el = currentAnchor(); return el && el.dataset.p != null ? Number(el.dataset.p) : 0; }
+function trackBookProgress(first) {
+    if (readerMode !== 'book' || !bState) return;
+    const m = rd().books.find(b => b.id === bState.id); if (!m) return;
+    const el = first || currentAnchor();
+    m.pos = { ch: bState.ch, p: el && el.dataset.p != null ? Number(el.dataset.p) : 0 };
+}
+function bookmarkBookPara(p) {
+    const { book, id, ch } = bState;
+    const R = rd(), i = R.bookmarks.findIndex(b => b.bookId === id && b.ch === ch && b.p === p);
+    if (i >= 0) { R.bookmarks.splice(i, 1); showToast('Bookmark removed', '🔖'); }
+    else { const t = (book.chapters[ch].blocks[p] || {}).t || ''; R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'book', bookId: id, ch, p, label: `${book.title} · ${book.chapters[ch].title || 'part ' + (ch + 1)}`, text: t.slice(0, 140), at: Date.now() }); showToast('Bookmarked', '🔖'); }
+    $r('bp-' + p)?.classList.toggle('bm', i < 0);
+    saveData(); onPageShown();
+}
+function bookmarkBookHere() { bookmarkBookPara(topBookPara()); }
+function saveReaderPosition() { if (readerMode === 'book') trackBookProgress(); else if (readerMode === 'quran') { const f = currentAnchor(); if (f) { rd().quran.s = Number(f.dataset.s); rd().quran.a = Number(f.dataset.a); } } }
+// Search inside the open book
+function openBookFind() { const el = $r('reader-find'); el.hidden = false; $r('reader-settings').hidden = true; setChrome(true); el.innerHTML = `<div class="inline-form"><input type="search" id="book-find-q" placeholder="Search in this book" onkeydown="if(event.key==='Enter') runBookFind()"><button onclick="runBookFind()"><svg class="icon icon-sm"><use href="#i-search"/></svg></button></div><div id="book-find-res"></div>`; focusSoon('book-find-q'); }
+function runBookFind() {
+    const q = $r('book-find-q').value.trim().toLowerCase(); const box = $r('book-find-res'); if (!q || !bState) return;
+    const hits = [];
+    bState.book.chapters.forEach((c, ci) => c.blocks.forEach((b, bi) => { const i = b.t.toLowerCase().indexOf(q); if (i >= 0 && hits.length < 60) hits.push({ ci, bi, s: b.t.slice(Math.max(0, i - 50), i + q.length + 70) }); }));
+    box.innerHTML = hits.length ? hits.map(h => `<button class="search-hit" onclick="renderBookChapter(${h.ci}, ${h.bi}); document.getElementById('reader-find').hidden = true;"><span class="sh-ref">${escapeHTML(bState.book.chapters[h.ci].title || 'Part ' + (h.ci + 1))}</span><span class="sh-t" dir="auto">…${escapeHTML(h.s)}…</span></button>`).join('') : `<div class="muted" style="font-size:13px; padding:8px 2px;">No matches.</div>`;
+}
+
+// ---------- Highlights ----------
+// Notes saved from a selection are drawn as Kindle-style highlights on the text.
+function hlColor(n) { return n.color || 'yellow'; }
+function applyHighlights() {
+    const R = rd();
+    const notes = R.notes.filter(n => n.src && (readerMode === 'quran' ? n.src.type === 'quran' && qState && n.src.s === qState.s : n.src.type === 'book' && bState && n.src.bookId === bState.id && n.src.ch === bState.ch));
+    for (const n of notes) {
+        const host = n.src.type === 'quran' ? $r('ay-' + n.src.a) : $r('bp-' + n.src.p);
+        if (host) wrapTextIn(host, n.quote, n);
+    }
+}
+function wrapTextIn(host, quote, n) {
+    const want = String(quote || '').replace(/\s+/g, ' ').trim(); if (!want) return false;
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('.ay-n, .tr-ref, mark') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    const map = []; let flat = '', prevSpace = true, t;
+    while ((t = walker.nextNode())) {
+        for (let i = 0; i < t.data.length; i++) {
+            const ch = /\s/.test(t.data[i]) ? ' ' : t.data[i];
+            if (ch === ' ' && prevSpace) continue;
+            flat += ch; map.push([t, i]); prevSpace = ch === ' ';
+        }
+    }
+    let start = flat.indexOf(want);
+    if (start < 0) { // a quote spanning several ayahs/paragraphs: highlight the part that's in this one
+        for (let len = Math.min(want.length, flat.length); len >= 12 && start < 0; len -= 6) { start = flat.indexOf(want.slice(0, len)); if (start >= 0) { quote = want.slice(0, len); } }
+        if (start < 0) return false;
+    }
+    const end = start + Math.min(String(quote).replace(/\s+/g, ' ').trim().length, want.length) - 1;
+    try {
+        const range = document.createRange();
+        range.setStart(map[start][0], map[start][1]);
+        range.setEnd(map[end][0], map[end][1] + 1);
+        const parts = [];
+        const it = document.createTreeWalker(range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentNode, NodeFilter.SHOW_TEXT);
+        let node; while ((node = it.nextNode())) if (range.intersectsNode(node)) parts.push(node);
+        for (const node of parts) {
+            const s = node === range.startContainer ? range.startOffset : 0, e = node === range.endContainer ? range.endOffset : node.data.length;
+            if (e <= s) continue;
+            const mid = node.splitText(s); mid.splitText(e - s);
+            const m = document.createElement('mark'); m.className = `hl hl-${hlColor(n)}${n.note ? ' has-note' : ''}`; m.dataset.note = n.id;
+            mid.parentNode.insertBefore(m, mid); m.appendChild(mid);
+        }
+        return true;
+    } catch (e) { return false; }
+}
+
+// ---------- Selection popup (Kindle-style) ----------
+let selInfo = null, selHideTimer = 0;
+function currentSelectionInfo() {
+    const sel = window.getSelection(); if (!sel || sel.isCollapsed) return null;
+    const text = String(sel).replace(/\s+/g, ' ').trim(); if (!text) return null;
+    const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    if (!node || !node.closest('#reader-body')) return null;
+    const host = node.closest('[data-src]');
+    let rect = null; try { rect = sel.getRangeAt(0).getBoundingClientRect(); } catch (e) { }
+    if (host && host.dataset.src === 'quran') { const s = Number(host.dataset.s), a = Number(host.dataset.a); return { text, rect, src: { type: 'quran', s, a }, label: quranLabel(s, a) }; }
+    if (bState && readerMode === 'book') { const p = host ? Number(host.dataset.p) : topBookPara(); return { text, rect, src: { type: 'book', bookId: bState.id, ch: bState.ch, p }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` }; }
+    return { text, rect, src: null, label: '' };
+}
+document.addEventListener('selectionchange', () => {
+    if (!isReaderOpen()) return;
+    const info = currentSelectionInfo();
+    clearTimeout(selHideTimer);
+    if (info) { selHideTimer = setTimeout(() => showSelTools(info), 180); }
+    else selHideTimer = setTimeout(hideSelTools, 350);
+});
+function showSelTools(info) {
+    selInfo = info;
+    const tools = $r('sel-tools'), quran = info.src && info.src.type === 'quran';
+    tools.querySelectorAll('.q-only').forEach(b => b.style.display = quran ? '' : 'none');
+    tools.style.display = '';
+    // Below the selection on touch screens (the phone's own menu sits above it), above it with a mouse.
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const r = info.rect, tw = tools.offsetWidth, th = tools.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    let top = r ? (touch ? r.bottom + 14 : r.top - th - 12) : vh - th - 80;
+    if (r && top < 60) top = r.bottom + 14;
+    if (top + th > vh - 10) top = r ? Math.max(60, r.top - th - 12) : vh - th - 80;
+    const left = r ? Math.max(8, Math.min(vw - tw - 8, r.left + r.width / 2 - tw / 2)) : (vw - tw) / 2;
+    tools.style.top = top + 'px'; tools.style.left = left + 'px';
+    const words = info.text.split(/\s+/).length;
+    if (words <= 3 && info.text.length <= 40) showDictCard(info.text, top, left, tw); else $r('dict-card').hidden = true;
+}
+function hideSelTools() { const t = $r('sel-tools'); if (t) t.style.display = 'none'; const d = $r('dict-card'); if (d) d.hidden = true; }
+const dictCache = new Map();
+async function showDictCard(word, toolsTop, left, tw) {
+    const card = $r('dict-card');
+    const w = word.replace(/[^\p{L}\p{M}\s'-]/gu, '').trim(); if (!w) { card.hidden = true; return; }
+    const ar = isArabic(w);
+    const place = () => { const ch = card.offsetHeight, vw = window.innerWidth; const wantTop = toolsTop - ch - 8; card.style.top = (wantTop > 56 ? wantTop : toolsTop + $r('sel-tools').offsetHeight + 8) + 'px'; card.style.left = Math.max(8, Math.min(vw - card.offsetWidth - 8, left + tw / 2 - card.offsetWidth / 2)) + 'px'; };
+    const links = ar
+        ? `<a href="https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w)}/" target="_blank" rel="noopener">Almaany dictionary ↗</a><a href="https://ar.wikipedia.org/wiki/${encodeURIComponent(w)}" target="_blank" rel="noopener">ويكيبيديا ↗</a>`
+        : `<a href="https://www.google.com/search?q=${encodeURIComponent('define ' + w)}" target="_blank" rel="noopener">Full definition ↗</a><a href="https://en.wikipedia.org/wiki/${encodeURIComponent(w)}" target="_blank" rel="noopener">Wikipedia ↗</a>`;
+    card.hidden = false;
+    card.innerHTML = `<div class="dc-word" dir="auto">${escapeHTML(w)}</div><div class="dc-body muted">Looking up…</div><div class="dc-links">${links}</div>`;
+    place();
+    const key = (ar ? 'ar:' : 'en:') + w.toLowerCase();
+    let html = dictCache.get(key);
+    if (html == null) {
+        html = '';
+        try {
+            if (!ar && w.split(/\s+/).length === 1) {
+                const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w.toLowerCase())}`);
+                if (r.ok) {
+                    const j = await r.json(), e = j[0] || {};
+                    const ph = e.phonetic || ((e.phonetics || []).find(p => p.text) || {}).text || '';
+                    html = (ph ? `<div class="dc-ph">${escapeHTML(ph)}</div>` : '') + (e.meanings || []).slice(0, 2).map(m => `<div class="dc-def"><i>${escapeHTML(m.partOfSpeech || '')}</i> ${escapeHTML(((m.definitions || [])[0] || {}).definition || '')}</div>`).join('');
+                }
+            }
+            if (!html) {
+                const r = await fetch(`https://${ar ? 'ar' : 'en'}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(w.replace(/\s+/g, '_'))}`);
+                if (r.ok) { const j = await r.json(); if (j.extract && j.type !== 'disambiguation') html = `<div class="dc-def" dir="auto">${escapeHTML(j.extract.slice(0, 260))}${j.extract.length > 260 ? '…' : ''}</div><div class="dc-src">Wikipedia</div>`; }
+            }
+        } catch (e) { }
+        dictCache.set(key, html);
+    }
+    if (card.hidden || !card.querySelector('.dc-word') || card.querySelector('.dc-word').textContent !== w) return;
+    card.querySelector('.dc-body').outerHTML = html ? `<div class="dc-body">${html}</div>` : `<div class="dc-body muted">${ar ? 'Open the dictionary for the meaning of this word.' : 'No definition found.'}</div>`;
+    place();
+}
+function copyText(t) {
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => showToast('Copied', '⧉')).catch(() => {
+        const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); showToast('Copied', '⧉'); } catch (e) { } ta.remove();
+    });
+}
+function selAction(kind) {
+    const info = currentSelectionInfo() || selInfo; if (!info) return;
+    const t = info.text;
+    const open = url => window.open(url, '_blank', 'noopener');
+    if (kind.startsWith('hl-')) {
+        const color = kind.slice(3);
+        const n = { id: 'nt' + Date.now().toString(36), quote: t, note: '', src: info.src, label: info.label, color, at: Date.now() };
+        rd().notes.unshift(n);
+        const host = info.src && (info.src.type === 'quran' ? $r('ay-' + info.src.a) : $r('bp-' + info.src.p));
+        try { window.getSelection().removeAllRanges(); } catch (e) { }
+        if (host) wrapTextIn(host, t, n);
+        saveData(); showToast('Highlighted', '🖍️');
+    }
+    else if (kind === 'copy') copyText(t);
+    else if (kind === 'meaning') open(isArabic(t) ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(t)}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + t)}`);
+    else if (kind === 'search') open(`https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}`);
+    else if (kind === 'ai') {
+        const where = info.src && info.src.type === 'quran' ? `the Quran (${info.label})` : info.label ? `"${info.label}"` : 'a book I am reading';
+        const prompt = `I'm reading ${where}. Explain this${isArabic(t) ? ', with the meaning of each word and any relevant tafsir' : ', with the key concepts and context'}:\n\n"${t.slice(0, 1500)}"`;
+        open(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+    }
+    else if (kind === 'note') openReadNote({ quote: t, src: info.src, label: info.label, color: 'yellow' });
+    else if (kind === 'journal') addToJournal(t, info.label);
+    else if (kind === 'bookmark' && info.src && info.src.type === 'quran') toggleQuranBookmark(info.src.s, info.src.a);
+    else if (kind === 'recite' && info.src && info.src.type === 'quran') playFrom(info.src.a);
+    else if (kind === 'tafsir' && info.src && info.src.type === 'quran') open(`https://quran.com/${info.src.s}:${info.src.a}/tafsirs`);
+    if (kind !== 'note') { try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(); }
+}
+function saveReadNote() {
+    const id = $r('read-note-id').value;
+    const q = $r('read-note-quote');
+    const quote = q.innerText.trim(), note = $r('read-note-text').value.trim();
+    let src = null; try { src = JSON.parse(q.dataset.src || 'null'); } catch (e) { }
+    const label = q.dataset.label || '';
+    const color = $r('read-note-modal').dataset.color || 'yellow';
+    const R = rd();
+    const ex = id ? R.notes.find(x => x.id === id) : null;
+    let n = ex;
+    if (ex) Object.assign(ex, { note, color });
+    else { n = { id: 'nt' + Date.now().toString(36), quote, note, src, label, color, at: Date.now() }; R.notes.unshift(n); }
+    if ($r('read-note-journal').checked) addToJournal(quote, label, note);
+    closeModal('read-note-modal');
+    try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools();
+    if (isReaderOpen()) {
+        document.querySelectorAll(`mark.hl[data-note="${n.id}"]`).forEach(m => { m.className = `hl hl-${color}${note ? ' has-note' : ''}`; });
+        if (!ex && src) { const host = src.type === 'quran' ? $r('ay-' + src.a) : $r('bp-' + src.p); if (host) wrapTextIn(host, quote, n); }
+    }
+    saveData(); if (!isReaderOpen()) renderRead();
+    showToast(ex ? 'Note updated' : 'Note saved', '✎');
+}
+function setNoteColor(c) { $r('read-note-modal').dataset.color = c; document.querySelectorAll('#read-note-colors button').forEach(b => b.classList.toggle('on', b.dataset.c === c)); }
+
 // ---------- Recitation ----------
 const recite = { playing: false, s: 0, a: 0, urls: null };
 async function recitationUrls(s) {
@@ -8319,27 +8802,6 @@ async function recitationUrls(s) {
     surahCache.set(key, urls);
     return urls;
 }
-async function playFrom(a) {
-    document.querySelectorAll('#reader-body .ay-actions').forEach(x => x.remove());
-    if (!qState) return;
-    try {
-        recite.urls = await recitationUrls(qState.s);
-        recite.s = qState.s; recite.a = a; recite.playing = true;
-        playCurrentAyah();
-    } catch (e) { showToast("Couldn't load the recitation. Check your connection.", '⚠️'); }
-}
-function playCurrentAyah() {
-    const au = document.getElementById('reader-audio');
-    const url = recite.urls && recite.urls[recite.a - 1];
-    if (!url || !recite.playing) return stopRecitation();
-    au.src = url;
-    au.play().catch(() => stopRecitation());
-    document.querySelectorAll('#reader-body .ayah.playing').forEach(x => x.classList.remove('playing'));
-    const el = document.getElementById('ay-' + recite.a);
-    if (el && recite.s === (qState && qState.s)) { el.classList.add('playing'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-    setPlayIcon(true);
-    if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: document.getElementById('reader-reciter').selectedOptions[0]?.text || 'Recitation', album: 'Quran' }); } catch (e) { }
-}
 function stopRecitation() {
     recite.playing = false;
     const au = document.getElementById('reader-audio'); if (au) { au.pause(); }
@@ -8347,10 +8809,6 @@ function stopRecitation() {
     setPlayIcon(false);
 }
 function setPlayIcon(on) { const b = document.getElementById('reader-play'); if (b) b.innerHTML = `<svg class="icon"><use href="#i-${on ? 'pause' : 'play'}"/></svg>`; }
-function toggleRecitation() {
-    if (recite.playing) return stopRecitation();
-    playFrom(rd().quran.s === (qState && qState.s) ? rd().quran.a : 1);
-}
 
 // ---------- Log reading into hizb / Juz ----------
 async function openQuranLog() {
@@ -8383,7 +8841,7 @@ function saveQuranLog() {
     deds.sort((a, b) => b - a).forEach(i => completeJuz(i));
     qState.logged = true; qState.read = new Set(); qState.from = null;
     closeModal('quran-log-modal');
-    renderQuranFoot(); saveData();
+    renderReaderFoot(); saveData();
     showToast(`${amt > 0 ? fmtNum(amt) + ' hizb logged' : ''}${amt > 0 && deds.length ? ' · ' : ''}${deds.length ? deds.length + ' Juz dedication' + (deds.length > 1 ? 's' : '') + ' complete' : ''}`, '📖');
 }
 
@@ -8570,85 +9028,9 @@ async function openBook(id, ch, p) {
     const pos = meta && meta.pos || { ch: 0, p: 0 };
     renderBookChapter(ch != null ? ch : pos.ch, p != null ? p : pos.p);
 }
-function renderBookChapter(ch, p) {
-    const { book, id } = bState; ch = Math.max(0, Math.min(book.chapters.length - 1, ch || 0));
-    bState.ch = ch;
-    const c = book.chapters[ch], rtl = book.lang === 'ar';
-    document.getElementById('reader-title').innerText = book.title;
-    document.getElementById('reader-sub').innerText = `${c.title ? c.title + ' · ' : ''}${ch + 1} of ${book.chapters.length}`;
-    const bm = new Set(rd().bookmarks.filter(b => b.bookId === id && b.ch === ch).map(b => b.p));
-    const body = document.getElementById('reader-body');
-    body.classList.toggle('rtl', rtl);
-    body.innerHTML = `<div class="book-text ${rtl ? 'ar' : ''}" ${rtl ? 'dir="rtl" lang="ar"' : 'dir="auto"'}>` + c.blocks.map((b, i) => b.h ? `<h3 class="bk-h${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}">${escapeHTML(b.t)}</h3>` : `<p class="bk-p${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}" dir="auto">${escapeHTML(b.t)}</p>`).join('') + `</div>`
-        + `<div class="q-end">${ch < book.chapters.length - 1 ? `<button class="btn-secondary" onclick="renderBookChapter(${ch + 1}, 0)">Next part ›</button>` : `<button class="btn-secondary" onclick="markBookFinished()">I finished this book</button>`}</div>`;
-    document.getElementById('reader-foot').innerHTML = `
-        <button class="btn-icon" onclick="renderBookChapter(${ch - 1}, 0)" ${ch > 0 ? '' : 'disabled'} aria-label="Previous part"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
-        <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)">${book.chapters.map((x, i) => `<option value="${i}" ${i === ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
-        <button class="btn-icon" onclick="bookmarkBookHere()" aria-label="Bookmark this place">🔖</button>
-        <button class="btn-icon" onclick="renderBookChapter(${ch + 1}, 0)" ${ch < book.chapters.length - 1 ? '' : 'disabled'} aria-label="Next part"><svg class="icon" style="transform:scaleX(-1)"><use href="#i-chevron-left"/></svg></button>`;
-    requestAnimationFrame(() => { const el = document.getElementById('bp-' + (p || 0)); if (el && p) el.scrollIntoView({ block: 'start' }); else body.scrollTop = 0; trackBookProgress(); });
-}
-function topBookPara() {
-    const body = document.getElementById('reader-body'), top = body.getBoundingClientRect().top;
-    for (const el of body.querySelectorAll('[data-p]')) if (el.getBoundingClientRect().bottom > top + 30) return Number(el.dataset.p);
-    return 0;
-}
-function trackBookProgress() {
-    if (readerMode !== 'book' || !bState) return;
-    const m = rd().books.find(b => b.id === bState.id); if (!m) return;
-    m.pos = { ch: bState.ch, p: topBookPara() };
-}
-function bookmarkBookHere() {
-    const p = topBookPara(), { book, id, ch } = bState;
-    const R = rd(), i = R.bookmarks.findIndex(b => b.bookId === id && b.ch === ch && b.p === p);
-    if (i >= 0) { R.bookmarks.splice(i, 1); showToast('Bookmark removed', '🔖'); }
-    else { const t = (book.chapters[ch].blocks[p] || {}).t || ''; R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'book', bookId: id, ch, p, label: `${book.title} · ${book.chapters[ch].title || 'part ' + (ch + 1)}`, text: t.slice(0, 140), at: Date.now() }); showToast('Bookmarked', '🔖'); }
-    document.getElementById('bp-' + p)?.classList.toggle('bm', i < 0);
-    saveData();
-}
 function markBookFinished() { const m = rd().books.find(b => b.id === bState.id); if (m) { m.finishedAt = Date.now(); m.pos = { ch: bState.ch, p: 0 }; } saveData(); showToast(`Finished "${bState.book.title}" — well done`, '🎉'); closeReader(); }
-function saveReaderPosition() { if (readerMode === 'quran') trackQuranProgress(); else if (readerMode === 'book') trackBookProgress(); }
 
 // ---------- Selecting text: copy, meaning, search, AI, note, journal ----------
-let selInfo = null, selHideTimer = 0;
-function currentSelectionInfo() {
-    const sel = window.getSelection(); if (!sel || sel.isCollapsed) return null;
-    const text = String(sel).replace(/\s+/g, ' ').trim(); if (!text) return null;
-    const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-    const host = node && node.closest('#reader-body [data-src]'); if (!host && !(node && node.closest('#reader-body'))) return null;
-    if (host && host.dataset.src === 'quran') { const s = Number(host.dataset.s), a = Number(host.dataset.a); return { text, src: { type: 'quran', s, a }, label: quranLabel(s, a) }; }
-    if (bState && readerMode === 'book') { const p = host ? Number(host.dataset.p) : topBookPara(); return { text, src: { type: 'book', bookId: bState.id, ch: bState.ch, p }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` }; }
-    return { text, src: null, label: '' };
-}
-document.addEventListener('selectionchange', () => {
-    if (!isReaderOpen()) return;
-    const info = currentSelectionInfo();
-    clearTimeout(selHideTimer);
-    if (info) { selInfo = info; document.getElementById('sel-tools').style.display = ''; }
-    else selHideTimer = setTimeout(hideSelTools, 400);
-});
-function hideSelTools() { const t = document.getElementById('sel-tools'); if (t) t.style.display = 'none'; }
-function copyText(t) {
-    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => showToast('Copied', '⧉')).catch(() => {
-        const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); showToast('Copied', '⧉'); } catch (e) { } ta.remove();
-    });
-}
-function selAction(kind) {
-    const info = currentSelectionInfo() || selInfo; if (!info) return;
-    const t = info.text, word = t.split(/\s+/).length <= 3 ? t : t;
-    const open = url => window.open(url, '_blank', 'noopener');
-    if (kind === 'copy') copyText(t);
-    else if (kind === 'meaning') open(isArabic(t) ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(word)}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + word)}`);
-    else if (kind === 'search') open(`https://www.google.com/search?q=${encodeURIComponent(t.slice(0, 300))}`);
-    else if (kind === 'ai') {
-        const where = info.src && info.src.type === 'quran' ? `the Quran (${info.label})` : info.label ? `"${info.label}"` : 'a book I am reading';
-        const prompt = `I'm reading ${where}. Explain this${isArabic(t) ? ', with the meaning of each word and any relevant tafsir' : ', with the key concepts and context'}:\n\n"${t.slice(0, 1500)}"`;
-        open(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
-    }
-    else if (kind === 'note') openReadNote({ quote: t, src: info.src, label: info.label });
-    else if (kind === 'journal') { addToJournal(t, info.label); }
-    if (kind !== 'note') { try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(); }
-}
 function addToJournal(quote, label, note) {
     const k = toDateKey(Date.now());
     const entry = `“${quote}”${label ? `\n— ${label}` : ''}${note ? `\n${note}` : ''}`;
@@ -8669,28 +9051,14 @@ function openReadNote(o) {
     document.getElementById('read-note-text').value = n ? (n.note || '') : '';
     document.getElementById('read-note-journal').checked = false;
     document.getElementById('read-note-delete').style.display = n ? '' : 'none';
+    setNoteColor(n ? (n.color || 'yellow') : (o.color || 'yellow'));
     openModal('read-note-modal'); focusSoon('read-note-text');
-}
-function saveReadNote() {
-    const id = document.getElementById('read-note-id').value;
-    const q = document.getElementById('read-note-quote');
-    const quote = q.innerText.trim(), note = document.getElementById('read-note-text').value.trim();
-    let src = null; try { src = JSON.parse(q.dataset.src || 'null'); } catch (e) { }
-    const label = q.dataset.label || '';
-    const R = rd();
-    const ex = id ? R.notes.find(x => x.id === id) : null;
-    if (ex) Object.assign(ex, { note });
-    else R.notes.unshift({ id: 'nt' + Date.now().toString(36), quote, note, src, label, at: Date.now() });
-    if (document.getElementById('read-note-journal').checked) addToJournal(quote, label, note);
-    closeModal('read-note-modal');
-    try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools();
-    saveData(); if (!isReaderOpen()) renderRead();
-    showToast(ex ? 'Note updated' : 'Note saved', '✎');
 }
 function deleteReadNote() {
     const id = document.getElementById('read-note-id').value;
     readerData.notes = rd().notes.filter(x => x.id !== id);
-    closeModal('read-note-modal'); saveData(); renderRead();
+    document.querySelectorAll(`mark.hl[data-note="${id}"]`).forEach(m => { m.replaceWith(...m.childNodes); });
+    closeModal('read-note-modal'); saveData(); if (!isReaderOpen()) renderRead();
 }
 function openReadSource(src) {
     if (!src) return;
@@ -8723,12 +9091,5 @@ function renderReadNotes() {
 function removeBookmark(id) { readerData.bookmarks = rd().bookmarks.filter(b => b.id !== id); saveData(); renderRead(); }
 
 // scroll tracking + save when leaving
-document.addEventListener('DOMContentLoaded', () => { });
-setTimeout(() => {
-    const body = document.getElementById('reader-body');
-    if (body) body.addEventListener('scroll', () => { cancelAnimationFrame(progressRaf); progressRaf = requestAnimationFrame(() => { if (readerMode === 'quran') trackQuranProgress(); else trackBookProgress(); }); }, { passive: true });
-    const au = document.getElementById('reader-audio');
-    if (au) { au.addEventListener('ended', () => { if (!recite.playing) return; if (recite.a < (recite.urls || []).length) { recite.a++; playCurrentAyah(); } else { stopRecitation(); showToast('End of the surah', '📖'); } }); au.addEventListener('error', () => { if (recite.playing) { stopRecitation(); showToast("Couldn't play the recitation.", '⚠️'); } }); }
-}, 0);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isReaderOpen()) { saveReaderPosition(); saveData(); } });
-Object.assign(window, { setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, ayahTap, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });
+Object.assign(window, { setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });

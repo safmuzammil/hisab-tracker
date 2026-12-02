@@ -8661,7 +8661,6 @@ function renderReaderFoot() {
         const ch = bState.book.chapters;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
-            <button class="rf-tool rf-mean ${v.bookTap ? 'on' : ''}" onclick="toggleBookTap()" aria-label="Word meanings" aria-pressed="${v.bookTap ? 'true' : 'false'}" title="Double-tap a word for its meaning">${pager.rtl ? 'ع' : 'a'}<small>?</small></button>
             <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>`;
     }
@@ -8698,13 +8697,16 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
         if (e.target.closest('button, a, select, input, .q-end, .reader-tips, .dict-card, .sel-tools')) return;
-        const meanings = !rv().hlMode && ((readerMode === 'quran' && wbwMode() !== 'off') || (readerMode === 'book' && bookTapOn()));
+        // the outer edges always turn the page at once, so tapping quickly through pages never opens a meaning
+        const sr = stage.getBoundingClientRect(), fx = (e.clientX - sr.left) / sr.width;
+        const edge = isPaged() && (fx < 0.1 || fx > 0.9);
+        const meanings = !rv().hlMode && !edge;
         if (meanings) {
-            const qw = readerMode === 'quran' ? e.target.closest('#reader-body .w') : null;
-            const hit = qw ? null : (readerMode === 'book' && !e.target.closest('mark.hl') ? wordAtPoint(e.clientX, e.clientY) : null);
+            const qw = readerMode === 'quran' && wbwMode() !== 'off' ? e.target.closest('#reader-body .w') : null;
+            const hit = qw ? null : (!e.target.closest('mark.hl') ? wordAtPoint(e.clientX, e.clientY) : null);
             const key = qw ? 'q' + qw.closest('[data-src]')?.id + ':' + qw.dataset.w : hit ? 'b' + hit.word + Math.round(hit.rect ? hit.rect.left : 0) + ':' + Math.round(hit.rect ? hit.rect.top : 0) : '';
             if (key) {
-                if (pendingTap && pendingTap.key === key && Date.now() - pendingTap.t < 400) {
+                if (pendingTap && pendingTap.key === key && Date.now() - pendingTap.t < 350) {
                     clearTimeout(pendingTap.timer); pendingTap = null;
                     try { window.getSelection().removeAllRanges(); } catch (err) { }
                     hideSelTools(true);
@@ -8713,14 +8715,14 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
                 }
                 if (pendingTap) clearTimeout(pendingTap.timer);
                 const x = e.clientX, y = e.clientY, target = e.target;
-                pendingTap = { key, t: Date.now(), timer: setTimeout(() => { pendingTap = null; singleTap(x, y, target); }, 320) };
+                pendingTap = { key, t: Date.now(), timer: setTimeout(() => { pendingTap = null; singleTap(x, y, target); }, 280) };
                 return;
             }
         }
         if (String(window.getSelection()).trim()) return;
         singleTap(e.clientX, e.clientY, e.target);
     });
-    stage.addEventListener('dblclick', e => { if (e.target.closest('#reader-body') && ((readerMode === 'quran' && wbwMode() !== 'off') || (readerMode === 'book' && bookTapOn()))) { try { window.getSelection().removeAllRanges(); } catch (err) { } } });
+    stage.addEventListener('dblclick', e => { if (e.target.closest('#reader-body')) { try { window.getSelection().removeAllRanges(); } catch (err) { } } });
     function singleTap(cx, cy, target) {
         if (String(window.getSelection()).trim()) return;
         if (!$r('dict-card').hidden) { $r('dict-card').hidden = true; document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on')); return; }
@@ -8968,9 +8970,33 @@ function currentSelectionInfo() {
     if (bState && readerMode === 'book') { const p = host ? Number(host.dataset.p) : topBookPara(); return { text, rect, src: { type: 'book', bookId: bState.id, ch: bState.ch, p }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` }; }
     return { text, rect, src: null, label: '' };
 }
+// Text is selected on purpose only by a long press (touch) or by dragging with the mouse.
+// Anything else (a quick tap, a double tap, a brush of the finger) is cleared straight away.
+let longPressAt = 0, mouseDragAt = 0, selIntent = false;
+(function watchSelectIntent() {
+    const body = document.getElementById('reader-body'); if (!body) return;
+    let t = 0, sx = 0, sy = 0, md = null;
+    body.addEventListener('touchstart', e => {
+        clearTimeout(t); if (e.touches.length !== 1) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+        t = setTimeout(() => { longPressAt = Date.now(); }, 380);
+    }, { passive: true });
+    body.addEventListener('touchmove', e => { const p = e.touches[0]; if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(t); }, { passive: true });
+    body.addEventListener('touchend', () => clearTimeout(t), { passive: true });
+    body.addEventListener('touchcancel', () => clearTimeout(t), { passive: true });
+    body.addEventListener('mousedown', e => { if (e.button === 0) md = { x: e.clientX, y: e.clientY }; });
+    document.addEventListener('mousemove', e => { if (md && Math.hypot(e.clientX - md.x, e.clientY - md.y) > 5) mouseDragAt = Date.now(); });
+    document.addEventListener('mouseup', () => { md = null; });
+    body.addEventListener('contextmenu', e => { if (matchMedia('(pointer: coarse)').matches) longPressAt = Date.now(); });
+})();
 document.addEventListener('selectionchange', () => {
     if (!isReaderOpen()) return;
     const info = currentSelectionInfo();
+    if (!info) selIntent = false;
+    else if (!selIntent) {
+        if (Date.now() - longPressAt < 2500 || Date.now() - mouseDragAt < 1500) selIntent = true;
+        else { clearTimeout(selHideTimer); try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(); return; }
+    }
     clearTimeout(selHideTimer);
     if (info) { selHideTimer = setTimeout(() => showSelTools(info), 180); }
     else selHideTimer = setTimeout(hideSelTools, 350);
@@ -8988,9 +9014,7 @@ function showSelTools(info) {
     if (top + th > vh - 10) top = r ? Math.max(60, r.top - th - 12) : vh - th - 80;
     const left = r ? Math.max(8, Math.min(vw - tw - 8, r.left + r.width / 2 - tw / 2)) : (vw - tw) / 2;
     tools.style.top = top + 'px'; tools.style.left = left + 'px';
-    const words = info.text.split(/\s+/).length;
-    if (words <= 3 && info.text.length <= 40) { const sc = selectionScopes(); showLookupCard(info.text, info.rect, { sentence: sc.sentence, para: sc.para, src: info.src, label: info.label, fromSelection: true }); }
-    else $r('dict-card').hidden = true;
+    if ($r('dict-card').dataset.kind !== 'word') $r('dict-card').hidden = true;
 }
 function hideSelTools(all) { const t = $r('sel-tools'); if (t) t.style.display = 'none'; const d = $r('dict-card'); if (d && (all || d.dataset.kind !== 'word')) d.hidden = true; }
 const dictCache = new Map();
@@ -10313,3 +10337,5 @@ function renderPinPicker() {
 }
 function pickPinTab(id) { if (pinPick) { pinPick.id = id; renderPinPicker(); } }
 Object.assign(window, { setPin, clearPin, renamePin, addPin, deletePin, continueFromPin, openLastReadPicker, pickPinTab });
+// For the automated tests: treat the next selection as a long press.
+window.__longPress = () => { longPressAt = Date.now(); };

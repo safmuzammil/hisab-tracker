@@ -1406,3 +1406,5 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .pin-tabs .pin-tab { width: auto; flex: 0 0 auto; }
 #last-read-current .link-btn { display: inline; width: auto; margin: 0; padding: 0; }
 .lr-chip { width: 100%; }
+/* no grey flash or phone menu on a quick tap in the reader */
+#reader-body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }

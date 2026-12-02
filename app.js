@@ -8693,13 +8693,15 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         if (typeof triggerHaptic === 'function') triggerHaptic(8);
     }, { passive: true });
     // Meanings open on a DOUBLE tap on a word, so a single tap still turns pages and shows the bars.
-    let pendingTap = null;
+    let pendingTap = null, lastPointer = 'touch';
+    stage.addEventListener('pointerdown', e => { lastPointer = e.pointerType || 'touch'; }, { passive: true });
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
         if (e.target.closest('button, a, select, input, .q-end, .reader-tips, .dict-card, .sel-tools')) return;
-        // the outer edges always turn the page at once, so tapping quickly through pages never opens a meaning
+        // With a mouse the outer edges turn the page at once (there's no swiping on a PC).
+        // On touch screens pages turn only by swiping, so a tap anywhere is free for the bars and meanings.
         const sr = stage.getBoundingClientRect(), fx = (e.clientX - sr.left) / sr.width;
-        const edge = isPaged() && (fx < 0.1 || fx > 0.9);
+        const edge = isPaged() && lastPointer === 'mouse' && (fx < 0.1 || fx > 0.9);
         const meanings = !rv().hlMode && !edge;
         if (meanings) {
             const qw = readerMode === 'quran' && wbwMode() !== 'off' ? e.target.closest('#reader-body .w') : null;
@@ -8734,9 +8736,9 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         }
         if (mark) { openReadNote({ id: mark.dataset.note }); return; }
         const r = stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-        if (isPaged() && x < 0.28) { pager.rtl ? nextPage() : prevPage(); setChrome(false); }
-        else if (isPaged() && x > 0.72) { pager.rtl ? prevPage() : nextPage(); setChrome(false); }
-        else toggleChrome();
+        if (isPaged() && lastPointer === 'mouse' && x < 0.28) { pager.rtl ? nextPage() : prevPage(); setChrome(false); }
+        else if (isPaged() && lastPointer === 'mouse' && x > 0.72) { pager.rtl ? prevPage() : nextPage(); setChrome(false); }
+        else toggleChrome(); // on a touch screen a tap never turns the page: swipe instead
     }
     $r('reader-body').addEventListener('scroll', () => { if (isPaged()) { $r('reader-body').scrollLeft = 0; $r('reader-body').scrollTop = 0; return; } cancelAnimationFrame(pager.raf); pager.raf = requestAnimationFrame(() => { onScrollProgress(); }); }, { passive: true });
     document.addEventListener('keydown', e => {

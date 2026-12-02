@@ -8159,26 +8159,81 @@ async function loadQuranMeta() {
         return quranMeta;
     } catch (e) { return null; }
 }
-async function loadSurah(s, tr) {
-    const key = s + '|' + (tr || '');
-    if (surahCache.has(key)) return surahCache.get(key);
-    const d = await getJSON(`${QURAN_API}/surah/${s}/editions/quran-uthmani${tr ? ',' + tr : ''}`);
-    const ar = d[0], t = d[1];
+// ---------- The Quran's Arabic text, kept on this device for reading without internet ----------
+function quranDb() {
+    return new Promise((res, rej) => { const r = indexedDB.open('hisab-quran', 1); r.onupgradeneeded = () => r.result.createObjectStore('surahs'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function offlineSurah(s) {
+    if (localStorage.getItem('hisab_quran_offline') !== '1') return null;
+    try { const db = await quranDb(); return await new Promise(res => { const g = db.transaction('surahs').objectStore('surahs').get(Number(s)); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); }); } catch (e) { return null; }
+}
+let quranDownloading = false;
+async function downloadQuranOffline() {
+    if (quranDownloading) return; quranDownloading = true; renderQuranOffline('Downloading the Quran (Arabic text)…');
+    try {
+        await loadSurahList(); await loadQuranMeta();
+        const d = await getJSON(`${QURAN_API}/quran/quran-uthmani`);
+        if (!d || !Array.isArray(d.surahs) || d.surahs.length !== 114) throw new Error('incomplete download');
+        renderQuranOffline('Saving on this device…');
+        const db = await quranDb();
+        await new Promise((res, rej) => {
+            const tx = db.transaction('surahs', 'readwrite'), st = tx.objectStore('surahs');
+            d.surahs.forEach(su => st.put(surahFromApi(su, null), su.number));
+            tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+        });
+        localStorage.setItem('hisab_quran_offline', '1');
+        showToast('The whole Quran is on this device now. It opens without internet.', '📖');
+    } catch (e) { console.warn(e); showToast("Couldn't download the Quran. Check your connection and try again.", '⚠️'); }
+    quranDownloading = false; renderQuranOffline();
+}
+async function removeQuranOffline() {
+    const ok = await showConfirmSheet('Remove the downloaded Quran from this device? Surahs will need internet to open again (ones you opened recently may still work).', { title: 'Remove offline Quran', icon: '📖', okText: 'Remove', danger: true });
+    if (!ok) return;
+    localStorage.removeItem('hisab_quran_offline');
+    try { indexedDB.deleteDatabase('hisab-quran'); } catch (e) { }
+    renderQuranOffline();
+}
+function renderQuranOffline(busy) {
+    const el = document.getElementById('quran-offline'); if (!el) return;
+    const have = localStorage.getItem('hisab_quran_offline') === '1';
+    el.innerHTML = busy ? `<div class="q-off"><span class="q-off-ic">⬇</span><span>${escapeHTML(busy)}</span></div>`
+        : have ? `<div class="q-off on"><span class="q-off-ic">✓</span><span><b>Quran available offline</b><small>The Arabic text opens without internet. Translations, word meanings and recitation still need it.</small></span><button class="btn-sm btn-soft" onclick="removeQuranOffline()">Remove</button></div>`
+        : `<div class="q-off"><span class="q-off-ic">⬇</span><span><b>Read the Quran offline</b><small>Download the Arabic text once (about 3 MB) to open any surah without internet.</small></span><button class="btn-sm" onclick="downloadQuranOffline()">Download</button></div>`;
+}
+window.downloadQuranOffline = downloadQuranOffline; window.removeQuranOffline = removeQuranOffline;
+function surahFromApi(ar, t) {
     const out = {
         number: ar.number, name: ar.name, englishName: ar.englishName, meaning: ar.englishNameTranslation, type: ar.revelationType,
         ayahs: ar.ayahs.map((x, i) => ({ g: x.number, a: x.numberInSurah, juz: x.juz, q: x.hizbQuarter, page: x.page, sajda: !!(x.sajda && (x.sajda === true || x.sajda.recommended || x.sajda.obligatory)), ar: x.text, tr: t && t.ayahs[i] ? t.ayahs[i].text : '' }))
     };
     // The first ayah carries the Bismillah in this text; it's shown once above the surah instead.
-    if (s !== 1 && s !== 9 && out.ayahs[0]) {
-        const words = out.ayahs[0].ar.replace(/^﻿/, '').trim().split(/\s+/);
+    if (ar.number !== 1 && ar.number !== 9 && out.ayahs[0]) {
+        const words = out.ayahs[0].ar.replace(/^\uFEFF/, '').trim().split(/\s+/);
         if (words.length > 4 && /^بِسْمِ/.test(words[0])) out.ayahs[0].ar = words.slice(4).join(' ');
     }
+    return out;
+}
+async function loadSurah(s, tr) {
+    const key = s + '|' + (tr || '');
+    if (surahCache.has(key)) return surahCache.get(key);
+    // Arabic only and downloaded: no need for the network at all
+    if (!tr) { const off = await offlineSurah(s); if (off) { surahCache.set(key, off); return off; } }
+    let d;
+    try { d = await getJSON(`${QURAN_API}/surah/${s}/editions/quran-uthmani${tr ? ',' + tr : ''}`); }
+    catch (e) {
+        const off = await offlineSurah(s);
+        if (off) { showToast('No internet: showing the Arabic text from this device.', '📖'); return Object.assign({}, off, { offline: true }); }
+        throw e;
+    }
+    const ar = d[0], t = d[1];
+    const out = surahFromApi(ar, t);
     surahCache.set(key, out);
     return out;
 }
 
 // ---------- Quran home ----------
 function renderQuranHome() {
+    renderQuranOffline();
     const q = rd().quran;
     const cont = document.getElementById('quran-continue');
     if (cont) {
@@ -8375,20 +8430,21 @@ function renderReaderSettings() {
         <div class="rs-row"><span>Spacing</span>${seg('lh', [['1.4', '≡'], ['1.6', '☰'], ['1.9', '⫶']], v.lh)}</div>
         <div class="rs-row"><span>Margins</span>${seg('margin', [['s', '▯ Narrow'], ['m', '▭ Normal'], ['l', '▢ Wide']], v.margin)}</div>
         <div class="rs-row"><span>Layout</span>${seg('layout', [['pages', 'Pages'], ['scroll', 'Scroll']], v.layout)}</div>
-        ${quran ? `<div class="rs-row"><span>Word meanings</span>${seg('wbw', [['off', 'Off'], ['tap', 'Tap a word'], ['lines', 'Under words']], wbwMode())}</div>` : ''}
+        ${quran ? `<div class="rs-row"><span>Word meanings</span>${seg('wbw', [['off', 'Off'], ['tap', 'Double-tap a word'], ['lines', 'Under words']], wbwMode())}</div>` : ''}
         ${quran ? `<div class="rs-row"><span>Translation</span><select onchange="setQuranTranslation(this.value)">${[['en.sahih', 'English · Sahih International'], ['ml.abdulhameed', 'Malayalam · Abdul Hameed & Kunhi Mohammed'], ['ur.jalandhry', 'Urdu · Jalandhry'], ['', 'None (Mushaf: Arabic only)']].map(([k, l]) => `<option value="${k}" ${(q.tr || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="rs-row"><span>Reciter</span><select id="reader-reciter" onchange="setReciter(this.value)">${[['ar.alafasy', 'Mishary Alafasy'], ['ar.abdulbasitmurattal', 'Abdul Basit (murattal)'], ['ar.husary', 'Mahmoud Khalil Al-Husary'], ['ar.minshawi', 'Muhammad Siddiq Al-Minshawi']].map(([k, l]) => `<option value="${k}" ${(q.reciter || 'ar.alafasy') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}`;
 }
 function setReaderOpt(key, val) {
     if (key === 'wbw') return setWbw(val);
-    const anchor = currentAnchor();
+    if (key === 'theme') { rv().theme = val; applyReaderLook(); return; } // colours don't move the text
+    const anchor = readingSpot();
     rv()[key] = val;
     applyReaderLook();
     repaginate(anchor);
 }
 function readerFont(d) {
     if (!d) return;
-    const v = rv(), anchor = currentAnchor();
+    const v = rv(), anchor = readingSpot();
     if (readerMode === 'quran') v.qsize = Math.max(20, Math.min(56, (v.qsize || 30) + d * 2));
     else v.size = Math.max(13, Math.min(34, (v.size || 19) + d));
     applyReaderLook(); repaginate(anchor);
@@ -8402,6 +8458,7 @@ function repaginate(anchorEl, atEnd) {
     if (!body || !flow) return;
     if (!isPaged()) {
         flow.style.cssText = '';
+        if (anchorEl && anchorEl.node) anchorEl = anchorEl.el;
         requestAnimationFrame(() => { if (anchorEl && anchorEl.scrollIntoView) anchorEl.scrollIntoView({ block: 'start' }); else if (atEnd) body.scrollTop = body.scrollHeight; onPageShown(); });
         return;
     }
@@ -8421,6 +8478,7 @@ function repaginate(anchorEl, atEnd) {
     pager.pages = Math.max(1, Math.round((flow.scrollWidth + gap) / pager.step));
     let p = 0;
     if (atEnd) p = pager.pages - 1;
+    else if (anchorEl && anchorEl.node) { const pg = anchorEl.node.isConnected ? pageOfChar(anchorEl.node, anchorEl.offset) : -1; p = pg >= 0 ? Math.min(pager.pages - 1, pg) : elPage(anchorEl.el); }
     else if (anchorEl) p = elPage(anchorEl);
     goPage(p, true);
 }
@@ -8434,6 +8492,7 @@ function goPage(p, silent) {
     if (p >= pager.pages) return turnPast(1);
     if (p < 0) return turnPast(-1);
     if (!silent && p > pager.page) { noteReadingSpeed(); markPageRead(); }
+    if (!silent) pager.spot = null; // you moved on: the next change starts from the new page
     pager.page = p;
     flow.style.transform = `translateX(${(pager.rtl ? 1 : -1) * p * pager.step}px)`;
     pager.shownAt = Date.now();
@@ -8473,6 +8532,42 @@ function elementsOnPage() {
     return els.filter(el => { const r = el.getBoundingClientRect(); return r.bottom > br.top + 2 && r.top < br.bottom - 2; });
 }
 function currentAnchor() { return elementsOnPage()[0] || null; }
+// Which page a character sits on.
+function pageOfChar(node, i) {
+    try {
+        const r = document.createRange(); r.setStart(node, i); r.setEnd(node, Math.min(node.length, i + 1));
+        const rc = r.getClientRects()[0] || r.getBoundingClientRect(), fr = flowEl().getBoundingClientRect();
+        if (!rc || (!rc.width && !rc.height)) return -1;
+        const x = pager.rtl ? fr.right - rc.right : rc.left - fr.left;
+        return Math.floor((x + 2) / pager.step);
+    } catch (e) { return -1; }
+}
+// The exact first word on the page you're reading, so a change of text size, font or layout
+// brings you back to that word — not to the start of a paragraph that began a page earlier.
+function readingSpot() {
+    const els = elementsOnPage(); if (!els.length) return null;
+    if (!isPaged() || !pager.step) return els[0];
+    // keep the same word through several changes in a row (bigger, bigger, smaller…) so the place doesn't drift
+    const k = pager.spot;
+    if (k && k.node.isConnected && pageOfChar(k.node, k.offset) === pager.page) return k;
+    const spot = findSpot(els);
+    pager.spot = spot && spot.node ? spot : null;
+    return spot;
+}
+function findSpot(els) {
+    for (const el of els) {
+        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+        let n;
+        while ((n = w.nextNode())) {
+            const last = pageOfChar(n, n.length - 1);
+            if (last < pager.page) continue; // all of this text is on earlier pages
+            let lo = 0, hi = n.length - 1;
+            while (lo < hi) { const mid = (lo + hi) >> 1; const pg = pageOfChar(n, mid); if (pg >= pager.page || pg < 0) hi = mid; else lo = mid + 1; }
+            return { node: n, offset: lo, el };
+        }
+    }
+    return els[0];
+}
 function revealElement(el) {
     if (!el) return;
     if (isPaged()) { const p = elPage(el); if (p !== pager.page) goPage(p, true); }
@@ -8554,7 +8649,7 @@ function renderReaderFoot() {
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="openQuran(Number(this.value), 1)" aria-label="Go to surah">${(surahList || []).map(x => `<option value="${x.number}" ${x.number === qState.s ? 'selected' : ''}>${x.number}. ${escapeHTML(x.englishName)}</option>`).join('')}</select>
             <button class="rf-tool rf-ar ${rd().quran.tr ? '' : 'on'}" onclick="toggleArabicOnly()" aria-label="Arabic only" title="Arabic only (no translation)">ع</button>
-            <button class="rf-tool rf-ar ${wbwMode() !== 'off' ? 'on' : ''}" onclick="toggleWbw()" aria-label="Word meanings" title="Tap a word for its meaning">ع<small>?</small></button>
+            <button class="rf-tool rf-ar ${wbwMode() !== 'off' ? 'on' : ''}" onclick="toggleWbw()" aria-label="Word meanings" title="Double-tap a word for its meaning">ع<small>?</small></button>
             <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
             <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
         </div>`;
@@ -8562,7 +8657,7 @@ function renderReaderFoot() {
         const ch = bState.book.chapters;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
-            <button class="rf-tool rf-mean ${v.bookTap ? 'on' : ''}" onclick="toggleBookTap()" aria-label="Word meanings" aria-pressed="${v.bookTap ? 'true' : 'false'}" title="Tap a word for its meaning">${pager.rtl ? 'ع' : 'a'}<small>?</small></button>
+            <button class="rf-tool rf-mean ${v.bookTap ? 'on' : ''}" onclick="toggleBookTap()" aria-label="Word meanings" aria-pressed="${v.bookTap ? 'true' : 'false'}" title="Double-tap a word for its meaning">${pager.rtl ? 'ع' : 'a'}<small>?</small></button>
             <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>`;
     }
@@ -8594,18 +8689,38 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         else turnPast(forward ? 1 : -1); // scrolling layout: swipe to the next / previous surah or chapter
         if (typeof triggerHaptic === 'function') triggerHaptic(8);
     }, { passive: true });
+    // Meanings open on a DOUBLE tap on a word, so a single tap still turns pages and shows the bars.
+    let pendingTap = null;
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
-        if (String(window.getSelection()).trim()) return;
-        if (e.target.closest('button, a, select, input, .q-end, .reader-tips')) return;
-        const word = e.target.closest('#reader-body .w');
-        if (word && wbwMode() !== 'off' && !rv().hlMode) { showWordCard(word); return; }
-        if (!$r('dict-card').hidden) { $r('dict-card').hidden = true; document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on')); return; }
-        if (readerMode === 'book' && bookTapOn() && !rv().hlMode && !e.target.closest('mark.hl')) {
-            // a word wins; the blank margins and swipes still turn pages
-            const hit = wordAtPoint(e.clientX, e.clientY);
-            if (hit) { showLookupCard(hit.word, hit.rect, hit); return; }
+        if (e.target.closest('button, a, select, input, .q-end, .reader-tips, .dict-card, .sel-tools')) return;
+        const meanings = !rv().hlMode && ((readerMode === 'quran' && wbwMode() !== 'off') || (readerMode === 'book' && bookTapOn()));
+        if (meanings) {
+            const qw = readerMode === 'quran' ? e.target.closest('#reader-body .w') : null;
+            const hit = qw ? null : (readerMode === 'book' && !e.target.closest('mark.hl') ? wordAtPoint(e.clientX, e.clientY) : null);
+            const key = qw ? 'q' + qw.closest('[data-src]')?.id + ':' + qw.dataset.w : hit ? 'b' + hit.word + Math.round(hit.rect ? hit.rect.left : 0) + ':' + Math.round(hit.rect ? hit.rect.top : 0) : '';
+            if (key) {
+                if (pendingTap && pendingTap.key === key && Date.now() - pendingTap.t < 400) {
+                    clearTimeout(pendingTap.timer); pendingTap = null;
+                    try { window.getSelection().removeAllRanges(); } catch (err) { }
+                    hideSelTools(true);
+                    if (qw) showWordCard(qw); else showLookupCard(hit.word, hit.rect, hit);
+                    return;
+                }
+                if (pendingTap) clearTimeout(pendingTap.timer);
+                const x = e.clientX, y = e.clientY, target = e.target;
+                pendingTap = { key, t: Date.now(), timer: setTimeout(() => { pendingTap = null; singleTap(x, y, target); }, 320) };
+                return;
+            }
         }
+        if (String(window.getSelection()).trim()) return;
+        singleTap(e.clientX, e.clientY, e.target);
+    });
+    stage.addEventListener('dblclick', e => { if (e.target.closest('#reader-body') && ((readerMode === 'quran' && wbwMode() !== 'off') || (readerMode === 'book' && bookTapOn()))) { try { window.getSelection().removeAllRanges(); } catch (err) { } } });
+    function singleTap(cx, cy, target) {
+        if (String(window.getSelection()).trim()) return;
+        if (!$r('dict-card').hidden) { $r('dict-card').hidden = true; document.querySelectorAll('#reader-body .w.on').forEach(x => x.classList.remove('on')); return; }
+        const e = { clientX: cx, clientY: cy, target };
         const mark = e.target.closest('mark.hl');
         if (rv().hlMode) {
             if (mark) { const n = rd().notes.find(x => x.id === mark.dataset.note); if (n && n.note) openReadNote({ id: n.id }); else removeHighlight(mark.dataset.note); return; }
@@ -8616,7 +8731,7 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         if (isPaged() && x < 0.28) { pager.rtl ? nextPage() : prevPage(); setChrome(false); }
         else if (isPaged() && x > 0.72) { pager.rtl ? prevPage() : nextPage(); setChrome(false); }
         else toggleChrome();
-    });
+    }
     $r('reader-body').addEventListener('scroll', () => { if (isPaged()) { $r('reader-body').scrollLeft = 0; $r('reader-body').scrollTop = 0; return; } cancelAnimationFrame(pager.raf); pager.raf = requestAnimationFrame(() => { onScrollProgress(); }); }, { passive: true });
     document.addEventListener('keydown', e => {
         if (!isReaderOpen() || e.target.closest('input, textarea, select') || document.querySelector('.modal-overlay[style*="flex"]')) return;
@@ -8628,7 +8743,7 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         (fwd !== arrowFlip) ? nextPage() : prevPage();
     });
     let rt = 0;
-    window.addEventListener('resize', () => { if (!isReaderOpen()) return; clearTimeout(rt); rt = setTimeout(() => { const a = currentAnchor(); applyReaderLook(); repaginate(a); }, 200); });
+    window.addEventListener('resize', () => { if (!isReaderOpen()) return; clearTimeout(rt); rt = setTimeout(() => { const a = readingSpot(); applyReaderLook(); repaginate(a); }, 200); });
     const au = document.getElementById('reader-audio');
     if (au) {
         au.addEventListener('ended', async () => {
@@ -8664,8 +8779,8 @@ async function openQuran(s, a, atEnd) {
     try {
         await loadSurahList();
         loadQuranMeta();
-        const tr = rd().quran.tr || '';
-        const su = await loadSurah(s, tr);
+        const su = await loadSurah(s, rd().quran.tr || '');
+        const tr = su.offline ? '' : (rd().quran.tr || ''); // offline: the Arabic text only
         let wbw = null;
         if (wbwMode() !== 'off') { try { wbw = await loadWbw(s); } catch (e) { showToast("Couldn't load word meanings. Check your internet connection.", '⚠️'); } }
         qState.s = s; qState.data = su;
@@ -9102,7 +9217,7 @@ function setWbw(mode) {
     $r('reader').classList.toggle('wbw-lines', mode === 'lines');
     renderReaderSettings();
     if (readerMode === 'quran' && qState) { const a = currentAnchor(); openQuran(qState.s, a ? Number(a.dataset.a) : 1); }
-    if (mode !== 'off') showToast(mode === 'lines' ? 'Meanings shown under each word' : 'Tap any Arabic word to see its meaning', 'ع');
+    if (mode !== 'off') showToast(mode === 'lines' ? 'Meanings shown under each word' : 'Double-tap any Arabic word to see its meaning', 'ع');
 }
 function toggleWbw() { setWbw(wbwMode() === 'off' ? 'tap' : 'off'); }
 function showWordCard(el) {
@@ -9874,7 +9989,7 @@ function paraText(host) {
 function bookTapOn() { return !!rv().bookTap; }
 function toggleBookTap() {
     rv().bookTap = !rv().bookTap; saveData(); renderReaderFoot();
-    showToast(rv().bookTap ? 'Tap any word to see its meaning' : 'Word meanings off', '📖');
+    showToast(rv().bookTap ? 'Double-tap any word to see its meaning' : 'Word meanings off', '📖');
 }
 // "Search" in the selection popup: answers in the app, the web stays one tap away.
 async function showLookupPanel(info) {

@@ -1377,3 +1377,32 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .q-off-ic { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--brand); font-weight: 800; }
 .q-off.on .q-off-ic { background: color-mix(in srgb, var(--brand) 15%, transparent); }
 .q-off .btn-sm { margin: 0; }
+/* Last-read mark */
+.lr-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; margin-top: 10px; }
+.lr-chip { margin: 0; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; gap: 2px 12px; padding: 10px 14px; text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; filter: none; }
+.lr-chip b { grid-row: 1 / span 2; font-family: var(--mono); font-size: 13px; }
+.lr-chip span { font-family: 'Amiri', 'Noto Naskh Arabic', serif; font-size: 17px; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lr-chip small { grid-column: 2; text-align: right; font-size: 11px; color: var(--brand); font-weight: 600; }
+.lr-chip.suggest { border-color: var(--brand); }
+.lr-chip.cur { background: color-mix(in srgb, var(--brand) 12%, var(--surface-2)); }
+.rf-pin.on { background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.cont-auto { display: block; margin: 8px 2px 0; font-size: 12.5px; }
+/* Ayah pins */
+.pin-dot { display: inline-block; filter: none; }
+.pc-green { filter: hue-rotate(0deg); } .pc-blue { filter: hue-rotate(200deg); } .pc-orange { filter: hue-rotate(35deg) saturate(1.4); }
+.pc-pink { filter: hue-rotate(300deg); } .pc-purple { filter: hue-rotate(250deg); } .pc-teal { filter: hue-rotate(160deg); }
+.pin-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.pin-row { margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; width: 100%; text-align: left; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; filter: none; }
+.pin-row.empty { opacity: .6; }
+.pin-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pin-info b { font-size: 14px; } .pin-info small { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-go { color: var(--brand); font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+.pin-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.pin-tab { margin: 0; padding: 6px 12px; min-height: 34px; border-radius: 999px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); font-size: 13px; filter: none; display: inline-flex; align-items: center; gap: 4px; }
+.pin-tab.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 14%, var(--surface-2)); font-weight: 700; }
+.pin-tab.add { border-style: dashed; color: var(--text-muted); }
+#page-flow .ay-pins { font-size: .6em; margin-inline-start: 4px; white-space: nowrap; }
+#page-flow .ayah.pinned { box-shadow: inset 3px 0 0 var(--r-accent, #0f8a7e); }
+.pin-tabs .pin-tab { width: auto; flex: 0 0 auto; }
+#last-read-current .link-btn { display: inline; width: auto; margin: 0; padding: 0; }
+.lr-chip { width: 100%; }

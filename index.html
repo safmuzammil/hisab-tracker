@@ -1353,9 +1353,23 @@
             <button class="q-only" onclick="selAction('bookmark')">Bookmark</button>
             <button class="q-only" onclick="selAction('recite')">Recite</button>
             <button class="q-only" onclick="selAction('tafsir')">Tafsir</button>
+            <button class="q-only" onclick="selAction('lastread')">📍 Pin</button>
         </div>
     </div>
     <audio id="reader-audio" preload="none"></audio>
+</div>
+
+<div id="last-read-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('last-read-modal')">
+    <div class="modal-content" style="max-width:460px;">
+        <div class="modal-head">
+            <h2>Where did you stop?</h2>
+            <button class="btn-icon" onclick="closeModal('last-read-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="pin-tabs" id="pin-tabs"></div>
+        <div class="muted" id="last-read-current" style="font-size:12.5px; margin:8px 2px 0;"></div>
+        <div class="field-hint">Tap the last ayah you read. On the Quran tab, this pin's Continue opens the ayah after it, on your phone or PC.</div>
+        <div class="lr-list" id="last-read-list"></div>
+    </div>
 </div>
 
 <div id="ai-ask-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('ai-ask-modal')">

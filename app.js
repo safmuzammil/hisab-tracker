@@ -788,7 +788,7 @@ let readerSigCloud = '';
 function readerSignature(r) {
     if (!r || typeof r !== 'object') return '';
     const f = a => (Array.isArray(a) ? a : []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(',');
-    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',');
+    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',');
 }
 function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
@@ -8103,7 +8103,7 @@ const TR_LABEL = { 'en.sahih': 'Sahih International', 'ml.abdulhameed': 'Malayal
 function rd() {
     if (!readerData || typeof readerData !== 'object') readerData = {};
     if (!readerData.quran || typeof readerData.quran !== 'object') readerData.quran = { s: 1, a: 1, tr: 'en.sahih', reciter: 'ar.alafasy', size: 30, bsize: 19 };
-    for (const k of ['bookmarks', 'notes', 'books', 'daily']) if (!Array.isArray(readerData[k])) readerData[k] = [];
+    for (const k of ['bookmarks', 'notes', 'books', 'daily', 'pins']) if (!Array.isArray(readerData[k])) readerData[k] = [];
     return readerData;
 }
 const isArabic = t => /[؀-ۿ]/.test(String(t || ''));
@@ -8238,7 +8238,10 @@ function renderQuranHome() {
     const cont = document.getElementById('quran-continue');
     if (cont) {
         const sl = surahList && surahList[q.s - 1];
-        cont.innerHTML = `<button class="open-reader-cta" onclick="openQuran(${q.s}, ${q.a})"><svg class="icon"><use href="#i-quran"/></svg><span><b>${q.opened ? 'Continue reading' : 'Start reading'}</b><small>${sl ? `${escapeHTML(sl.englishName)} · ayah ${q.a}` : `Surah ${q.s} · ayah ${q.a}`}</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>`;
+        const set = quranPins().filter(p => p.s);
+        cont.innerHTML = `<button class="open-reader-cta" onclick="openQuran(${q.s}, ${q.a})"><svg class="icon"><use href="#i-quran"/></svg><span><b>${q.opened ? 'Continue reading' : 'Start reading'}</b><small>Where you last had it open: ${sl ? `${escapeHTML(sl.englishName)} · ayah ${q.a}` : `Surah ${q.s} · ayah ${q.a}`}</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>
+            <div class="pin-list">${quranPins().map(pinRow).join('')}</div>
+            ${set.length ? '' : `<div class="field-hint" style="margin:6px 2px 0;">Tap 📍 in the reader to pin the ayah you stopped at. Each pin keeps its own place: for example your daily reading, your khatm and your study.</div>`}`;
     }
     renderDailySurahs();
     const jg = document.getElementById('quran-juz-grid');
@@ -8577,7 +8580,7 @@ function onPageShown() {
     hideSelTools(true);
     const on = elementsOnPage();
     const first = on[0];
-    if (readerMode === 'quran' && qState && first) { const Q = rd().quran, ns = Number(first.dataset.s), na = Number(first.dataset.a); if (Q.s !== ns || Q.a !== na) { Q.s = ns; Q.a = na; savePlaceSoon(); } }
+    if (readerMode === 'quran' && qState && first) { const Q = rd().quran, ns = Number(first.dataset.s), na = Number(first.dataset.a); if (Q.s !== ns || Q.a !== na) { Q.s = ns; Q.a = na; Q.at = Date.now(); savePlaceSoon(); } }
     if (readerMode === 'book' && bState) trackBookProgress(first);
     // bookmark ribbon
     const bmd = on.some(el => isBookmarked(el));
@@ -8650,6 +8653,7 @@ function renderReaderFoot() {
             <select class="rf-chapters" onchange="openQuran(Number(this.value), 1)" aria-label="Go to surah">${(surahList || []).map(x => `<option value="${x.number}" ${x.number === qState.s ? 'selected' : ''}>${x.number}. ${escapeHTML(x.englishName)}</option>`).join('')}</select>
             <button class="rf-tool rf-ar ${rd().quran.tr ? '' : 'on'}" onclick="toggleArabicOnly()" aria-label="Arabic only" title="Arabic only (no translation)">ع</button>
             <button class="rf-tool rf-ar ${wbwMode() !== 'off' ? 'on' : ''}" onclick="toggleWbw()" aria-label="Word meanings" title="Double-tap a word for its meaning">ع<small>?</small></button>
+            <button class="rf-tool rf-pin ${quranPins().some(p => p.s === qState.s) ? 'on' : ''}" onclick="openLastReadPicker()" aria-label="Pin where I stopped" title="Pin the ayah you stopped at">📍</button>
             <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
             <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
         </div>`;
@@ -8798,6 +8802,7 @@ async function openQuran(s, a, atEnd) {
         setFlow(`<div class="q-flow ${tr ? '' : 'is-mushaf'}" dir="${tr ? 'ltr' : 'rtl'}">${head}${body}<div class="q-end">${s < 114 ? `<span class="muted">Next: ${escapeHTML((surahList[s] || {}).englishName || '')}</span>` : '<div class="muted" dir="rtl">صَدَقَ ٱللَّهُ ٱلْعَظِيمُ</div>'}</div></div>`);
         flowEl().dir = tr ? 'ltr' : 'rtl'; // Arabic-only pages turn like a mushaf
         applyHighlights();
+        showPins();
         for (const x of su.ayahs) { const t = qState.totals.get(x.q) || new Map(); t.set(x.g, 1); qState.totals.set(x.q, t); }
         if (qState.from == null && !atEnd) qState.from = { s, a };
         rd().quran.opened = true;
@@ -9056,6 +9061,7 @@ function selAction(kind) {
     else if (kind === 'journal') addToJournal(t, info.label);
     else if (kind === 'bookmark' && info.src && info.src.type === 'quran') toggleQuranBookmark(info.src.s, info.src.a);
     else if (kind === 'recite' && info.src && info.src.type === 'quran') playFrom(info.src.a);
+    else if (kind === 'lastread' && info.src && info.src.type === 'quran') { try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(true); openLastReadPicker(info.src.s, info.src.a); }
     else if (kind === 'tafsir' && info.src && info.src.type === 'quran') open(`https://quran.com/${info.src.s}:${info.src.a}/tafsirs`);
     if (kind !== 'note') { try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(); }
 }
@@ -10192,3 +10198,118 @@ function checkDailyEnd(els) {
     if (!rd().daily.length || !surahList) return;
     for (const el of els || []) { const sl = surahList[Number(el.dataset.s) - 1]; if (sl && Number(el.dataset.a) === sl.ayahs) markDailyRead(Number(el.dataset.s)); }
 }
+
+// ---------- Ayah pins: up to 6 named places (3 to start) to continue from next time ----------
+const PIN_COLORS = ['green', 'blue', 'orange', 'pink', 'purple', 'teal'];
+const PIN_DEFAULTS = ['Daily reading', 'Khatm', 'Study'];
+function quranPins() {
+    const R = rd();
+    if (!Array.isArray(R.pins)) R.pins = [];
+    if (!R.pins.length) {
+        R.pins = PIN_DEFAULTS.map((name, i) => ({ id: 'pin' + (i + 1), name, color: PIN_COLORS[i], s: 0, a: 0, at: 0, order: i + 1 }));
+        // the single mark from the first version becomes the first pin
+        const m = R.quran && R.quran.mark;
+        if (m && m.s) { Object.assign(R.pins[0], { s: m.s, a: m.a, at: m.at || Date.now() }); delete R.quran.mark; }
+    }
+    return R.pins.slice().sort((x, y) => (x.order || 0) - (y.order || 0));
+}
+function nextAyah(s, a) {
+    const n = (surahList && surahList[s - 1] && surahList[s - 1].ayahs) || 0;
+    if (n && a < n) return { s, a: a + 1 };
+    if (s < 114) return { s: s + 1, a: 1 };
+    return { s, a, end: true };
+}
+function markAge(t) {
+    const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400000);
+    return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+function surahNm(s) { const x = surahList && surahList[s - 1]; return x ? x.englishName : 'Surah ' + s; }
+function pinRow(p) {
+    if (!p.s) return `<div class="pin-row empty"><span class="pin-dot pc-${p.color}">📍</span><span class="pin-info"><b>${escapeHTML(p.name)}</b><small>Not set yet — tap 📍 in the reader</small></span></div>`;
+    const nx = nextAyah(p.s, p.a);
+    return `<button class="pin-row" onclick="continueFromPin('${p.id}')"><span class="pin-dot pc-${p.color}">📍</span><span class="pin-info"><b>${escapeHTML(p.name)}</b><small>Stopped at ${escapeHTML(surahNm(p.s))} ${p.s}:${p.a} · ${markAge(p.at)}${nx.end ? ' · end of the Quran' : ''}</small></span><span class="pin-go">${nx.end ? 'Open' : `Continue ${nx.s}:${nx.a}`} ›</span></button>`;
+}
+let pinTarget = null; // {s, a} when pinning from a selection
+function setPin(id, s, a) {
+    const p = rd().pins.find(x => x.id === id); if (!p) return;
+    Object.assign(p, { s, a, at: Date.now() });
+    localStorage.setItem('hisab_last_pin', id);
+    saveData();
+    try { window.getSelection().removeAllRanges(); } catch (e) { }
+    hideSelTools(true);
+    closeModal('last-read-modal');
+    showPins();
+    if (isReaderOpen()) renderReaderFoot();
+    if (typeof triggerHaptic === 'function') triggerHaptic(10);
+    showToast(`📍 ${p.name}: ${quranLabel(s, a)}`, '📖');
+    renderQuranHome();
+}
+function clearPin(id) { const p = rd().pins.find(x => x.id === id); if (!p) return; Object.assign(p, { s: 0, a: 0, at: Date.now() }); saveData(); showPins(); renderPinPicker(); renderQuranHome(); }
+function renamePin(id) {
+    const p = rd().pins.find(x => x.id === id); if (!p) return;
+    const v = prompt('Name for this pin', p.name); if (v == null) return;
+    p.name = v.trim().slice(0, 30) || p.name; saveData(); renderPinPicker(); renderQuranHome();
+}
+function addPin() {
+    const R = rd(); quranPins();
+    if (R.pins.length >= PIN_COLORS.length) { showToast(`Up to ${PIN_COLORS.length} pins`, '📍'); return; }
+    const used = new Set(R.pins.map(p => p.color)), color = PIN_COLORS.find(c => !used.has(c)) || 'green';
+    const v = prompt('Name for the new pin (e.g. Memorising, Family khatm)', 'Pin ' + (R.pins.length + 1)); if (v == null) return;
+    const p = { id: 'pin' + Date.now().toString(36), name: v.trim().slice(0, 30) || 'Pin', color, s: 0, a: 0, at: 0, order: Math.max(0, ...R.pins.map(x => x.order || 0)) + 1 };
+    R.pins.push(p); localStorage.setItem('hisab_last_pin', p.id); saveData(); renderPinPicker(); renderQuranHome();
+}
+function deletePin(id) {
+    const R = rd(); if (R.pins.length <= 1) return;
+    const p = R.pins.find(x => x.id === id); if (!p) return;
+    showConfirmSheet(`Delete the pin "${p.name}"?`, { title: 'Delete pin', icon: '📍', okText: 'Delete', danger: true }).then(ok => { if (!ok) return; R.pins = R.pins.filter(x => x.id !== id); saveData(); showPins(); renderPinPicker(); renderQuranHome(); });
+}
+function showPins() {
+    document.querySelectorAll('#page-flow .pinned').forEach(el => { el.classList.remove('pinned'); el.querySelectorAll('.ay-pins').forEach(x => x.remove()); });
+    if (!qState) return;
+    const by = {};
+    quranPins().filter(p => p.s === qState.s).forEach(p => (by[p.a] = by[p.a] || []).push(p));
+    for (const [a, ps] of Object.entries(by)) {
+        const el = document.getElementById('ay-' + a); if (!el) continue;
+        el.classList.add('pinned');
+        const host = el.querySelector('.ar') || el;
+        host.insertAdjacentHTML('beforeend', `<span class="ay-pins">${ps.map(p => `<span class="pin-dot pc-${p.color}" title="${escapeHTML(p.name)}">📍</span>`).join('')}</span>`);
+    }
+}
+async function continueFromPin(id) {
+    const p = rd().pins.find(x => x.id === id); if (!p || !p.s) return;
+    await loadSurahList().catch(() => { });
+    const nx = nextAyah(p.s, p.a);
+    openQuran(nx.s, nx.a);
+}
+// 📍 in the reader: choose a pin, then the ayah you stopped at (the last one on the page is suggested).
+// From a selection: the ayah is known, so just choose the pin.
+let pinPick = null;
+function openLastReadPicker(s, a) {
+    if (!qState) return;
+    quranPins();
+    const last = localStorage.getItem('hisab_last_pin');
+    pinPick = { id: rd().pins.some(p => p.id === last) ? last : quranPins()[0].id, s: s || 0, a: a || 0 };
+    renderPinPicker();
+    openModal('last-read-modal');
+}
+function renderPinPicker() {
+    if (!pinPick || !$r('last-read-list')) return;
+    const pins = quranPins();
+    if (!pins.some(p => p.id === pinPick.id)) pinPick.id = pins[0].id;
+    $r('pin-tabs').innerHTML = pins.map(p => `<button class="pin-tab ${p.id === pinPick.id ? 'on' : ''}" onclick="pickPinTab('${p.id}')"><span class="pin-dot pc-${p.color}">📍</span>${escapeHTML(p.name)}</button>`).join('') + (pins.length < PIN_COLORS.length ? `<button class="pin-tab add" onclick="addPin()">＋ Pin</button>` : '');
+    const cur = pins.find(p => p.id === pinPick.id);
+    $r('last-read-current').innerHTML = `${cur.s ? `Now: ${escapeHTML(quranLabel(cur.s, cur.a))} (${markAge(cur.at)})` : 'Not set yet'} · <button class="link-btn" onclick="renamePin('${cur.id}')">Rename</button>${cur.s ? ` · <button class="link-btn" onclick="clearPin('${cur.id}')">Clear</button>` : ''}${pins.length > 1 ? ` · <button class="link-btn" onclick="deletePin('${cur.id}')">Delete pin</button>` : ''}`;
+    if (pinPick.s) {
+        $r('last-read-list').innerHTML = `<button class="lr-chip suggest" onclick="setPin('${cur.id}', ${pinPick.s}, ${pinPick.a})"><b>${pinPick.s}:${pinPick.a}</b><span>Pin "${escapeHTML(cur.name)}" here</span><small>the ayah you selected</small></button>`;
+        return;
+    }
+    const on = elementsOnPage().filter(el => el.dataset.src === 'quran'), lastEl = on[on.length - 1];
+    $r('last-read-list').innerHTML = on.map(el => {
+        const s = Number(el.dataset.s), a = Number(el.dataset.a), x = ayahObj(a);
+        const words = x ? x.ar.split(/\s+/).slice(0, 4).join(' ') : '';
+        const here = pins.filter(p => p.s === s && p.a === a);
+        return `<button class="lr-chip ${el === lastEl ? 'suggest' : ''} ${here.some(p => p.id === cur.id) ? 'cur' : ''}" onclick="setPin('${cur.id}', ${s}, ${a})"><b>${s}:${a}</b><span dir="rtl" lang="ar">${escapeHTML(words)}…</span><small>${here.map(p => `<span class="pin-dot pc-${p.color}">📍</span>`).join('')}${el === lastEl ? ' last on this page' : ''}</small></button>`;
+    }).join('');
+}
+function pickPinTab(id) { if (pinPick) { pinPick.id = id; renderPinPicker(); } }
+Object.assign(window, { setPin, clearPin, renamePin, addPin, deletePin, continueFromPin, openLastReadPicker, pickPinTab });

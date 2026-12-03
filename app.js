@@ -8361,10 +8361,12 @@ function rv() {
     if (!R.view || typeof R.view !== 'object') R.view = { layout: 'pages', theme: 'auto', font: 'literata', arFont: 'amiri', size: R.quran.bsize || 19, qsize: R.quran.size || 30, lh: 1.6, margin: 'm', wpm: 0 };
     return R.view;
 }
-const isPaged = () => rv().layout !== 'scroll';
+const isPaged = () => scanMode() || rv().layout !== 'scroll';
+// A scanned book (pages are pictures): shown page by page, never in columns.
+function scanMode() { return typeof readerMode !== 'undefined' && readerMode === 'book' && typeof bState !== 'undefined' && !!(bState && bState.scan); }
 const $r = id => document.getElementById(id);
 function flowEl() { return $r('page-flow'); }
-function setFlow(html) { const f = flowEl(); f.innerHTML = html; }
+function setFlow(html) { const f = flowEl(); f.classList.remove('scan'); f.innerHTML = html; }
 function readerTheme() {
     const t = rv().theme;
     if (t && t !== 'auto') return t;
@@ -8411,6 +8413,7 @@ function closeReader(fromPop) {
     if (had && !fromPop) { try { swallowNextPop = Date.now(); history.back(); } catch (e) { swallowNextPop = 0; } }
     const hadSession = readerMode === 'quran' && qState && sessionQuarters().total > 0 && !qState.logged;
     readerMode = null;
+    if (scan.doc) { try { scan.doc.destroy(); } catch (e) { } scan.doc = null; scan.cache.clear(); }
     saveData();
     if (document.getElementById('tab-read')?.classList.contains('active')) renderRead();
     if (hadSession) setTimeout(() => showToast('Read some Quran? Open it again and tap "Log reading" to add it to your hizb.', '📖'), 300);
@@ -8446,6 +8449,7 @@ function setReaderOpt(key, val) {
     repaginate(anchor);
 }
 function readerFont(d) {
+    if (scanMode()) return scanZoom(d > 0 ? Math.pow(1.15, d) : Math.pow(1 / 1.15, -d));
     if (!d) return;
     const v = rv(), anchor = readingSpot();
     if (readerMode === 'quran') v.qsize = Math.max(20, Math.min(56, (v.qsize || 30) + d * 2));
@@ -8459,6 +8463,7 @@ function readerFont(d) {
 function repaginate(anchorEl, atEnd) {
     const body = $r('reader-body'), flow = flowEl();
     if (!body || !flow) return;
+    if (scanMode()) { scanRender(bState.ch); return; }
     if (!isPaged()) {
         flow.style.cssText = '';
         if (anchorEl && anchorEl.node) anchorEl = anchorEl.el;
@@ -8490,6 +8495,7 @@ function elPage(el) {
     return Math.max(0, Math.min(pager.pages - 1, pageSpan(el)[0]));
 }
 function goPage(p, silent) {
+    if (scanMode()) return scanGo(p);
     const flow = flowEl();
     if (!isPaged()) return;
     if (p >= pager.pages) return turnPast(1);
@@ -8530,6 +8536,7 @@ function pageSpan(el) {
 }
 function elementsOnPage() {
     const els = [...flowEl().querySelectorAll('[data-src]')];
+    if (scanMode()) return els;
     if (isPaged() && pager.step) return els.filter(el => { const [a, b] = pageSpan(el); return a <= pager.page && b >= pager.page; });
     const br = $r('reader-body').getBoundingClientRect();
     return els.filter(el => { const r = el.getBoundingClientRect(); return r.bottom > br.top + 2 && r.top < br.bottom - 2; });
@@ -8623,6 +8630,10 @@ function renderReaderStatus(on) {
         const a = ayahObj(Number(on[0].dataset.a));
         left = recite.playing ? `▶ Reciting ${recite.s}:${recite.a}` : a ? `Juz ${a.juz} · Hizb ${Math.ceil(a.q / 4)}` : '';
         right = [`${qState.s}:${on[0].dataset.a}`, pg].filter(Boolean).join(' · ');
+    } else if (scanMode()) {
+        const n = bState.pages;
+        left = bState.zoom > 1 ? `Zoom ${Math.round(bState.zoom * 100)}% · double-tap to fit` : (bState.ch >= n - 1 ? 'End of book' : '');
+        right = `Page ${bState.ch + 1} of ${n} · ${Math.round((bState.ch + 1) / n * 100)}%`;
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters, i = bState.ch;
         const words = c => c.blocks.reduce((x, b) => x + b.t.split(/\s+/).length, 0);
@@ -8657,6 +8668,17 @@ function renderReaderFoot() {
             <button class="btn-icon" onclick="toggleRecitation()" aria-label="Recite" id="reader-play"><svg class="icon"><use href="#i-${recite.playing ? 'pause' : 'play'}"/></svg></button>
             <button class="rf-log" onclick="openQuranLog()"><svg class="icon icon-sm"><use href="#i-check"/></svg>Log reading${n ? ` <small>${n} ayah${n === 1 ? '' : 's'}${est.quarters ? ' · ≈' + fmtNum(roundQuarter(est.quarters) / 4) + ' hizb' : ''}</small>` : ''}</button>
         </div>`;
+    } else if (scanMode()) {
+        const n = bState.pages;
+        f.innerHTML = `<div class="rf-tools">
+            <button class="rf-tool" onclick="scanZoom(1 / 1.4)" aria-label="Zoom out"><span style="font-size:18px;">−</span></button>
+            <button class="rf-tool" onclick="scanZoom(1.4)" aria-label="Zoom in"><span style="font-size:18px;">＋</span></button>
+            <button class="rf-tool" onclick="scanZoom(0)" aria-label="Fit page">⤢</button>
+            <button class="rf-tool" onclick="toggleReaderSettings()" aria-label="Colours">Aa</button>
+        </div>
+        <input type="range" class="rf-scrub" min="1" max="${n}" value="${bState.ch + 1}" ${pager.rtl ? 'dir="rtl"' : ''} oninput="scanScrubTo(Number(this.value) - 1)" onchange="scanGo(Number(this.value) - 1)" aria-label="Page">
+        <div class="rf-row"><label class="rf-goto">Page <input type="number" min="1" max="${n}" value="${bState.ch + 1}" onchange="scanGo(Number(this.value) - 1)" aria-label="Go to page"> of ${n}</label>
+        ${bState.ch >= n - 1 ? `<button class="rf-log" onclick="markBookFinished()">I finished this book</button>` : ''}</div>`;
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
@@ -8685,6 +8707,7 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
         if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.3 || Date.now() - st > 900) return;
         if (String(window.getSelection()).trim()) return; // dragging a selection handle, not swiping
+        if (scanMode() && bState.zoom > 1.02) return; // zoomed into a page: the finger moves around it
         swiped = true; setTimeout(() => { swiped = false; }, 400);
         const rtl = isPaged() && pager.rtl, forward = dx < 0 ? !rtl : rtl;
         $r('dict-card').hidden = true;
@@ -8702,6 +8725,13 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         // On touch screens pages turn only by swiping, so a tap anywhere is free for the bars and meanings.
         const sr = stage.getBoundingClientRect(), fx = (e.clientX - sr.left) / sr.width;
         const edge = isPaged() && lastPointer === 'mouse' && (fx < 0.1 || fx > 0.9);
+        if (scanMode()) {
+            if (pendingTap && Date.now() - pendingTap.t < 350 && pendingTap.key === 'scan') { clearTimeout(pendingTap.timer); pendingTap = null; scanZoomAt(e.clientX, e.clientY); return; }
+            if (pendingTap) clearTimeout(pendingTap.timer);
+            const x0 = e.clientX, y0 = e.clientY, tg = e.target;
+            pendingTap = { key: 'scan', t: Date.now(), timer: setTimeout(() => { pendingTap = null; singleTap(x0, y0, tg); }, 280) };
+            return;
+        }
         const meanings = !rv().hlMode && !edge;
         if (meanings) {
             const qw = readerMode === 'quran' && wbwMode() !== 'off' ? e.target.closest('#reader-body .w') : null;
@@ -8898,6 +8928,7 @@ function bookmarkBookPara(p) {
     const { book, id, ch } = bState;
     const R = rd(), i = R.bookmarks.findIndex(b => b.bookId === id && b.ch === ch && b.p === p);
     if (i >= 0) { R.bookmarks.splice(i, 1); showToast('Bookmark removed', '🔖'); }
+    else if (bState.scan) { R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'book', bookId: id, ch, p: 0, label: `${book.title} · page ${ch + 1}`, text: `Page ${ch + 1}`, at: Date.now() }); showToast(`Bookmarked page ${ch + 1}`, '🔖'); }
     else { const t = (book.chapters[ch].blocks[p] || {}).t || ''; R.bookmarks.push({ id: 'bm' + Date.now().toString(36), type: 'book', bookId: id, ch, p, label: `${book.title} · ${book.chapters[ch].title || 'part ' + (ch + 1)}`, text: t.slice(0, 140), at: Date.now() }); showToast('Bookmarked', '🔖'); }
     $r('bp-' + p)?.classList.toggle('bm', i < 0);
     saveData(); onPageShown();
@@ -9436,8 +9467,17 @@ async function parsePdf(buf) {
     await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
     const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     const pdf = await lib.getDocument({ data: buf }).promise;
+    let pdfTitle = '';
+    try {
+        const md = await pdf.getMetadata(); pdfTitle = ((md && md.info && md.info.Title) || '').trim().replace(/^Microsoft (Word|PowerPoint) - /i, '').replace(/\.(docx?|pptx?|pdf)$/i, '');
+        if (/^(untitled|document\d*|book\d*|\(?anonymous\)?|\d+)$/i.test(pdfTitle) || pdfTitle.length < 3) pdfTitle = ''; // a junk title: the file name is better
+    } catch (e) { }
     const chapters = [];
+    let chars = 0;
     for (let p = 1; p <= pdf.numPages; p++) {
+        // A scanned book has (almost) no text: notice that from the first pages instead of reading all of them.
+        const probe = Math.min(12, pdf.numPages);
+        if (p === probe + 1 && chars < probe * 40) return { scanned: true, pages: pdf.numPages, title: pdfTitle };
         const page = await pdf.getPage(p);
         const tc = await page.getTextContent();
         const lines = []; let line = '', lastY = null, lastEnd = null, lastX = null;
@@ -9467,9 +9507,11 @@ async function parsePdf(buf) {
             if (/[.!?؟۔:]$/.test(t)) { paras.push(cur); cur = ''; }
         }
         if (cur) paras.push(cur);
+        chars += paras.reduce((a, t) => a + t.replace(/\s+/g, '').length, 0);
         if (paras.length) chapters.push({ title: `Page ${p}`, blocks: paras.map(t => ({ t })) });
     }
-    return { title: '', lang: '', chapters };
+    if (chars < pdf.numPages * 40) return { scanned: true, pages: pdf.numPages, title: pdfTitle };
+    return { title: pdfTitle, lang: '', chapters };
 }
 function bookIdFor(title, chapters) {
     const sample = chapters.slice(0, 3).map(c => c.blocks.slice(0, 20).map(b => b.t).join('\n')).join('\n').slice(0, 4000);
@@ -9500,7 +9542,16 @@ async function importBookFile(input) {
         const ext = (file.name.split('.').pop() || '').toLowerCase();
         let res;
         if (ext === 'epub' || file.type === 'application/epub+zip') res = await parseEpub(await file.arrayBuffer());
-        else if (ext === 'pdf' || file.type === 'application/pdf') res = await parsePdf(await file.arrayBuffer());
+        else if (ext === 'pdf' || file.type === 'application/pdf') {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            res = await parsePdf(bytes.slice()); // pdf.js takes over the buffer it's given, so it gets a copy
+            if (res.scanned) {
+                st.innerText = `"${res.title || name}" is a scanned book (pictures of pages): adding it to read page by page…`;
+                const meta = await addScanBook(res.title || name, bytes, res.pages);
+                st.innerText = `Added "${meta.title}" (${meta.chapters} scanned pages). It opens page by page, as printed: swipe to turn, pinch or double-tap to zoom.`;
+                offerOnline(meta); renderRead(); return;
+            }
+        }
         else if (ext === 'docx' || /wordprocessingml/.test(file.type)) res = await parseDocx(await file.arrayBuffer());
         else if (ext === 'doc' || file.type === 'application/msword') res = parseOldDoc(await file.arrayBuffer());
         else if (ext === 'html' || ext === 'htm' || file.type === 'text/html') { const doc = new DOMParser().parseFromString(await file.text(), 'text/html'); res = { title: (doc.title || '').trim(), lang: doc.documentElement.lang || '', chapters: blocksToChapters(htmlToBlocks(doc)) }; }
@@ -9651,7 +9702,7 @@ async function putBookOnline(id) {
     if (!book) { showToast('The file for this book is on your other device. Put it online from there.', '📚'); return; }
     onlineBusy.add(id); renderBookList();
     try {
-        const up = await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.hisab-book.json`, JSON.stringify({ v: 1, id: book.id, title: book.title, lang: book.lang, chapters: book.chapters }), { hisabBookId: id });
+        const up = book.kind === 'scan' ? await driveUploadBytes(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.pdf`, book.pdf, 'application/pdf', { hisabBookId: id, hisabKind: 'scan' }) : await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.hisab-book.json`, JSON.stringify({ v: 1, id: book.id, title: book.title, lang: book.lang, chapters: book.chapters }), { hisabBookId: id });
         meta.drive = { id: up.id, at: Date.now(), size: Number(up.size) || 0 };
         saveData(); showToast(`"${meta.title}" is online. It opens on your phone and PC.`, '☁️');
     } catch (e) { driveFail(e, 'Couldn\'t put it online'); }
@@ -9677,6 +9728,13 @@ function takeBookOffline(id, why) {
 }
 async function downloadOnlineBook(meta) {
     const st = document.getElementById('book-import-status'); if (st) st.innerText = `Downloading "${meta.title}" from your Drive…`;
+    if (meta.kind === 'scan') {
+        const bytes = new Uint8Array(await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${meta.drive.id}?alt=media`)).arrayBuffer());
+        await bookPut({ id: meta.id, title: meta.title, lang: meta.lang, kind: 'scan', pdf: bytes, pages: meta.chapters, chapters: [] });
+        localBookIds && localBookIds.add(meta.id);
+        if (st) st.innerText = '';
+        return bookGet(meta.id);
+    }
     const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${meta.drive.id}?alt=media`)).json();
     if (!data || !Array.isArray(data.chapters)) throw new Error('The online copy is damaged.');
     await bookPut({ id: meta.id, title: data.title || meta.title, lang: data.lang || meta.lang, chapters: data.chapters });
@@ -9717,7 +9775,7 @@ async function renderBookList() {
             : online ? `<button class="book-cloud on" onclick="takeBookOffline('${b.id}')" aria-label="Online: tap to delete from Drive" title="Online on all your devices · tap to delete from Drive">☁</button>`
             : here ? `<button class="book-cloud" onclick="putBookOnline('${b.id}')" aria-label="Put online" title="Put online (opens on all your devices)">☁</button>` : '';
         return `<div class="book-card ${b.lang === 'ar' ? 'ar' : ''} ${!here && !online ? 'away' : ''}">
-            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
+            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.kind === 'scan' ? `${b.chapters} scanned pages` : `${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'}`} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
             ${cloud}
             <button class="btn-icon" onclick="removeBook('${b.id}')" aria-label="Remove book"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button>
         </div>`;
@@ -9755,6 +9813,7 @@ async function openBook(id, ch, p) {
         return;
     }
     openReaderShell('book');
+    if (book.kind === 'scan') return openScanBook(id, book, meta, ch);
     bState = { id, book, meta };
     const pos = meta && meta.pos || { ch: 0, p: 0 };
     renderBookChapter(ch != null ? ch : pos.ch, p != null ? p : pos.p);
@@ -10357,3 +10416,117 @@ function pickPinTab(id) { if (pinPick) { pinPick.id = id; renderPinPicker(); } }
 Object.assign(window, { setPin, clearPin, renamePin, addPin, deletePin, continueFromPin, openLastReadPicker, pickPinTab });
 // For the automated tests: treat the next selection as a long press.
 window.__longPress = () => { longPressAt = Date.now(); };
+
+// ---------- Scanned books: PDFs whose pages are pictures, shown page by page as printed ----------
+const scan = { doc: null, docId: '', cache: new Map(), token: 0 };
+async function addScanBook(title, bytes, pages) {
+    title = (title || 'Scanned book').trim();
+    const lang = isArabic(title) ? 'ar' : 'en';
+    const id = deenItemId('bk', `scan|${title.toLowerCase()}|${bytes.length}|${pages}`);
+    await bookPut({ id, title, lang, kind: 'scan', pdf: bytes, pages, chapters: [] });
+    const R = rd();
+    let meta = R.books.find(b => b.id === id);
+    if (!meta) { meta = { id, title, lang, kind: 'scan', chapters: pages, words: 0, addedAt: Date.now(), pos: { ch: 0, p: 0 }, source: 'pdf' }; R.books.unshift(meta); }
+    localBookIds && localBookIds.add(id);
+    saveData();
+    return meta;
+}
+async function scanDoc() {
+    if (scan.doc && scan.docId === bState.id) return scan.doc;
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    if (scan.doc) { try { scan.doc.destroy(); } catch (e) { } }
+    scan.cache.clear();
+    const src = bState.book.pdf, data = src instanceof Uint8Array ? src.slice() : new Uint8Array(src instanceof ArrayBuffer ? src.slice(0) : await new Blob([src]).arrayBuffer());
+    scan.doc = await lib.getDocument({ data }).promise; scan.docId = bState.id;
+    return scan.doc;
+}
+function openScanBook(id, book, meta, ch) {
+    const n = book.pages || (meta && meta.chapters) || 1;
+    const pos = meta && meta.pos || { ch: 0 };
+    bState = { id, book, meta, scan: true, pages: n, zoom: 1, ch: Math.max(0, Math.min(n - 1, ch != null ? ch : pos.ch || 0)) };
+    pager.rtl = book.lang === 'ar'; // Arabic books turn right to left, like a printed Arabic book
+    $r('reader-title').innerText = book.title;
+    $r('reader-sub').innerText = 'Scanned book';
+    setFlow(`<div class="scan-page" data-src="book" data-p="0"><div class="scan-scroll" id="scan-scroll"><canvas id="scan-canvas"></canvas><div class="scan-load" id="scan-load">Opening page…</div></div></div>`);
+    flowEl().classList.add('scan'); flowEl().style.transform = '';
+    pager.pages = n; pager.page = bState.ch;
+    scanRender(bState.ch);
+    if (ch == null && pos.ch) setTimeout(() => showToast(`Back where you left off · page ${bState.ch + 1}`, '📖'), 400);
+}
+async function scanRender(p) {
+    if (!scanMode()) return;
+    const tok = ++scan.token;
+    const canvas = $r('scan-canvas'), box = $r('scan-scroll'), load = $r('scan-load'); if (!canvas || !box) return;
+    try {
+        const doc = await scanDoc(); if (tok !== scan.token) return;
+        const W = $r('reader-body').clientWidth, H = $r('reader-body').clientHeight, z = bState.zoom || 1;
+        const key = `${p}|${W}x${H}|${z.toFixed(2)}`;
+        let img = scan.cache.get(key);
+        if (!img) { if (load) load.hidden = false; img = await scanPaint(doc, p, W, H, z); if (tok !== scan.token) return; }
+        canvas.width = img.width; canvas.height = img.height;
+        canvas.style.width = img.cssW + 'px'; canvas.style.height = img.cssH + 'px';
+        canvas.getContext('2d').drawImage(img.bmp, 0, 0);
+        if (load) load.hidden = true;
+        box.classList.toggle('zoomed', z > 1.02);
+        // get the next and previous pages ready, so turning feels instant
+        for (const q of [p + 1, p - 1]) if (q >= 0 && q < bState.pages && !scan.cache.has(`${q}|${W}x${H}|${z.toFixed(2)}`)) scanPaint(doc, q, W, H, z).catch(() => { });
+    } catch (e) { console.warn(e); if (load) { load.hidden = false; load.innerText = "Couldn't show this page."; } }
+    onPageShown();
+}
+async function scanPaint(doc, p, W, H, z) {
+    const key = `${p}|${W}x${H}|${z.toFixed(2)}`;
+    if (scan.cache.has(key)) return scan.cache.get(key);
+    const page = await doc.getPage(p + 1);
+    const v1 = page.getViewport({ scale: 1 });
+    const fit = Math.min(W / v1.width, H / v1.height) * z;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const vp = page.getViewport({ scale: fit * dpr });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    const out = { bmp: c, width: c.width, height: c.height, cssW: Math.round(vp.width / dpr), cssH: Math.round(vp.height / dpr) };
+    scan.cache.set(key, out);
+    if (scan.cache.size > 8) scan.cache.delete(scan.cache.keys().next().value); // keep memory low on phones
+    return out;
+}
+function scanGo(p) {
+    if (!scanMode()) return;
+    if (p >= bState.pages) { if (bState.ch >= bState.pages - 1) offerFinishBook(); return; }
+    if (p < 0) return;
+    bState.ch = p; pager.page = p;
+    if (bState.zoom > 1.02) bState.zoom = 1; // a new page starts fitted to the screen
+    scanRender(p);
+}
+let scanScrubT = 0;
+function scanScrubTo(p) { const st = $r('reader-status'); if (st) st.innerHTML = `<span></span><span>Page ${p + 1} of ${bState.pages}</span>`; clearTimeout(scanScrubT); scanScrubT = setTimeout(() => scanGo(p), 250); }
+function scanZoom(f) {
+    if (!scanMode()) return;
+    const box = $r('scan-scroll'), old = bState.zoom || 1;
+    const z = f === 0 ? 1 : Math.max(1, Math.min(5, old * f));
+    if (Math.abs(z - old) < 0.01) return;
+    // keep the middle of what you're looking at in the middle
+    const cx = box ? (box.scrollLeft + box.clientWidth / 2) / Math.max(1, box.scrollWidth) : 0.5, cy = box ? (box.scrollTop + box.clientHeight / 2) / Math.max(1, box.scrollHeight) : 0.5;
+    bState.zoom = z;
+    scanRender(bState.ch).then(() => { if (box) { box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2; box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2; } renderReaderFoot(); renderReaderStatus(); });
+}
+function scanZoomAt(x, y) {
+    const box = $r('scan-scroll'); if (!box) return;
+    if ((bState.zoom || 1) > 1.02) { scanZoom(0); return; }
+    const r = box.getBoundingClientRect(), fx = (x - r.left + box.scrollLeft) / Math.max(1, box.scrollWidth), fy = (y - r.top + box.scrollTop) / Math.max(1, box.scrollHeight);
+    bState.zoom = 2.5;
+    scanRender(bState.ch).then(() => { box.scrollLeft = fx * box.scrollWidth - box.clientWidth / 2; box.scrollTop = fy * box.scrollHeight - box.clientHeight / 2; renderReaderStatus(); });
+}
+// Upload a large file (a scanned book's PDF) to the Hisab books folder in Drive.
+async function driveUploadBytes(name, bytes, mime, props) {
+    const folder = await driveFolder();
+    const start = await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime },
+        body: JSON.stringify({ name, parents: [folder], mimeType: mime, appProperties: props || {} })
+    });
+    const url = start.headers.get('Location');
+    if (!url) throw new Error('Drive did not accept the upload.');
+    const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': mime }, body: bytes });
+    if (!r.ok) throw await driveError(r);
+    return r.json();
+}
+Object.assign(window, { scanGo, scanZoom, scanScrubTo });

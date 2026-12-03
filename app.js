@@ -8675,7 +8675,10 @@ function renderReaderFoot() {
             <button class="rf-tool" onclick="scanZoom(1.4)" aria-label="Zoom in"><span style="font-size:18px;">＋</span></button>
             <button class="rf-tool" onclick="scanZoom(0)" aria-label="Fit page">⤢</button>
             <button class="rf-tool" onclick="toggleReaderSettings()" aria-label="Colours">Aa</button>
+            <button class="rf-tool rf-ocr ${bState.textView ? 'on' : ''}" onclick="toggleScanText()" aria-label="Page as text" title="Turn this page into text">📝 Text</button>
+            <button class="btn-icon" onclick="openScanFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>
+        ${ocrRun.bookId === bState.id && ocrRun.on ? `<div class="ocr-run">Converting the book to text: page ${ocrRun.done} of ${bState.pages} <button class="link-btn" onclick="stopBookOcr()">Stop</button></div>` : ''}
         <input type="range" class="rf-scrub" min="1" max="${n}" value="${bState.ch + 1}" ${pager.rtl ? 'dir="rtl"' : ''} oninput="scanScrubTo(Number(this.value) - 1)" onchange="scanGo(Number(this.value) - 1)" aria-label="Page">
         <div class="rf-row"><label class="rf-goto">Page <input type="number" min="1" max="${n}" value="${bState.ch + 1}" onchange="scanGo(Number(this.value) - 1)" aria-label="Go to page"> of ${n}</label>
         ${bState.ch >= n - 1 ? `<button class="rf-log" onclick="markBookFinished()">I finished this book</button>` : ''}</div>`;
@@ -8707,7 +8710,7 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
         if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.3 || Date.now() - st > 900) return;
         if (String(window.getSelection()).trim()) return; // dragging a selection handle, not swiping
-        if (scanMode() && bState.zoom > 1.02) return; // zoomed into a page: the finger moves around it
+        if (scanMode() && !bState.textView && bState.zoom > 1.02) return; // zoomed into a page: the finger moves around it
         swiped = true; setTimeout(() => { swiped = false; }, 400);
         const rtl = isPaged() && pager.rtl, forward = dx < 0 ? !rtl : rtl;
         $r('dict-card').hidden = true;
@@ -8725,7 +8728,7 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
         // On touch screens pages turn only by swiping, so a tap anywhere is free for the bars and meanings.
         const sr = stage.getBoundingClientRect(), fx = (e.clientX - sr.left) / sr.width;
         const edge = isPaged() && lastPointer === 'mouse' && (fx < 0.1 || fx > 0.9);
-        if (scanMode()) {
+        if (scanMode() && !bState.textView) {
             if (pendingTap && Date.now() - pendingTap.t < 350 && pendingTap.key === 'scan') { clearTimeout(pendingTap.timer); pendingTap = null; scanZoomAt(e.clientX, e.clientY); return; }
             if (pendingTap) clearTimeout(pendingTap.timer);
             const x0 = e.clientX, y0 = e.clientY, tg = e.target;
@@ -9000,7 +9003,7 @@ function currentSelectionInfo() {
     const host = node.closest('[data-src]');
     let rect = null; try { rect = sel.getRangeAt(0).getBoundingClientRect(); } catch (e) { }
     if (host && host.dataset.src === 'quran') { const s = Number(host.dataset.s), a = Number(host.dataset.a); return { text, rect, src: { type: 'quran', s, a }, label: quranLabel(s, a) }; }
-    if (bState && readerMode === 'book') { const p = host ? Number(host.dataset.p) : topBookPara(); return { text, rect, src: { type: 'book', bookId: bState.id, ch: bState.ch, p }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` }; }
+    if (bState && readerMode === 'book') { const p = host ? Number(host.dataset.p) : topBookPara(); return { text, rect, src: { type: 'book', bookId: bState.id, ch: bState.ch, p }, label: bookPlaceLabel() }; }
     return { text, rect, src: null, label: '' };
 }
 // Text is selected on purpose only by a long press (touch) or by dragging with the mouse.
@@ -9185,10 +9188,16 @@ function sentenceAround(container, node, offset, endNode, endOffset) {
     while (e < flat.length && /["'”’»)\]]/.test(flat[e])) e++;
     return flat.slice(s, e).replace(/\s+/g, ' ').trim();
 }
+function bookPlaceLabel() {
+    if (!bState) return '';
+    if (bState.scan) return `${bState.book.title} · page ${bState.ch + 1}`;
+    const c = bState.book.chapters[bState.ch];
+    return `${bState.book.title}${c && c.title ? ' · ' + c.title : ''}`;
+}
 function hostSrc(host) {
     if (!host) return null;
     if (host.dataset.src === 'quran') { const s = Number(host.dataset.s), a = Number(host.dataset.a); return { src: { type: 'quran', s, a }, label: quranLabel(s, a) }; }
-    if (bState) return { src: { type: 'book', bookId: bState.id, ch: bState.ch, p: Number(host.dataset.p) }, label: `${bState.book.title}${bState.book.chapters[bState.ch].title ? ' · ' + bState.book.chapters[bState.ch].title : ''}` };
+    if (bState) return { src: { type: 'book', bookId: bState.id, ch: bState.ch, p: Number(host.dataset.p) }, label: bookPlaceLabel() };
     return null;
 }
 function addHighlight(host, quote, color) {
@@ -10452,6 +10461,7 @@ function openScanBook(id, book, meta, ch) {
     flowEl().classList.add('scan'); flowEl().style.transform = '';
     pager.pages = n; pager.page = bState.ch;
     scanRender(bState.ch);
+    if (meta && meta.drive && meta.drive.ocrId) fetchOcrOnline(meta);
     if (ch == null && pos.ch) setTimeout(() => showToast(`Back where you left off · page ${bState.ch + 1}`, '📖'), 400);
 }
 async function scanRender(p) {
@@ -10472,7 +10482,7 @@ async function scanRender(p) {
         // get the next and previous pages ready, so turning feels instant
         for (const q of [p + 1, p - 1]) if (q >= 0 && q < bState.pages && !scan.cache.has(`${q}|${W}x${H}|${z.toFixed(2)}`)) scanPaint(doc, q, W, H, z).catch(() => { });
     } catch (e) { console.warn(e); if (load) { load.hidden = false; load.innerText = "Couldn't show this page."; } }
-    onPageShown();
+    if (bState.textView) showPageText(p); else onPageShown();
 }
 async function scanPaint(doc, p, W, H, z) {
     const key = `${p}|${W}x${H}|${z.toFixed(2)}`;
@@ -10530,3 +10540,156 @@ async function driveUploadBytes(name, bytes, mime, props) {
     return r.json();
 }
 Object.assign(window, { scanGo, scanZoom, scanScrubTo });
+
+// ---------- OCR: turn a scanned page's picture into text, on this device ----------
+// Uses Tesseract (open-source OCR) in the browser; the language data is downloaded once (Arabic ≈ 3 MB).
+const OCR_CDN = 'https://cdn.jsdelivr.net/npm/';
+let ocrWorker = null, ocrLang = '', ocrProgressCb = null;
+async function ocrEngine(lang) {
+    if (ocrWorker && ocrLang === lang) return ocrWorker;
+    await loadScriptOnce(OCR_CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js');
+    if (ocrWorker) { try { await ocrWorker.terminate(); } catch (e) { } ocrWorker = null; }
+    ocrWorker = await window.Tesseract.createWorker(lang, 1, {
+        workerPath: OCR_CDN + 'tesseract.js@5.1.1/dist/worker.min.js',
+        corePath: OCR_CDN + 'tesseract.js-core@5.1.1',
+        langPath: OCR_CDN + `@tesseract.js-data/${lang}/4.0.0_best_int`,
+        logger: m => { if (ocrProgressCb) ocrProgressCb(m); }
+    });
+    ocrLang = lang;
+    return ocrWorker;
+}
+function ocrDb() { return new Promise((res, rej) => { const r = indexedDB.open('hisab-ocr', 1); r.onupgradeneeded = () => r.result.createObjectStore('pages'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function ocrGet(bookId, p) { try { const db = await ocrDb(); return await new Promise(r => { const g = db.transaction('pages').objectStore('pages').get(bookId + '|' + p); g.onsuccess = () => r(g.result == null ? null : g.result); g.onerror = () => r(null); }); } catch (e) { return null; } }
+async function ocrPut(bookId, p, text) { const db = await ocrDb(); return new Promise((res, rej) => { const tx = db.transaction('pages', 'readwrite'); tx.objectStore('pages').put(text, bookId + '|' + p); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function ocrAll(bookId) {
+    try {
+        const db = await ocrDb();
+        return await new Promise(r => { const out = {}; const rq = db.transaction('pages').objectStore('pages').openCursor(IDBKeyRange.bound(bookId + '|', bookId + '|￿')); rq.onsuccess = () => { const c = rq.result; if (!c) return r(out); out[Number(String(c.key).split('|')[1])] = c.value; c.continue(); }; rq.onerror = () => r(out); });
+    } catch (e) { return {}; }
+}
+// Tesseract gives one line per printed line: join them back into paragraphs.
+function ocrToParas(text) {
+    return String(text || '').replace(/\r/g, '').split(/\n\s*\n+/).map(par => {
+        let out = '';
+        for (const line of par.split('\n').map(l => l.trim()).filter(Boolean)) {
+            if (out && /[a-z]-$/i.test(out) && /^[a-z]/.test(line)) out = out.slice(0, -1) + line;
+            else out = out ? out + ' ' + line : line;
+        }
+        return out.replace(/\s+/g, ' ').trim();
+    }).filter(t => t && /[\p{L}\p{N}]/u.test(t));
+}
+async function ocrPage(book, bookId, p, onProgress) {
+    const cached = await ocrGet(bookId, p); if (cached != null) return cached;
+    const doc = await scanDoc();
+    const page = await doc.getPage(p + 1);
+    const v1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min(4, 1800 / v1.width) }); // about the scan's own resolution
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    ocrProgressCb = onProgress || null;
+    const w = await ocrEngine(book.lang === 'ar' ? 'ara' : 'eng');
+    const { data } = await w.recognize(c);
+    ocrProgressCb = null;
+    const text = ocrToParas(data.text).join('\n\n');
+    await ocrPut(bookId, p, text);
+    return text;
+}
+function toggleScanText() {
+    if (!scanMode()) return;
+    bState.textView = !bState.textView;
+    if (bState.textView) { if (bState.zoom > 1.02) bState.zoom = 1; showPageText(bState.ch); }
+    else { const t = $r('scan-text'); if (t) t.remove(); hideSelTools(true); onPageShown(); }
+    renderReaderFoot();
+}
+async function showPageText(p) {
+    if (!scanMode() || !bState.textView) return;
+    const flow = flowEl(), rtl = bState.book.lang === 'ar';
+    let box = $r('scan-text');
+    if (!box) { flow.querySelector('.scan-page').insertAdjacentHTML('beforeend', `<div class="scan-text book-text ${rtl ? 'ar' : ''}" id="scan-text" ${rtl ? 'dir="rtl" lang="ar"' : ''}></div>`); box = $r('scan-text'); }
+    box.innerHTML = `<div class="ocr-wait"><b>Reading page ${p + 1}…</b><span id="ocr-pct">Getting ready (the first time downloads the ${rtl ? 'Arabic' : 'English'} reading data)</span></div>`;
+    try {
+        const text = await ocrPage(bState.book, bState.id, p, m => {
+            const el = $r('ocr-pct'); if (!el) return;
+            el.innerText = m.status === 'recognizing text' ? `Recognising the words… ${Math.round(m.progress * 100)}%` : /load|initializ/i.test(m.status || '') ? 'Getting ready…' : '';
+        });
+        if (!scanMode() || bState.ch !== p || !bState.textView) return;
+        const paras = text ? text.split('\n\n') : [];
+        box.innerHTML = paras.length
+            ? paras.map((t, i) => `<p class="bk-p" id="bp-${i}" data-src="book" data-p="${i}">${escapeHTML(t)}</p>`).join('') + `<div class="ocr-note">Text recognised from the picture — it may have mistakes. <button class="link-btn" onclick="redoPageText()">Read again</button>${ocrRun.on ? '' : ' · <button class="link-btn" onclick="convertBookOcr()">Convert the whole book</button>'}</div>`
+            : `<div class="ocr-wait"><b>No text found on this page.</b></div>`;
+        box.scrollTop = 0;
+        applyHighlights();
+    } catch (e) {
+        console.warn(e);
+        box.innerHTML = `<div class="ocr-wait"><b>Couldn't read this page.</b><span>${navigator.onLine ? 'Try again in a moment.' : 'The first time needs internet to download the reading data.'}</span></div>`;
+    }
+    onPageShown();
+}
+async function redoPageText() {
+    try { const db = await ocrDb(); db.transaction('pages', 'readwrite').objectStore('pages').delete(bState.id + '|' + bState.ch); } catch (e) { }
+    setTimeout(() => showPageText(bState.ch), 100);
+}
+// Whole book, in the background while the book is open (stop any time; it carries on from where it got to).
+const ocrRun = { on: false, bookId: '', done: 0 };
+async function convertBookOcr() {
+    if (!scanMode() || ocrRun.on) return;
+    const id = bState.id, book = bState.book, n = bState.pages;
+    ocrRun.on = true; ocrRun.bookId = id;
+    const have = await ocrAll(id); ocrRun.done = Object.keys(have).length;
+    renderReaderFoot();
+    let sinceUpload = 0;
+    for (let p = 0; p < n && ocrRun.on; p++) {
+        if (have[p] != null) continue;
+        if (!scanMode() || bState.id !== id) break;
+        try { await ocrPage(book, id, p); ocrRun.done++; sinceUpload++; } catch (e) { console.warn('OCR page', p, e); }
+        if (ocrRun.done % 5 === 0) renderReaderFoot();
+        if (sinceUpload >= 40) { sinceUpload = 0; shareOcrOnline(id).catch(() => { }); }
+    }
+    const finished = ocrRun.done >= n;
+    ocrRun.on = false; renderReaderFoot();
+    if (sinceUpload || finished) shareOcrOnline(id).catch(() => { });
+    showToast(finished ? 'The whole book is now text: search it with 🔍.' : `Converted ${ocrRun.done} of ${n} pages. Open the book again to carry on.`, '📝');
+}
+function stopBookOcr() { ocrRun.on = false; }
+// The book's text goes to Drive next to its PDF, so your other device doesn't have to convert it again.
+async function shareOcrOnline(bookId) {
+    const meta = rd().books.find(b => b.id === bookId); if (!meta || !meta.drive || !meta.drive.id) return;
+    const pages = await ocrAll(bookId); if (!Object.keys(pages).length) return;
+    const body = JSON.stringify({ v: 1, bookId, pages });
+    if (meta.drive.ocrId) {
+        try { await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${meta.drive.ocrId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body }); meta.drive.ocrAt = Date.now(); saveData(); return; }
+        catch (e) { if (e.status !== 404) throw e; }
+    }
+    const up = await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.text.json`, body, { hisabBookId: bookId, hisabKind: 'ocr' });
+    meta.drive.ocrId = up.id; meta.drive.ocrAt = Date.now(); saveData();
+}
+async function fetchOcrOnline(meta) {
+    if (!meta || !meta.drive || !meta.drive.ocrId) return;
+    const have = await ocrAll(meta.id);
+    try {
+        const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${meta.drive.ocrId}?alt=media`)).json();
+        for (const [p, t] of Object.entries((data && data.pages) || {})) if (have[p] == null) await ocrPut(meta.id, Number(p), t);
+    } catch (e) { console.warn('Could not get the book text from Drive', e); }
+}
+// Search the pages that have been turned into text.
+async function openScanFind() {
+    const el = $r('reader-find'); el.hidden = false; $r('reader-settings').hidden = true; setChrome(true);
+    const have = await ocrAll(bState.id), n = Object.keys(have).length;
+    el.innerHTML = `<div class="inline-form"><input type="search" id="book-find-q" placeholder="Search in this book" onkeydown="if(event.key==='Enter') runScanFind()"><button onclick="runScanFind()"><svg class="icon icon-sm"><use href="#i-search"/></svg></button></div>
+        <div class="field-hint" style="margin:6px 2px;">${n >= bState.pages ? 'Searching all pages.' : `${n} of ${bState.pages} pages are text so far; only those can be searched.`} ${ocrRun.on ? '' : n < bState.pages ? `<button class="link-btn" onclick="convertBookOcr()">Convert the whole book to text</button> (keeps going while the book is open)` : ''}</div>
+        <div id="book-find-res"></div>`;
+    focusSoon('book-find-q');
+}
+async function runScanFind() {
+    const q = ($r('book-find-q').value || '').trim(); const box = $r('book-find-res'); if (!q || !box) return;
+    const norm = t => String(t).replace(TASHKEEL, '').replace(/[أإآٱ]/g, 'ا').toLowerCase();
+    const nq = norm(q), have = await ocrAll(bState.id), hits = [];
+    for (const [p, t] of Object.entries(have)) {
+        const nt = norm(t); let i = nt.indexOf(nq);
+        if (i >= 0) hits.push({ p: Number(p), s: t.slice(Math.max(0, i - 40), i + q.length + 60).replace(/\s+/g, ' ') });
+        if (hits.length >= 60) break;
+    }
+    hits.sort((a, b) => a.p - b.p);
+    box.innerHTML = hits.length ? hits.map(h => `<button class="search-hit" onclick="document.getElementById('reader-find').hidden = true; bState.textView = true; scanGo(${h.p});"><span class="sh-ref">Page ${h.p + 1}</span><span class="sh-t" dir="auto">…${escapeHTML(h.s)}…</span></button>`).join('') : `<div class="muted" style="font-size:13px; padding:8px 2px;">No matches in the pages that are text so far.</div>`;
+}
+Object.assign(window, { toggleScanText, redoPageText, convertBookOcr, stopBookOcr, openScanFind, runScanFind });

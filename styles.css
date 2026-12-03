@@ -1408,3 +1408,5 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .lr-chip { width: 100%; }
 /* no grey flash or phone menu on a quick tap in the reader */
 #reader-body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/* Never let a long run of letters (from some PDFs) run off the page: break it instead */
+#page-flow, #page-flow .bk-p, #page-flow .bk-h { overflow-wrap: anywhere; word-break: normal; }

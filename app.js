@@ -9440,16 +9440,32 @@ async function parsePdf(buf) {
     for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
         const tc = await page.getTextContent();
-        const lines = []; let line = '', lastY = null;
+        const lines = []; let line = '', lastY = null, lastEnd = null, lastX = null;
         for (const it of tc.items) {
-            const y = it.transform ? Math.round(it.transform[5]) : null;
-            if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) { lines.push(line.trim()); line = ''; }
-            line += it.str + (it.hasEOL ? '\n' : ''); lastY = y;
+            const tr = it.transform || [1, 0, 0, 1, 0, 0];
+            const y = Math.round(tr[5]), x = tr[4], size = Math.hypot(tr[0], tr[1]) || 10;
+            if (lastY !== null && Math.abs(y - lastY) > 2) { lines.push(line.trim()); line = ''; lastEnd = null; lastX = null; }
+            // Many PDFs place each word separately without a space character: add the space back
+            // when there's a visible gap, so words don't run together into one unbreakable line.
+            // The gap is measured in the text's own direction (right to left for Arabic).
+            if (lastEnd !== null && it.str && !/\s$/.test(line) && !/^\s/.test(it.str)) {
+                const gap = x >= lastX ? x - lastEnd : lastX - (x + (it.width || 0));
+                if (gap > size * 0.18) line += ' ';
+            }
+            line += it.str + (it.hasEOL ? '\n' : '');
+            lastY = y; if (it.str) { lastX = x; lastEnd = x + (it.width || 0); }
         }
         if (line.trim()) lines.push(line.trim());
         // join lines into paragraphs; NFKC turns Arabic presentation forms back into normal letters
         const paras = []; let cur = '';
-        for (const l of lines.join('\n').split('\n')) { const t = l.normalize('NFKC').trim(); if (!t) { if (cur) paras.push(cur); cur = ''; continue; } cur = cur ? cur + ' ' + t : t; if (/[.!?؟۔:]$/.test(t)) { paras.push(cur); cur = ''; } }
+        for (const l of lines.join('\n').split('\n')) {
+            const t = l.normalize('NFKC').trim();
+            if (!t) { if (cur) paras.push(cur); cur = ''; continue; }
+            // a word split with a hyphen at the end of a line: "exam-" + "ple" → "example"
+            if (cur && /[a-z]-$/i.test(cur) && /^[a-z]/.test(t)) cur = cur.slice(0, -1) + t;
+            else cur = cur ? cur + ' ' + t : t;
+            if (/[.!?؟۔:]$/.test(t)) { paras.push(cur); cur = ''; }
+        }
         if (cur) paras.push(cur);
         if (paras.length) chapters.push({ title: `Page ${p}`, blocks: paras.map(t => ({ t })) });
     }

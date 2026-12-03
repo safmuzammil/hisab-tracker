@@ -8394,6 +8394,7 @@ function openReaderShell(mode) {
     r.classList.add('open', 'chrome'); r.setAttribute('aria-hidden', 'false');
     r.classList.toggle('mode-quran', mode === 'quran'); r.classList.toggle('mode-book', mode === 'book');
     document.body.classList.add('reader-open');
+    lockPageZoom(true);
     $r('reader-settings').hidden = true; $r('reader-find').hidden = true;
     applyReaderLook();
     r.classList.toggle('hl-mode', !!rv().hlMode);
@@ -8409,6 +8410,7 @@ function closeReader(fromPop) {
     hideSelTools(true);
     r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('reader-open');
+    lockPageZoom(false);
     const had = r.dataset.hist; delete r.dataset.hist;
     if (had && !fromPop) { try { swallowNextPop = Date.now(); history.back(); } catch (e) { swallowNextPop = 0; } }
     const hadSession = readerMode === 'quran' && qState && sessionQuarters().total > 0 && !qState.logged;
@@ -10693,3 +10695,12 @@ async function runScanFind() {
     box.innerHTML = hits.length ? hits.map(h => `<button class="search-hit" onclick="document.getElementById('reader-find').hidden = true; bState.textView = true; scanGo(${h.p});"><span class="sh-ref">Page ${h.p + 1}</span><span class="sh-t" dir="auto">…${escapeHTML(h.s)}…</span></button>`).join('') : `<div class="muted" style="font-size:13px; padding:8px 2px;">No matches in the pages that are text so far.</div>`;
 }
 Object.assign(window, { toggleScanText, redoPageText, convertBookOcr, stopBookOcr, openScanFind, runScanFind });
+
+// While reading, a pinch changes the text size (or zooms a scanned page) — never the whole app.
+// Turning the browser's own zoom off also puts the screen back to normal if it was zoomed in.
+const VIEWPORT_NORMAL = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+function lockPageZoom(on) {
+    const m = document.querySelector('meta[name="viewport"]'); if (!m) return;
+    m.setAttribute('content', on ? VIEWPORT_NORMAL + ', maximum-scale=1.0, user-scalable=no' : VIEWPORT_NORMAL);
+    if (on) { try { window.scrollTo(0, 0); } catch (e) { } }
+}

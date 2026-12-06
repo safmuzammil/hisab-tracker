@@ -675,6 +675,7 @@ async function syncFromGoogleSheets() {
 
         if (hasNew) {
             undoEmailScans(); // a scan split across two pulls
+            feedSwalathTasks();
             localStorage.setItem('hisab_last_sheet_sync', Date.now().toString());
             saveData();
             render();
@@ -926,6 +927,7 @@ function listenToFirebase() {
                 let autoChanged = processAutomaticPenalties();
                 if (runBudgetRepair()) legacyChanged = true;
                 if (undoEmailScans()) legacyChanged = true;
+                if (feedSwalathTasks()) legacyChanged = true;
                 if (legacyChanged || autoChanged) {
                     saveData();
                 } else {
@@ -944,6 +946,7 @@ function listenToFirebase() {
             let autoChanged = processAutomaticPenalties(); 
             if (runBudgetRepair()) legacyChanged = true;
                 if (undoEmailScans()) legacyChanged = true;
+                if (feedSwalathTasks()) legacyChanged = true;
             
             if (legacyChanged || autoChanged) { saveData(); }
             else { saveDataLocallyOnly(); }
@@ -974,7 +977,7 @@ async function triggerCloudSyncNow(silent = false) {
                 applyCloudPayload(cloudData);
                 setLastCloudRev(cloudData.rev);
                 lastModifiedLocal = Math.max(lastModifiedLocal, cloudData.lastModified || 0);
-                if (runBudgetRepair() | undoEmailScans()) saveData(); else saveDataLocallyOnly();
+                if (runBudgetRepair() | undoEmailScans() | feedSwalathTasks()) saveData(); else saveDataLocallyOnly();
                 if (cloudNeedsOurChanges) { cloudNeedsOurChanges = false; syncDataToFirebase(); }
                 render();
                 setSyncIndicator('synced', 'Synced');
@@ -1416,7 +1419,7 @@ function applyDeenAutomation(taskTitle, amountDelta) {
         deenData.quranStats.totalJuz = Math.floor(deenData.quranStats.totalHizb / 2);
         deenData.quranStats.totalKhatm = Math.floor(deenData.quranStats.totalHizb / 60);
     }
-    if (tName.includes('swalath') || tName.includes('salawat') || tName.includes('salawaat') || tName.includes('darood') || tName.includes('durood')) {
+    if (SWALATH_RE.test(taskTitle || '')) {
         deenData.swalathStats.total = Math.max(0, (deenData.swalathStats.total || 0) + amountDelta);
     }
 }
@@ -2903,6 +2906,7 @@ function logSwalathDirect() {
     };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
+    feedSwalathTasks();
 
     if (input) input.value = '100';
     if (typeof confetti === 'function') confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 }, colors: ['var(--green)', 'var(--brand)'] });
@@ -3028,7 +3032,7 @@ function undoAction(historyId) {
                     task.lastCompletedDay = ''; 
                 } 
                 if (entry.actionType === 'complete') {
-                    applyDeenAutomation(task.title, -entry.amount);
+                    if (!entry.linkedLogId) applyDeenAutomation(task.title, -entry.amount); // a mirrored tick never added to the Deen totals
                     if (entry.penaltyRefunded && entry.penaltyRefunded > 0) {
                         applyPenalty(entry.penaltyRefunded);
                     }
@@ -3068,6 +3072,7 @@ function undoAction(historyId) {
         
         markDeleted(historyId);
         activityHistory = activityHistory.filter(h => h.id !== historyId);
+        undoLinkedTicks(historyId);
         saveData(); render(); openHistory(currentHistoryFilter); 
     }
     });
@@ -3717,7 +3722,7 @@ function ensureDeenIds() {
     return changed;
 }
 // Swalath commitments are dhikr whose name is a form of swalath (salawat, durood…).
-const SWALATH_RE = /swal|salaw|salat\s*(?:ala|'?ala)|durood|darood|durud|salawat/i;
+const SWALATH_RE = /swal|salaw|salat\s*(?:ala|'?ala)|durood|darood|durud|salawat|صلو|صلاة على|الصلاة على/i;
 function swalathCommitments() { return (deenData.dhikr || []).map((d, i) => ({ d, i })).filter(x => SWALATH_RE.test(x.d.name || '')); }
 function renderSwalathCommitments() {
     const box = document.getElementById('swalath-commitments'), sel = document.getElementById('swalath-for');
@@ -3776,6 +3781,7 @@ function logDhikrAmount(index, amount) {
     applyDeenAutomation(deenData.dhikr[index].name, amount);
     let newLog = { id: Date.now().toString(), taskId: 'dhikr-' + index, dhikrId: deenData.dhikr[index].id, category: 'deen', timestamp: Date.now(), title: "Dhikr: " + deenData.dhikr[index].name, actionType: 'complete', amount: amount };
     activityHistory.push(newLog); syncToGoogleSheets(newLog);
+    if (SWALATH_RE.test(deenData.dhikr[index].name || '')) { feedSwalathTasks(); saveData(); render(); return; }
     saveData(); renderDeen(); 
 }
 function deleteDhikr(index) { if (confirm("Delete this committed Dhikr?")) { deenData.dhikr.splice(index, 1); saveData(); renderDeen(); } }
@@ -7195,7 +7201,7 @@ onAuthStateChanged(auth, async (user) => {
         hasInitialCloudSync = true;
         migrateLegacyTasks();
         processAutomaticPenalties(); 
-        if (runBudgetRepair() | undoEmailScans()) saveData();
+        if (runBudgetRepair() | undoEmailScans() | feedSwalathTasks()) saveData();
         render();
         syncFromGoogleSheets();
     }
@@ -7303,7 +7309,7 @@ function fmtNum1(n) { return (Math.round(n * 10) / 10).toLocaleString(); }
 // ---------- Daily Deen totals (derived from history, so undo stays consistent) ----------
 function dailyDeenMap() {
     const map = {};
-    const swalathRe = /swalath|salawat|salawaat|darood|durood/i;
+    const swalathRe = SWALATH_RE;
     for (const h of activityHistory) {
         if (!h || h.category !== 'deen') continue;
         const key = h.fulfilledDateKey || toDateKey(h.timestamp);
@@ -7320,6 +7326,7 @@ function dailyDeenMap() {
     // Tasks the user ticks off that are Deen items (e.g. "Read 1 hizb") also count.
     for (const h of activityHistory) {
         if (!h || h.actionType !== 'complete' || h.category === 'deen') continue;
+        if (h.auto === 'swalath' || h.linkedLogId) continue; // mirrored from a Deen log already counted above
         const t = /hizb|swalath|salawat|salawaat|darood|durood/i.test(h.title || '');
         if (!t) continue;
         const key = h.fulfilledDateKey || toDateKey(h.timestamp);
@@ -8071,7 +8078,7 @@ function applyRecovery() {
         if (!deenData.quran.some(q => q.juz === r.juz && q.completed)) deenData.quran.push({ id: 'jz' + Date.now().toString(36) + r.juz, juz: r.juz, intention: '', completed: true });
     });
     // 4) Totals: recompute from the full history; only ever raise them
-    const swRe = /swalath|salawat|salawaat|darood|durood/i;
+    const swRe = SWALATH_RE;
     let sw = 0, hz = 0;
     const rs = deenData.counterResets || {};
     const swFrom = Number(rs.swalath) || 0, hzFrom = Number(rs.hizb) || 0;   // respect "start afresh"
@@ -10852,3 +10859,53 @@ function showMilestone(m) {
     clearTimeout(milestoneT); milestoneT = setTimeout(() => el.classList.remove('show'), 3500);
 }
 window.openAyahBar = openAyahBar; // for tests too
+
+// ---------- Swalath logged anywhere also ticks your daily Swalath task ----------
+// Sources: the Swalath box (general or "for" an intention), a Swalath dhikr intention, email replies.
+// Each source entry ticks a task once (fixed id), so two devices or a reload can't count it twice.
+function swalathTasks() { return tasks.filter(t => t && SWALATH_RE.test(t.title || '') && t.type !== 'once'); }
+function isSwalathSource(h) {
+    if (!h || h.category !== 'deen') return false;
+    if (h.actionType === 'deen_swalath') return true;
+    return h.actionType === 'complete' && String(h.taskId || '').startsWith('dhikr-') && SWALATH_RE.test(h.title || '');
+}
+function feedSwalathTasks() {
+    const list = swalathTasks(); if (!list.length) return 0;
+    const todayKey = toDateKey(Date.now());
+    const sources = activityHistory.filter(h => isSwalathSource(h) && !isDeleted(h.id) && (h.fulfilledDateKey || toDateKey(h.timestamp)) === todayKey).sort((a, b) => a.timestamp - b.timestamp);
+    let made = 0;
+    for (const t of list) {
+        if (typeof isTaskActiveOn === 'function' && t.type === 'daily' && !isTaskActiveOn(t, new Date())) continue;
+        for (const src of sources) {
+            const id = `sw-${src.id}-${t.id}`;
+            if (isDeleted(id) || activityHistory.some(h => h.id === id)) continue;
+            const st = getTaskStatus(t), target = t.baseTarget || 1, done = st.doneAmt != null ? st.doneAmt : (st.isDone ? target : 0);
+            if (st.isDone) break;
+            const amt = Number(src.amount) || 0; if (amt <= 0) continue;
+            const credit = target > 1 ? Math.min(amt, Math.max(0, target - done)) : 1;
+            if (credit <= 0) break;
+            const log = { id, taskId: t.id, category: 'tasks', taskType: t.type, timestamp: src.timestamp, fulfilledDateKey: todayKey, title: 'Completed: ' + t.title, actionType: 'complete', amount: credit, note: 'From swalath logged in Deen', auto: 'swalath', linkedLogId: src.id };
+            activityHistory.push(log); syncToGoogleSheets(log);
+            t.currentTarget = Math.max(0, (t.currentTarget || 0) - credit);
+            t.lastCompletedDay = new Date().toDateString();
+            made++;
+        }
+    }
+    if (made) showToast(`Daily Swalath task updated`, '📿');
+    return made;
+}
+// Undoing a swalath entry also takes back the task tick it made.
+function undoLinkedTicks(sourceId) {
+    for (const h of activityHistory.filter(x => x.linkedLogId === sourceId)) {
+        const t = tasks.find(x => x.id === h.taskId);
+        if (t) { t.currentTarget = (t.currentTarget || 0) + (Number(h.amount) || 1); t.isCompleted = false; }
+        syncToGoogleSheets({ actionType: 'undo', id: h.id });
+        markDeleted(h.id);
+    }
+    activityHistory = activityHistory.filter(x => x.linkedLogId !== sourceId);
+}
+// Test hook (read-only): today's state of a task and the Swalath counters.
+window.__swalathState = (id) => {
+    const t = tasks.find(x => x.id === id); const s = t ? getTaskStatus(t) : {};
+    return { done: s.doneAmt, isDone: !!s.isDone, hist: activityHistory.length, dhikr: (deenData.dhikr || []).map(d => d.current), today: (dailyDeenMap()[toDateKey(Date.now())] || {}).swalath || 0 };
+};

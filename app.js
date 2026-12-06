@@ -8240,6 +8240,7 @@ function renderQuranHome() {
         const sl = surahList && surahList[q.s - 1];
         const set = quranPins().filter(p => p.s);
         cont.innerHTML = `<button class="open-reader-cta" onclick="openQuran(${q.s}, ${q.a})"><svg class="icon"><use href="#i-quran"/></svg><span><b>${q.opened ? 'Continue reading' : 'Start reading'}</b><small>Where you last had it open: ${sl ? `${escapeHTML(sl.englishName)} · ayah ${q.a}` : `Surah ${q.s} · ayah ${q.a}`}</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>
+            ${q.played ? `<button class="pin-row" onclick="continueListening()"><span class="pin-dot">▶</span><span class="pin-info"><b>Continue listening</b><small>Last recited: ${escapeHTML(surahNm(q.played.s))} ${q.played.s}:${q.played.a} · ${markAge(q.played.at)}</small></span><span class="pin-go">Play ›</span></button>` : ''}
             <div class="pin-list">${quranPins().map(pinRow).join('')}</div>
             ${set.length ? '' : `<div class="field-hint" style="margin:6px 2px 0;">Tap 📍 in the reader to pin the ayah you stopped at. Each pin keeps its own place: for example your daily reading, your khatm and your study.</div>`}`;
     }
@@ -8587,6 +8588,8 @@ function revealElement(el) {
 }
 function onPageShown() {
     hideSelTools(true);
+    closeAyahBar();
+    if (readerMode === 'quran' && qState) { showPlayedMark(); checkMilestonesOnPage(); }
     const on = elementsOnPage();
     const first = on[0];
     if (readerMode === 'quran' && qState && first) { const Q = rd().quran, ns = Number(first.dataset.s), na = Number(first.dataset.a); if (Q.s !== ns || Q.a !== na) { Q.s = ns; Q.a = na; Q.at = Date.now(); savePlaceSoon(); } }
@@ -8725,6 +8728,8 @@ function markPageReadLater() { clearTimeout(markLaterT); markLaterT = setTimeout
     stage.addEventListener('pointerdown', e => { lastPointer = e.pointerType || 'touch'; }, { passive: true });
     stage.addEventListener('click', e => {
         if (swiped) { swiped = false; return; }
+        if (Date.now() - ayahPressAt < 700) return; // the finger lifting after a long press on an ayah
+        if (ayahBar.el) { closeAyahBar(); return; }
         if (e.target.closest('button, a, select, input, .q-end, .reader-tips, .dict-card, .sel-tools')) return;
         // With a mouse the outer edges turn the page at once (there's no swiping on a PC).
         // On touch screens pages turn only by swiping, so a tap anywhere is free for the bars and meanings.
@@ -8895,6 +8900,8 @@ function playCurrentAyah() {
     const el = $r('ay-' + recite.a);
     if (el && recite.s === (qState && qState.s)) { el.classList.add('playing'); revealElement(el); }
     setPlayIcon(true); renderReaderStatus();
+    rd().quran.played = { s: recite.s, a: recite.a, at: Date.now() }; savePlaceSoon(); showPlayedMark();
+    milestoneAt(recite.s, recite.a, true);
     if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: 'Quran recitation', album: 'Quran' }); } catch (e) { }
 }
 function toggleRecitation() {
@@ -9010,22 +9017,33 @@ function currentSelectionInfo() {
 }
 // Text is selected on purpose only by a long press (touch) or by dragging with the mouse.
 // Anything else (a quick tap, a double tap, a brush of the finger) is cleared straight away.
-let longPressAt = 0, mouseDragAt = 0, selIntent = false;
+let longPressAt = 0, mouseDragAt = 0, selIntent = false, ayahPressAt = 0;
 (function watchSelectIntent() {
     const body = document.getElementById('reader-body'); if (!body) return;
     let t = 0, sx = 0, sy = 0, md = null;
     body.addEventListener('touchstart', e => {
         clearTimeout(t); if (e.touches.length !== 1) return;
         sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-        t = setTimeout(() => { longPressAt = Date.now(); }, 380);
+        const ay = readerMode === 'quran' ? e.target.closest('#page-flow [data-src="quran"]') : null;
+        t = setTimeout(() => { if (ay) { ayahPressAt = Date.now(); openAyahBar(ay); } else longPressAt = Date.now(); }, ay ? 450 : 380);
     }, { passive: true });
     body.addEventListener('touchmove', e => { const p = e.touches[0]; if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(t); }, { passive: true });
     body.addEventListener('touchend', () => clearTimeout(t), { passive: true });
     body.addEventListener('touchcancel', () => clearTimeout(t), { passive: true });
-    body.addEventListener('mousedown', e => { if (e.button === 0) md = { x: e.clientX, y: e.clientY }; });
+    let mt = 0;
+    body.addEventListener('mousedown', e => {
+        if (e.button !== 0) return; md = { x: e.clientX, y: e.clientY };
+        const ay = readerMode === 'quran' ? e.target.closest('#page-flow [data-src="quran"]') : null;
+        clearTimeout(mt); if (ay) mt = setTimeout(() => { if (md && Date.now() - mouseDragAt > 400) { ayahPressAt = Date.now(); openAyahBar(ay); } }, 500);
+    });
+    document.addEventListener('mouseup', () => clearTimeout(mt));
     document.addEventListener('mousemove', e => { if (md && Math.hypot(e.clientX - md.x, e.clientY - md.y) > 5) mouseDragAt = Date.now(); });
     document.addEventListener('mouseup', () => { md = null; });
-    body.addEventListener('contextmenu', e => { if (matchMedia('(pointer: coarse)').matches) longPressAt = Date.now(); });
+    body.addEventListener('contextmenu', e => {
+        const ay = readerMode === 'quran' ? e.target.closest('#page-flow [data-src="quran"]') : null;
+        if (ay) { e.preventDefault(); if (Date.now() - ayahPressAt > 600) { ayahPressAt = Date.now(); openAyahBar(ay); } return; }
+        if (matchMedia('(pointer: coarse)').matches) longPressAt = Date.now();
+    });
 })();
 document.addEventListener('selectionchange', () => {
     if (!isReaderOpen()) return;
@@ -9356,7 +9374,7 @@ function stopRecitation() {
     const au = document.getElementById('reader-audio'); if (au) { au.pause(); }
     document.querySelectorAll('#reader-body .playing').forEach(x => x.classList.remove('playing'));
     setPlayIcon(false);
-    if (isReaderOpen() && readerMode === 'quran') renderReaderStatus();
+    if (isReaderOpen() && readerMode === 'quran') { renderReaderStatus(); showPlayedMark(); if (rd().quran.played) saveData(); }
 }
 function setPlayIcon(on) { const b = document.getElementById('reader-play'); if (b) b.innerHTML = `<svg class="icon"><use href="#i-${on ? 'pause' : 'play'}"/></svg>`; }
 
@@ -10704,3 +10722,133 @@ function lockPageZoom(on) {
     m.setAttribute('content', on ? VIEWPORT_NORMAL + ', maximum-scale=1.0, user-scalable=no' : VIEWPORT_NORMAL);
     if (on) { try { window.scrollTo(0, 0); } catch (e) { } }
 }
+
+// ---------- Ayah action bar: long-press an ayah to select all of it ----------
+const ayahBar = { el: null, s: 0, a: 0 };
+function openAyahBar(el) {
+    if (!el || !qState) return;
+    try { window.getSelection().removeAllRanges(); } catch (e) { }
+    hideSelTools(true); $r('dict-card').hidden = true;
+    closeAyahBar();
+    const s = Number(el.dataset.s), a = Number(el.dataset.a);
+    ayahBar.el = el; ayahBar.s = s; ayahBar.a = a;
+    el.classList.add('ay-picked');
+    const bm = rd().bookmarks.some(b => b.type === 'quran' && b.s === s && b.a === a);
+    const bar = $r('ayah-bar');
+    bar.innerHTML = `<div class="ab-ref">${escapeHTML(quranLabel(s, a))}</div><div class="ab-row">
+        <button onclick="ayahAction('play')" aria-label="Play from here"><span>▶</span><small>Play</small></button>
+        <button onclick="ayahAction('bookmark')" class="${bm ? 'on' : ''}" aria-label="Bookmark"><span>🔖</span><small>${bm ? 'Saved' : 'Bookmark'}</small></button>
+        <button onclick="ayahAction('pin')" aria-label="Pin"><span>📍</span><small>Pin</small></button>
+        <button onclick="ayahAction('meaning')" aria-label="Meaning"><span>📖</span><small>Meaning</small></button>
+        <button onclick="ayahAction('share')" aria-label="Share"><span>↗</span><small>Share</small></button>
+        <button onclick="ayahAction('web')" aria-label="Search the web"><span>🌐</span><small>Web</small></button>
+        <button onclick="ayahAction('copy')" aria-label="Copy"><span>⧉</span><small>Copy</small></button>
+        <button onclick="ayahAction('highlight')" aria-label="Highlight"><span>🖍</span><small>Highlight</small></button>
+        <button onclick="ayahAction('note')" aria-label="Note"><span>📝</span><small>Note</small></button>
+        <button onclick="ayahAction('ai')" aria-label="Ask Gemini"><span>✨</span><small>${escapeHTML(siteLabel(ayahText(a)))}</small></button>
+    </div>`;
+    bar.hidden = false;
+    // above the ayah if there's room, otherwise below it
+    const rects = [...el.getClientRects()].filter(r => r.width > 2), stage = $r('reader-stage').getBoundingClientRect();
+    const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+    const bh = bar.offsetHeight, y = top - bh - 10 > stage.top + 4 ? top - bh - 10 : Math.min(bottom + 10, stage.bottom - bh - 4);
+    bar.style.top = Math.max(stage.top + 4, y) + 'px';
+    bar.classList.toggle('below', !(top - bh - 10 > stage.top + 4));
+    if (typeof triggerHaptic === 'function') triggerHaptic(12);
+}
+function closeAyahBar() {
+    document.querySelectorAll('#page-flow .ay-picked').forEach(x => x.classList.remove('ay-picked'));
+    ayahBar.el = null;
+    const bar = $r('ayah-bar'); if (bar) bar.hidden = true;
+}
+function ayahText(a) { const x = ayahObj(a); return x ? x.ar : ''; }
+async function ayahTranslation(s, a) {
+    const x = qState && qState.s === s ? ayahObj(a) : null;
+    if (x && x.tr) return x.tr;
+    const ed = rd().quran.lastTr || rd().quran.tr || 'en.sahih';
+    try { const d = await getJSON(`${QURAN_API}/ayah/${s}:${a}/${ed}`); return (d && d.text) || ''; } catch (e) { return ''; }
+}
+async function ayahAction(kind) {
+    const { s, a, el } = ayahBar; if (!s) return;
+    const ar = ayahText(a), label = quranLabel(s, a);
+    if (kind !== 'meaning') closeAyahBar();
+    if (kind === 'play') playFrom(a);
+    else if (kind === 'bookmark') toggleQuranBookmark(s, a);
+    else if (kind === 'pin') openLastReadPicker(s, a);
+    else if (kind === 'copy') copyText(`${ar}\n\n— ${label}`);
+    else if (kind === 'web') window.open(`https://www.google.com/search?q=${encodeURIComponent(`Quran ${s}:${a} tafsir meaning`)}`, '_blank', 'noopener');
+    else if (kind === 'highlight') { if (el) { const host = $r('ay-' + a); const q = host && (host.querySelector('.ar') || host).textContent.replace(/\s+/g, ' ').trim(); if (host && q) { addHighlight(host, q.slice(0, 600), rv().hlColor || 'yellow'); applyHighlights(); showToast('Ayah highlighted', '🖍'); } } }
+    else if (kind === 'note') openReadNote({ quote: ar, src: { type: 'quran', s, a }, label, color: 'yellow' });
+    else if (kind === 'ai') openAiAsk({ text: ar, src: { type: 'quran', s, a }, label });
+    else if (kind === 'share') {
+        const tr = await ayahTranslation(s, a);
+        const text = `${ar}\n\n${tr ? tr + '\n\n' : ''}— ${label}`;
+        if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+        copyText(text); showToast('Ayah copied: paste it to share', '↗');
+    }
+    else if (kind === 'meaning') {
+        const bar = $r('ayah-bar'); const rect = bar.getBoundingClientRect();
+        closeAyahBar();
+        const card = $r('dict-card');
+        card.classList.add('wide'); card.hidden = false; card.dataset.kind = 'word';
+        card.innerHTML = `<div class="dc-quote" dir="rtl" lang="ar" style="font-family:'Amiri Quran','Amiri',serif;font-style:normal;font-size:19px;line-height:1.9;">${escapeHTML(ar)}</div><div class="dc-sent"><span class="muted">Getting the meaning…</span></div>
+            <div class="dc-links"><a href="https://quran.com/${s}:${a}/tafsirs" target="_blank" rel="noopener">Tafsir ↗</a><a href="https://quran.com/${s}/${a}" target="_blank" rel="noopener">Word by word ↗</a><a href="#" onclick="openAiAsk({ text: ${escapeHTML(JSON.stringify(ar))}, src: { type: 'quran', s: ${s}, a: ${a} }, label: ${escapeHTML(JSON.stringify(label))} }); document.getElementById('dict-card').hidden = true; return false;">✨ Ask ${escapeHTML(siteLabel(ar))}</a></div>`;
+        placeCard(card, rect);
+        const tr = await ayahTranslation(s, a);
+        const box = card.querySelector('.dc-sent'); if (!box) return;
+        box.innerHTML = tr ? `<div class="dc-src">${escapeHTML(label)}</div><div dir="auto">${escapeHTML(tr)}</div>` : `<span class="muted">Couldn't get the translation (no internet?). Try Tafsir.</span>`;
+        placeCard(card, rect);
+    }
+}
+Object.assign(window, { ayahAction, closeAyahBar });
+
+// ---------- Last ayah recited ----------
+function showPlayedMark() {
+    document.querySelectorAll('#page-flow .last-played').forEach(x => x.classList.remove('last-played'));
+    const p = rd().quran.played;
+    if (!p || !qState || p.s !== qState.s) return;
+    const el = $r('ay-' + p.a); if (el && !el.classList.contains('playing')) el.classList.add('last-played');
+}
+async function continueListening() {
+    const p = rd().quran.played; if (!p) return;
+    await openQuran(p.s, p.a);
+    playFrom(p.a);
+}
+window.continueListening = continueListening;
+
+// ---------- Juz / Hizb / quarter notices ----------
+const milestoneSeen = { read: new Set(), recite: new Set() };
+let milestoneT = 0;
+function quarterInfo(i) { // i = 0..239
+    const hizb = Math.floor(i / 4) + 1, part = i % 4, juz = Math.floor(i / 8) + 1;
+    const arNum = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+    if (i % 8 === 0) return { en: `Juz ${juz} begins · Hizb ${hizb}`, ar: `الجزء ${arNum(juz)}`, big: true };
+    if (part === 0) return { en: `Hizb ${hizb} begins · Juz ${juz}`, ar: `الحزب ${arNum(hizb)}` };
+    return { en: `${['', '¼', '½', '¾'][part]} of Hizb ${hizb}`, ar: `${['', 'ربع', 'نصف', 'ثلاثة أرباع'][part]} الحزب ${arNum(hizb)}` };
+}
+async function milestoneAt(s, a, recitation) {
+    const meta = quranMeta || await loadQuranMeta(); if (!meta || !qState || qState.s !== s) return;
+    const x = ayahObj(a); if (!x) return;
+    const i = meta.q.indexOf(x.g); if (i < 0) return;
+    const seen = recitation ? milestoneSeen.recite : milestoneSeen.read;
+    if (seen.has(i)) return; seen.add(i);
+    if (recitation) milestoneSeen.read.add(i);
+    showMilestone(quarterInfo(i));
+}
+// While reading: the first time a page shows the start of a quarter (going forward).
+let lastMilestonePage = { s: 0, page: -1 };
+function checkMilestonesOnPage() {
+    if (!qState || recite.playing) return;
+    const fwd = qState.s > lastMilestonePage.s || (qState.s === lastMilestonePage.s && pager.page > lastMilestonePage.page);
+    lastMilestonePage = { s: qState.s, page: pager.page };
+    if (!fwd) return;
+    for (const el of elementsOnPage()) if (el.dataset.src === 'quran') milestoneAt(Number(el.dataset.s), Number(el.dataset.a), false);
+}
+function showMilestone(m) {
+    const el = $r('reader-milestone'); if (!el || !isReaderOpen()) return;
+    el.innerHTML = `<b>${escapeHTML(m.en)}</b><span dir="rtl" lang="ar">${escapeHTML(m.ar)}</span>`;
+    el.classList.toggle('big', !!m.big);
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(milestoneT); milestoneT = setTimeout(() => el.classList.remove('show'), 3500);
+}
+window.openAyahBar = openAyahBar; // for tests too

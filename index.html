@@ -1337,7 +1337,9 @@
     </div>
     <div class="reader-foot" id="reader-foot"></div>
     <div class="dict-card" id="dict-card" hidden onmousedown="if(!event.target.closest('a')) event.preventDefault()"></div>
-    <div class="sel-tools" id="sel-tools" style="display:none;">
+    <div class="ayah-bar" id="ayah-bar" hidden></div>
+        <div class="reader-milestone" id="reader-milestone" aria-live="polite"></div>
+        <div class="sel-tools" id="sel-tools" style="display:none;">
         <div class="st-colors">
             <button class="sw sw-yellow" onclick="selAction('hl-yellow')" aria-label="Highlight yellow"></button>
             <button class="sw sw-blue" onclick="selAction('hl-blue')" aria-label="Highlight blue"></button>

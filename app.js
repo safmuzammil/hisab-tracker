@@ -9355,9 +9355,11 @@ function showWordCard(el) {
     card.hidden = false; card.dataset.kind = 'word';
     card.innerHTML = `<div class="dc-word dc-ar" dir="rtl" lang="ar">${escapeHTML(wd.t)}</div>
         ${wd.tl ? `<div class="dc-ph">${escapeHTML(wd.tl)}</div>` : ''}
-        <div class="dc-def" dir="auto" style="font-size:15px;"><b>${escapeHTML(wd.m || '—')}</b></div>
+        <div class="dc-simple qw-ar" dir="rtl" lang="ar"><div class="muted" style="font-size:13px;">…</div></div>
+        <div class="dc-def qw-en" dir="auto" style="font-size:13.5px;"><span class="dc-src">English: </span>${escapeHTML(wd.m || '—')}</div>
         <div class="dc-src">${escapeHTML(quranLabel(s, a))} · word ${i + 1}</div>
-        <div class="dc-links"><a href="https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(wd.t)}/" target="_blank" rel="noopener">Dictionary ↗</a><a href="https://quran.com/${s}:${a}" target="_blank" rel="noopener">Word by word ↗</a><a href="#" onclick="askAiWord(${s}, ${a}, ${i}); return false;">Ask AI</a></div>`;
+        <div class="dc-links"><a href="https://www.almaany.com/ar/dict/ar-ar/${encodeURIComponent(String(wd.t).replace(TASHKEEL, ''))}/" target="_blank" rel="noopener">معجم المعاني ↗</a><a href="https://arabiclexicon.hawramani.com/?s=${encodeURIComponent(String(wd.t).replace(TASHKEEL, ''))}" target="_blank" rel="noopener">المعاجم القديمة ↗</a><a href="https://quran.com/${s}:${a}" target="_blank" rel="noopener">Word by word ↗</a><a href="#" onclick="askAiWord(${s}, ${a}, ${i}); return false;">✨ معناها هنا</a></div>`;
+    fillQuranWordArabic(card, wd.t, s, a);
     const r = el.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
     const cw = card.offsetWidth, ch = card.offsetHeight;
     let top = r.bottom + 10; if (top + ch > vh - 10) top = Math.max(56, r.top - ch - 10);
@@ -10076,6 +10078,14 @@ async function lookupWord(word) {
         })()]);
         res.gloss = gloss;
         await simpleAr;
+        if (!res.simple.length) { // no dictionary entry: the Arabic encyclopedia's first lines, in Arabic
+            for (const c of arabicCandidates(w).slice(0, 2)) {
+                try {
+                    const r = await fetch(`https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(c)}`);
+                    if (r.ok) { const j = await r.json(); if (j.extract && j.type !== 'disambiguation') { res.simple = [{ pos: '', t: j.extract.slice(0, 240) + (j.extract.length > 240 ? '…' : '') }]; res.simpleSrc = 'ويكيبيديا'; break; } }
+                } catch (e) { }
+            }
+        }
     } else if (w.split(/\s+/).length === 1) {
         for (const c of [w, ...simpleStems(w)]) { const d = await simpleEnglishDefs(c); if (d) { res.simple = d.defs; res.simpleSrc = 'Simple English Wiktionary' + (d.word !== w ? ` · ${d.word}` : '') ; res.note = d.note || ''; break; } }
         try {
@@ -10119,11 +10129,12 @@ async function showLookupCard(word, rect, ctx) {
     lookCtx = Object.assign({ word: w, sentence: '', src: null, label: '' }, ctx || {});
     card.classList.remove('wide');
     card.hidden = false; card.dataset.kind = lookCtx.fromSelection ? 'sel' : 'word'; // a selection's card goes when the selection does
-    const links = `<a href="${ar ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w.replace(TASHKEEL, ''))}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + w)}`}" target="_blank" rel="noopener">Dictionary ↗</a>${lookCtx.sentence && (ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(lookCtx.sentence)) ? `<a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a>` : ''}<a href="#" onclick="askAboutWord(); return false;">✨ Ask ${escapeHTML(siteLabel(lookCtx.sentence || lookCtx.word))}</a>`;
+    const links = ar ? arabicLookLinks(w) : `<a href="${ar ? `https://www.almaany.com/en/dict/ar-en/${encodeURIComponent(w.replace(TASHKEEL, ''))}/` : `https://www.google.com/search?q=${encodeURIComponent('define ' + w)}`}" target="_blank" rel="noopener">Dictionary ↗</a>${lookCtx.sentence && (ar || !/^[\x00-\x7F’‘“”—–…]*$/.test(lookCtx.sentence)) ? `<a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a>` : ''}<a href="#" onclick="askAboutWord(); return false;">✨ Ask ${escapeHTML(siteLabel(lookCtx.sentence || lookCtx.word))}</a>`;
     card.innerHTML = `<div class="dc-word${ar ? ' dc-arw' : ''}" dir="auto">${escapeHTML(w)}</div><div class="dc-body muted">Looking up…</div><div class="dc-sent" hidden></div><div class="dc-links">${links}</div>`;
     placeCard(card, rect);
     const res = await lookupWord(w);
     if (card.hidden || lookCtx.word !== w) return;
+    if (ar) { card.querySelector('.dc-body').outerHTML = arabicLookBody(res); placeCard(card, rect); return; }
     const simple = res.simple && res.simple.length ? `<div class="dc-simple" dir="${ar ? 'rtl' : 'auto'}" ${ar ? 'lang="ar"' : ''}>${res.simple.map(d => `<div class="dc-def">${d.pos && !ar ? `<i>${escapeHTML(d.pos.toLowerCase())}</i> ` : ''}${escapeHTML(d.t)}</div>`).join('')}<div class="dc-src">${escapeHTML(res.simpleSrc)}</div></div>` : '';
     const body = (res.ph ? `<div class="dc-ph">${escapeHTML(res.ph)}</div>` : '')
         + simple
@@ -10227,7 +10238,7 @@ function openAiAsk(o) {
     add('sel', o.word ? 'Sentence' : 'Selected', sel);
     add('sentence', 'Sentence', o.sentence);
     add('para', o.src && o.src.type === 'quran' ? 'Whole ayah' : 'Paragraph', o.para);
-    aiAsk = { scopes, scope: scopes.find(s => s.k === 'sel') ? 'sel' : (scopes[0] || {}).k, task: o.word ? 'word' : 'detail', src: o.src, label: o.label, word: o.word };
+    aiAsk = { scopes, scope: o.word && scopes.find(s => s.k === 'word') ? 'word' : scopes.find(s => s.k === 'sel') ? 'sel' : (scopes[0] || {}).k, task: o.word ? 'word' : 'detail', src: o.src, label: o.label, word: o.word };
     $r('ai-ask-q').value = '';
     renderAiAsk();
     try { window.getSelection().removeAllRanges(); } catch (e) { }
@@ -10244,7 +10255,7 @@ function renderAiAsk() {
     $r('ai-ask-text').dir = 'auto';
     $r('ai-ask-src').innerText = aiAsk.label || '';
     const tasks = [['detail', 'Explain in detail'], ...(ar ? [['simple-ar', 'عربي مبسط · Simple Arabic']] : []), ['simple', 'Simple English'], ...(ar ? [['translate', 'Translate'], ['words', 'Word by word']] : [['words', 'Hard words']])];
-    if (aiAsk.scope === 'word') tasks.unshift(['word', 'This word']);
+    if (aiAsk.scope === 'word') tasks.unshift(['word', ar ? 'معنى الكلمة · This word' : 'This word']);
     if (!tasks.some(x => x[0] === aiAsk.task)) aiAsk.task = tasks[0][0];
     $r('ai-ask-tasks').innerHTML = tasks.map(([k, l]) => `<button class="filter-pill ${k === aiAsk.task ? 'active' : ''}" onclick="setAiTask('${k}')">${l}</button>`).join('');
     $r('ai-ask-tasks-wrap').style.display = gem ? 'none' : '';
@@ -10282,7 +10293,8 @@ function aiPrompt() {
     const block = `\n\n"""\n${t}\n"""`;
     if (own) return `I'm reading ${where}. ${own}${block}`;
     switch (aiAsk.task) {
-        case 'word': return `I'm reading ${where}. Explain the word "${aiAsk.word}"${ar ? ': its root, its meaning here, and how it is used' : ': its meaning here, in simple English, with an example'}. It appears in this sentence:\n\n"""\n${(aiAsk.scopes.find(s => s.k !== 'word') || {}).t || t}\n"""`;
+        case 'word': if (ar) return `أقرأ ${where}. ما معنى كلمة «${aiAsk.word}» في هذه الجملة؟ اذكر جذرها، ومعناها في هذا السياق بالعربية المبسطة، ومرادفًا لها، ومثالًا قصيرًا. الجملة:\n\n"""\n${(aiAsk.scopes.find(s => s.k !== 'word') || {}).t || t}\n"""`;
+            return `I'm reading ${where}. Explain the word "${aiAsk.word}"${ar ? ': its root, its meaning here, and how it is used' : ': its meaning here, in simple English, with an example'}. It appears in this sentence:\n\n"""\n${(aiAsk.scopes.find(s => s.k !== 'word') || {}).t || t}\n"""`;
         case 'simple-ar': return `أقرأ ${where}. اشرح هذا النص بلغة عربية سهلة ومبسطة، في جمل قصيرة واضحة يفهمها المبتدئ، مع بيان معاني الكلمات الصعبة.${block}`;
         case 'simple': return `I'm reading ${where}. ${ar ? 'Translate this into English and then explain' : 'Explain'} it in simple, plain English, in a few short sentences that a beginner can follow. Avoid difficult words.${block}`;
         case 'translate': return `Translate this from ${where} into clear English. Then list the difficult words with their meanings.${block}`;
@@ -11136,3 +11148,38 @@ function sendToNotebookLM(t, label) {
     showToast('Copied. In NotebookLM: open a notebook → Add source → Copied text → paste', '📒');
 }
 Object.assign(window, { shareQuote, sendToNotebookLM });
+
+// ---------- Arabic words: the meaning in Arabic ----------
+function arabicLookLinks(w) {
+    const plain = encodeURIComponent(w.replace(TASHKEEL, ''));
+    return `<a href="https://www.almaany.com/ar/dict/ar-ar/${plain}/" target="_blank" rel="noopener">معجم المعاني ↗</a>`
+        + `<a href="https://arabiclexicon.hawramani.com/?s=${plain}" target="_blank" rel="noopener" title="لسان العرب، القاموس المحيط، تاج العروس وغيرها">المعاجم القديمة ↗</a>`
+        + `<a href="#" onclick="askAboutWord(); return false;">✨ معناها هنا</a>`
+        + `<a href="#" onclick="lookShowEnglish(this); return false;">English</a>`;
+}
+function arabicLookBody(res) {
+    const ar = (res.simple || []).map(d => `<div class="dc-def">${escapeHTML(d.t)}</div>`).join('');
+    const en = [res.gloss ? `<div class="dc-gloss">${escapeHTML(res.gloss)}</div>` : '', ...(res.defs || []).slice(0, 2).map(d => `<div class="dc-def" dir="auto">${escapeHTML(d.t)}</div>`)].join('');
+    return `<div class="dc-body"><div class="dc-simple" dir="rtl" lang="ar">${ar ? `<div class="dc-src">المعنى</div>${ar}<div class="dc-src">${escapeHTML(res.simpleSrc || '')}</div>` : `<div class="muted">لم أجد معناها في ويكاموس. افتح «معجم المعاني» أو «المعاجم القديمة»، أو اضغط «✨ معناها هنا» لشرحها في سياق الجملة.</div>`}</div>`
+        + `<div class="dc-en" hidden><div class="dc-src">In English</div>${en || '<div class="muted">No English meaning found.</div>'}${lookCtx && lookCtx.sentence ? `<div class="dc-links"><a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a></div>` : ''}</div></div>`;
+}
+function lookShowEnglish(a) { const box = $r('dict-card').querySelector('.dc-en'); if (!box) return; box.hidden = !box.hidden; a.textContent = box.hidden ? 'English' : 'عربي فقط'; placeCard($r('dict-card'), null); }
+window.lookShowEnglish = lookShowEnglish;
+
+// Quran word card: the meaning in Arabic (dictionary) and the ayah's التفسير الميسر.
+const muyassarCache = new Map();
+async function muyassar(s, a) {
+    const k = s + ':' + a; if (muyassarCache.has(k)) return muyassarCache.get(k);
+    let t = '';
+    try { const d = await getJSON(`${QURAN_API}/ayah/${s}:${a}/ar.muyassar`); t = (d && d.text) || ''; } catch (e) { }
+    muyassarCache.set(k, t); return t;
+}
+async function fillQuranWordArabic(card, word, s, a) {
+    const [res, tf] = await Promise.all([lookupWord(String(word)).catch(() => ({ simple: [] })), muyassar(s, a)]);
+    const box = card.querySelector('.qw-ar'); if (!box || card.hidden) return;
+    const defs = (res.simple || []).slice(0, 2).map(d => `<div class="dc-def">${escapeHTML(d.t)}</div>`).join('');
+    box.innerHTML = (defs ? `<div class="dc-src">المعنى</div>${defs}` : '')
+        + (tf ? `<div class="dc-src">التفسير الميسر للآية</div><div class="dc-def qw-tf">${escapeHTML(tf.length > 320 ? tf.slice(0, 320) + '…' : tf)}</div>` : '')
+        || `<div class="muted" style="font-size:13px;">افتح «معجم المعاني» أو اضغط «✨ معناها هنا».</div>`;
+    const r = card.getBoundingClientRect(); if (r.bottom > window.innerHeight - 8) card.style.top = Math.max(56, window.innerHeight - card.offsetHeight - 8) + 'px';
+}

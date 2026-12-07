@@ -549,12 +549,14 @@
         <div class="read-view" data-rview="library">
             <div class="card">
                 <div class="card-head"><h3>Add a book</h3></div>
-                <div class="field-hint" style="margin-top:0;">Arabic or English: EPUB, PDF, Word (.docx, .doc), TXT, HTML or Markdown, a Google Docs link, or pasted text. Books are saved on this device; put up to 5 online (☁) to read them on your phone and PC. Your place, bookmarks and notes always sync.</div>
+                <div class="field-hint" style="margin-top:0;">Arabic or English: EPUB, PDF, Word (.docx, .doc), TXT, HTML or Markdown, a Google Docs link, pasted text, or a book file from the Islamic Library app (المكتبة الإسلامية, .sqlite). Books are saved on this device; put up to 5 online (☁) to read them on your phone and PC. Your place, bookmarks and notes always sync.</div>
                 <div class="add-book-row">
                     <label class="btn-like" for="book-file"><svg class="icon icon-sm"><use href="#i-upload"/></svg>Choose a file</label>
                     <input type="file" id="book-file" accept=".epub,.pdf,.docx,.doc,.txt,.md,.markdown,.html,.htm,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain,text/html" onchange="importBookFile(this)" hidden>
                     <button class="btn-secondary" onclick="openGdocImport()" style="margin:0;">Google Docs link</button>
                     <button class="btn-secondary" onclick="openPasteBook()" style="margin:0;">Paste text</button>
+                    <label class="btn-secondary btn-like-2" for="shamela-file" style="margin:0;">📚 Islamic Library book (.sqlite)</label>
+                    <input type="file" id="shamela-file" onchange="importBookFile(this)" hidden>
                 </div>
                 <div class="field-hint" id="book-import-status"></div>
             </div>

@@ -8699,10 +8699,21 @@ function renderReaderFoot() {
         <input type="range" class="rf-scrub" min="1" max="${n}" value="${bState.ch + 1}" ${pager.rtl ? 'dir="rtl"' : ''} oninput="scanScrubTo(Number(this.value) - 1)" onchange="scanGo(Number(this.value) - 1)" aria-label="Page">
         <div class="rf-row"><label class="rf-goto">Page <input type="number" min="1" max="${n}" value="${bState.ch + 1}" onchange="scanGo(Number(this.value) - 1)" aria-label="Go to page"> of ${n}</label>
         ${bState.ch >= n - 1 ? `<button class="rf-log" onclick="markBookFinished()">I finished this book</button>` : ''}</div>`;
+    } else if (readerMode === 'book' && bState && (bState.book.toc || bState.book.chapters.length > 300)) {
+        const bk = bState.book, n = bk.chapters.length;
+        f.innerHTML = `${tools}
+        <input type="range" class="rf-scrub" min="1" max="${n}" value="${bState.ch + 1}" dir="rtl" onchange="renderBookChapter(Number(this.value) - 1, 0)" aria-label="Book page">
+        <div class="rf-row">
+            <button class="rf-log" onclick="openBookToc()">☰ ${bk.toc ? 'الفهرس · Contents' : 'Chapters'}</button>
+            ${bk.pagesBook ? `<button class="rf-tool" onclick="openBookGoto()" aria-label="Go to page" title="Go to a volume and page">ص #</button>` : ''}
+            ${bk.lang === 'ar' ? `<button class="rf-tool rf-ar ${rv().noTashkeel ? '' : 'on'}" onclick="toggleTashkeel()" aria-label="Tashkeel" title="Show or hide tashkeel (harakat)">${rv().noTashkeel ? 'ع' : 'عَ'}</button>` : ''}
+            <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
+        </div>`;
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters;
         f.innerHTML = `${tools}${scrub}<div class="rf-row">
             <select class="rf-chapters" onchange="renderBookChapter(Number(this.value), 0)" aria-label="Go to chapter">${ch.map((x, i) => `<option value="${i}" ${i === bState.ch ? 'selected' : ''}>${i + 1}. ${escapeHTML((x.title || 'Part ' + (i + 1)).slice(0, 60))}</option>`).join('')}</select>
+            ${bState.book.lang === 'ar' ? `<button class="rf-tool rf-ar ${rv().noTashkeel ? '' : 'on'}" onclick="toggleTashkeel()" aria-label="Tashkeel" title="Show or hide tashkeel (harakat)">${rv().noTashkeel ? 'ع' : 'عَ'}</button>` : ''}
             <button class="btn-icon" onclick="openBookFind()" aria-label="Search in this book"><svg class="icon"><use href="#i-search"/></svg></button>
         </div>`;
     }
@@ -8929,10 +8940,14 @@ function renderBookChapter(ch, p, atEnd) {
     bState.ch = ch;
     const c = book.chapters[ch], rtl = book.lang === 'ar';
     $r('reader-title').innerText = book.title;
-    $r('reader-sub').innerText = `${c.title ? c.title + ' · ' : ''}${ch + 1} of ${book.chapters.length}`;
+    $r('reader-sub').innerText = book.pagesBook ? `${tocTitleFor(book, ch) ? tocTitleFor(book, ch) + ' · ' : ''}${c.title}` : `${c.title ? c.title + ' · ' : ''}${ch + 1} of ${book.chapters.length}`;
     const bm = new Set(rd().bookmarks.filter(b => b.bookId === id && b.ch === ch).map(b => b.p));
     flowEl().dir = rtl ? 'rtl' : 'ltr';
-    setFlow(`<div class="book-text ${rtl ? 'ar' : ''}" ${rtl ? 'lang="ar"' : ''}>` + c.blocks.map((b, i) => b.h ? `<h3 class="bk-h${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}">${escapeHTML(b.t)}</h3>` : `<p class="bk-p${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}" dir="auto">${escapeHTML(b.t)}</p>`).join('') + `</div>`
+    const tx = t => bookText(t, rtl);
+    let fnSep = false;
+    setFlow(`<div class="book-text ${rtl ? 'ar' : ''}" ${rtl ? 'lang="ar"' : ''}>` + c.blocks.map((b, i) => b.h ? `<h3 class="bk-h${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}">${tx(b.t)}</h3>`
+        : b.fn ? `${fnSep ? '' : (fnSep = true, '<hr class="bk-fn-sep">')}<p class="bk-p bk-fn${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}" dir="auto">${tx(b.t)}</p>`
+        : `<p class="bk-p${bm.has(i) ? ' bm' : ''}" id="bp-${i}" data-src="book" data-p="${i}" dir="auto">${tx(b.t)}</p>`).join('') + `</div>`
         + `<div class="q-end">${ch < book.chapters.length - 1 ? '' : `<button class="btn-secondary" onclick="markBookFinished()">I finished this book</button>`}</div>`);
     applyHighlights();
     requestAnimationFrame(() => repaginate(p ? $r('bp-' + p) : null, atEnd));
@@ -9559,16 +9574,17 @@ function bookIdFor(title, chapters) {
     const total = chapters.reduce((a, c) => a + c.blocks.reduce((x, b) => x + b.t.length, 0), 0);
     return deenItemId('bk', `${title.trim().toLowerCase()}|${total}|${sample}`);
 }
-async function addBookToLibrary(title, chapters, lang, source) {
+async function addBookToLibrary(title, chapters, lang, source, extra) {
     const words = chapters.reduce((a, c) => a + c.blocks.reduce((x, b) => x + b.t.split(/\s+/).length, 0), 0);
     if (!words) throw new Error('No readable text found in this file.');
     const sample = chapters[0].blocks.slice(0, 30).map(b => b.t).join(' ');
     lang = /^ar/i.test(lang || '') || isArabic(sample) && (sample.match(/[؀-ۿ]/g) || []).length > sample.length * 0.3 ? 'ar' : 'en';
     const id = bookIdFor(title, chapters);
-    await bookPut({ id, title, lang, chapters });
+    if (extra && extra.toc) lang = 'ar';
+    await bookPut(Object.assign({ id, title, lang, chapters }, extra && extra.toc ? { toc: extra.toc, pagesBook: true } : {}));
     const R = rd();
     let meta = R.books.find(b => b.id === id);
-    if (!meta) { meta = { id, title, lang, chapters: chapters.length, words, addedAt: Date.now(), pos: { ch: 0, p: 0 }, source: source || '' }; R.books.unshift(meta); }
+    if (!meta) { meta = { id, title, lang, chapters: chapters.length, words, addedAt: Date.now(), pos: { ch: 0, p: 0 }, source: source || '' }; if (extra && extra.author) meta.author = extra.author; R.books.unshift(meta); }
     localBookIds && localBookIds.add(id);
     saveData();
     return meta;
@@ -9582,6 +9598,17 @@ async function importBookFile(input) {
         const name = file.name.replace(/\.[^.]+$/, '');
         const ext = (file.name.split('.').pop() || '').toLowerCase();
         let res;
+        const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+        const isSqlite = String.fromCharCode(...head).startsWith('SQLite format 3');
+        const isZip = head[0] === 0x50 && head[1] === 0x4b;
+        if (isSqlite || ((ext === 'zip') && isZip)) {
+            st.innerText = `Opening the Islamic Library book ${file.name}…`;
+            res = await parseIslamicLibrary(await file.arrayBuffer());
+            const meta = await addBookToLibrary(res.title || name, res.chapters, 'ar', 'islamic-library', { toc: res.toc, author: res.author, pages: true });
+            st.innerText = `Added "${meta.title}"${res.author ? ' — ' + res.author : ''}: ${res.chapters.length} pages${res.toc.length ? `, ${res.toc.length} headings in the contents (الفهرس)` : ''}.`;
+            offerOnline(meta); renderRead(); return;
+        }
+        if (ext === 'sqlite' || ext === 'db') throw new Error('this is not an Islamic Library book file.');
         if (ext === 'epub' || file.type === 'application/epub+zip') res = await parseEpub(await file.arrayBuffer());
         else if (ext === 'pdf' || file.type === 'application/pdf') {
             const bytes = new Uint8Array(await file.arrayBuffer());
@@ -9743,7 +9770,7 @@ async function putBookOnline(id) {
     if (!book) { showToast('The file for this book is on your other device. Put it online from there.', '📚'); return; }
     onlineBusy.add(id); renderBookList();
     try {
-        const up = book.kind === 'scan' ? await driveUploadBytes(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.pdf`, book.pdf, 'application/pdf', { hisabBookId: id, hisabKind: 'scan' }) : await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.hisab-book.json`, JSON.stringify({ v: 1, id: book.id, title: book.title, lang: book.lang, chapters: book.chapters }), { hisabBookId: id });
+        const up = book.kind === 'scan' ? await driveUploadBytes(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.pdf`, book.pdf, 'application/pdf', { hisabBookId: id, hisabKind: 'scan' }) : await driveUpload(`${meta.title.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 80)}.hisab-book.json`, JSON.stringify(Object.assign({ v: 1, id: book.id, title: book.title, lang: book.lang, chapters: book.chapters }, book.toc ? { toc: book.toc, pagesBook: true } : {})), { hisabBookId: id });
         meta.drive = { id: up.id, at: Date.now(), size: Number(up.size) || 0 };
         saveData(); showToast(`"${meta.title}" is online. It opens on your phone and PC.`, '☁️');
     } catch (e) { driveFail(e, 'Couldn\'t put it online'); }
@@ -9778,7 +9805,7 @@ async function downloadOnlineBook(meta) {
     }
     const data = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${meta.drive.id}?alt=media`)).json();
     if (!data || !Array.isArray(data.chapters)) throw new Error('The online copy is damaged.');
-    await bookPut({ id: meta.id, title: data.title || meta.title, lang: data.lang || meta.lang, chapters: data.chapters });
+    await bookPut(Object.assign({ id: meta.id, title: data.title || meta.title, lang: data.lang || meta.lang, chapters: data.chapters }, Array.isArray(data.toc) ? { toc: data.toc, pagesBook: true } : {}));
     localBookIds && localBookIds.add(meta.id);
     if (st) st.innerText = '';
     return bookGet(meta.id);
@@ -10961,3 +10988,126 @@ function markPinnedHizbs(panel, j, places) {
     });
 }
 window.__pinPlaces = () => pinPlaces(quranMeta).map(x => ({ name: x.pin.name, juz: x.juz, hizb: x.hizb, q: x.q }));
+
+// ---------- Islamic Library (المكتبة الإسلامية) books ----------
+// That app keeps each book as <id>.sqlite: info(name,value), pages(id, partnumber, pagenumber, page HTML)
+// and titles(id, parentid, pageid, title). Footnotes are elements with class "comment" and the note in title="…".
+let sqlJs = null;
+async function loadSqlJs() {
+    if (sqlJs) return sqlJs;
+    const base = 'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/';
+    await loadScriptOnce(base + 'sql-wasm.js');
+    sqlJs = await window.initSqlJs({ locateFile: f => base + f });
+    return sqlJs;
+}
+function ilPageBlocks(html) {
+    const notes = [];
+    const src = String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h\d|li)>/gi, '\n');
+    const doc = new DOMParser().parseFromString(`<div>${src}</div>`, 'text/html');
+    doc.querySelectorAll('.comment').forEach(el => {
+        const t = (el.getAttribute('title') || '').trim();
+        if (t) { notes.push(t); el.replaceWith(doc.createTextNode(`(${notes.length})`)); } else el.remove();
+    });
+    const lines = (doc.body.textContent || '').split('\n').map(x => x.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean);
+    const blocks = []; let inNotes = false;
+    for (const l of lines) {
+        if (/^[_ـ\-–—]{5,}$/.test(l)) { inNotes = true; continue; } // Shamela's footnote line
+        blocks.push(inNotes ? { t: l, fn: 1 } : { t: l });
+    }
+    notes.forEach((t, i) => blocks.push({ t: `(${i + 1}) ${t}`, fn: 1 }));
+    return blocks;
+}
+async function parseIslamicLibrary(buf) {
+    let u8 = new Uint8Array(buf);
+    if (u8[0] === 0x50 && u8[1] === 0x4b) { // a .zip holding the .sqlite
+        await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+        const zip = await window.JSZip.loadAsync(u8);
+        const f = Object.values(zip.files).find(x => !x.dir && /\.(sqlite|db)$/i.test(x.name));
+        if (!f) throw new Error('no book (.sqlite) inside this zip.');
+        u8 = await f.async('uint8array');
+    }
+    const SQL = await loadSqlJs();
+    const db = new SQL.Database(u8);
+    try {
+        const q = (sql) => { try { const r = db.exec(sql)[0]; return r ? r.values : []; } catch (e) { return null; } };
+        const tables = (q("SELECT name FROM sqlite_master WHERE type IN ('table','view')") || []).map(r => String(r[0]).toLowerCase());
+        if (!tables.includes('pages')) throw new Error("this isn't an Islamic Library book (no pages in it).");
+        const info = {}; for (const [k, v] of (q('SELECT name, value FROM info') || [])) info[String(k)] = String(v || '');
+        const rows = q('SELECT id, partnumber, pagenumber, page FROM pages ORDER BY id') || [];
+        const parts = new Set(rows.map(r => r[1]));
+        const chapters = [], chOfPage = new Map();
+        const titles = q('SELECT id, parentid, pageid, title FROM titles ORDER BY id') || [];
+        const titlesOn = new Map(); for (const t of titles) { const k = t[2]; if (!titlesOn.has(k)) titlesOn.set(k, []); titlesOn.get(k).push(String(t[3] || '').trim()); }
+        for (const [id, part, pg, html] of rows) {
+            let blocks = ilPageBlocks(html);
+            const heads = titlesOn.get(id) || [];
+            for (const h of heads.slice().reverse()) {
+                const i = blocks.findIndex(b => !b.fn && b.t.replace(/\s+/g, ' ') === h);
+                if (i >= 0) blocks[i].h = 1; else if (h) blocks.unshift({ t: h, h: 1 });
+            }
+            chOfPage.set(id, chapters.length);
+            if (!blocks.some(b => !b.fn)) blocks.unshift({ t: '…' });
+            chapters.push({ title: parts.size > 1 && part ? `ج ${part} · ص ${pg}` : `ص ${pg}`, part: part || 0, page: pg || 0, blocks });
+        }
+        if (!chapters.length) throw new Error('the book has no pages.');
+        // contents: nested headings → level, page → chapter index
+        const parentOf = new Map(titles.map(t => [t[0], t[1]]));
+        const level = id => { let n = 0, p = parentOf.get(id); while (p && parentOf.has(p) && n < 8) { n++; p = parentOf.get(p); } return n; };
+        const pageIds = rows.map(r => r[0]);
+        const chFor = pid => { if (chOfPage.has(pid)) return chOfPage.get(pid); let lo = 0, hi = pageIds.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (pageIds[m] < pid) lo = m + 1; else hi = m; } return lo; };
+        const toc = titles.filter(t => String(t[3] || '').trim()).map(t => ({ t: String(t[3]).trim(), l: level(t[0]), ch: chFor(t[2]) }));
+        return { title: info.booktitle || '', author: info.author0name || '', lang: 'ar', chapters, toc };
+    } finally { db.close(); }
+}
+// Hide/show tashkeel in Arabic books (the Quran keeps it).
+const TASHKEEL_RE = /[ؐ-ًؚ-ٰٟۖ-ۭ]/g;
+function bookText(t, ar) { t = String(t || ''); if (ar && rv().noTashkeel) t = t.replace(TASHKEEL_RE, ''); return escapeHTML(t); }
+function toggleTashkeel() {
+    const anchor = currentAnchor(), p = anchor && anchor.dataset.p != null ? Number(anchor.dataset.p) : 0;
+    rv().noTashkeel = !rv().noTashkeel; saveData();
+    if (bState) renderBookChapter(bState.ch, p);
+    showToast(rv().noTashkeel ? 'Tashkeel hidden' : 'Tashkeel shown', 'ع');
+}
+function tocTitleFor(book, ch) {
+    if (!book.toc || !book.toc.length) return '';
+    let best = null; for (const x of book.toc) { if (x.ch <= ch) best = x; else break; }
+    return best ? best.t.slice(0, 50) : '';
+}
+// Contents (الفهرس): every heading, indented by level, searchable; tap to open.
+function openBookToc() {
+    if (!bState) return;
+    const el = $r('reader-find'); el.hidden = false; $r('reader-settings').hidden = true; setChrome(true);
+    el.innerHTML = `<div class="inline-form"><input type="search" id="book-toc-q" placeholder="ابحث في الفهرس · Filter contents" oninput="renderBookToc()" dir="auto"></div><div id="book-toc-list" class="book-toc"></div>`;
+    renderBookToc();
+    const cur = el.querySelector('.toc-row.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+}
+function renderBookToc() {
+    const box = $r('book-toc-list'); if (!box || !bState) return;
+    const book = bState.book, f = ($r('book-toc-q')?.value || '').trim();
+    const norm = t => t.replace(TASHKEEL_RE, '').replace(/[أإآ]/g, 'ا').toLowerCase();
+    const items = book.toc && book.toc.length ? book.toc : book.chapters.map((c, i) => ({ t: c.title || `Part ${i + 1}`, l: 0, ch: i }));
+    let curIdx = -1; items.forEach((x, i) => { if (x.ch <= bState.ch) curIdx = i; });
+    const list = items.map((x, i) => ({ x, i })).filter(({ x }) => !f || norm(x.t).includes(norm(f)));
+    const shown = list.slice(0, 600);
+    box.innerHTML = shown.map(({ x, i }) => `<button class="toc-row ${i === curIdx ? 'cur' : ''}" style="padding-inline-start:${10 + Math.min(x.l, 6) * 14}px" onclick="goBookToc(${x.ch})" dir="auto"><span>${escapeHTML(x.t)}</span><small>${escapeHTML((book.chapters[x.ch] || {}).title || '')}</small></button>`).join('')
+        + (list.length > shown.length ? `<div class="muted" style="font-size:12.5px;padding:8px;">${list.length - shown.length} more — type to filter</div>` : '')
+        || `<div class="muted" style="font-size:13px;padding:8px;">Nothing found.</div>`;
+}
+function goBookToc(ch) { $r('reader-find').hidden = true; renderBookChapter(ch, 0); }
+// Go to a printed volume (ج) and page (ص).
+function openBookGoto() {
+    if (!bState) return;
+    const book = bState.book, c = book.chapters[bState.ch] || {}, parts = [...new Set(book.chapters.map(x => x.part))];
+    const el = $r('reader-find'); el.hidden = false; $r('reader-settings').hidden = true; setChrome(true);
+    el.innerHTML = `<div class="inline-form book-goto">${parts.length > 1 ? `<label>ج <select id="bg-part">${parts.map(p => `<option value="${p}" ${p === c.part ? 'selected' : ''}>${p}</option>`).join('')}</select></label>` : ''}<label>ص <input type="number" id="bg-page" min="1" value="${c.page || 1}" onkeydown="if(event.key==='Enter') goBookPage()"></label><button onclick="goBookPage()">Go</button></div>`;
+    focusSoon('bg-page');
+}
+function goBookPage() {
+    const book = bState.book, part = $r('bg-part') ? Number($r('bg-part').value) : null, pg = Number($r('bg-page').value) || 1;
+    let best = -1;
+    book.chapters.forEach((c, i) => { if ((part == null || c.part === part) && c.page <= pg && (best < 0 || c.page >= book.chapters[best].page)) best = i; });
+    if (best < 0) best = book.chapters.findIndex(c => part == null || c.part === part);
+    $r('reader-find').hidden = true; renderBookChapter(Math.max(0, best), 0);
+}
+Object.assign(window, { openBookToc, renderBookToc, goBookToc, openBookGoto, goBookPage, toggleTashkeel });
+window.__parseIslamicLibrary = parseIslamicLibrary;

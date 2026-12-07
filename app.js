@@ -127,6 +127,61 @@ setInterval(refreshIfNewDay, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(refreshIfNewDay, 0); });
 window.addEventListener('focus', () => setTimeout(refreshIfNewDay, 0));
 
+// ---------- Stay on the latest version ----------
+// A window left open (the installed app on the PC, a phone tab) keeps running the code it was opened
+// with. Every few minutes, and when you come back to it, ask the server for app.js's fingerprint;
+// once a new version is out, reload into it at a quiet moment (nothing being typed, no dialog,
+// reader closed, no focus timer running, nothing still saving).
+let loadedVersionTag = '', newVersionReady = false, lastVersionCheck = 0;
+async function fetchVersionTag() {
+    try {
+        const r = await fetch('./app.js', { method: 'HEAD', cache: 'no-store' });
+        if (!r.ok) return '';
+        return r.headers.get('etag') || r.headers.get('last-modified') || '';
+    } catch (e) { return ''; }
+}
+function quietMomentForUpdate() {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+    if (a && a.isContentEditable) return false;
+    if ([...document.querySelectorAll('.modal-overlay')].some(m => m.style.display === 'flex')) return false;
+    if (document.getElementById('app-lock')?.style.display === 'flex') return false;
+    try { if (typeof isReaderOpen === 'function' && isReaderOpen()) return false; } catch (e) { }
+    try { if (typeof pomodoroInterval !== 'undefined' && pomodoroInterval) return false; } catch (e) { }
+    try { if (typeof syncRunning !== 'undefined' && syncRunning) return false; } catch (e) { }
+    return true;
+}
+function applyNewVersionIfQuiet() {
+    if (!newVersionReady || !quietMomentForUpdate()) return;
+    newVersionReady = false;
+    try { sessionStorage.setItem('hisab_just_updated', '1'); } catch (e) { }
+    location.reload();
+}
+async function checkForNewVersion(force) {
+    if (!navigator.onLine || location.protocol === 'file:') return;
+    if (!force && Date.now() - lastVersionCheck < 60000) return;
+    lastVersionCheck = Date.now();
+    const tag = await fetchVersionTag();
+    if (!tag) return;
+    if (!loadedVersionTag) { loadedVersionTag = tag; return; }
+    if (tag !== loadedVersionTag) {
+        newVersionReady = true;
+        try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { }); } catch (e) { }
+        applyNewVersionIfQuiet();
+    }
+}
+setTimeout(() => checkForNewVersion(true), 4000);
+setInterval(() => { checkForNewVersion(true); applyNewVersionIfQuiet(); }, 5 * 60000);
+setInterval(applyNewVersionIfQuiet, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForNewVersion(false); });
+window.addEventListener('focus', () => checkForNewVersion(false));
+try {
+    if (sessionStorage.getItem('hisab_just_updated')) {
+        sessionStorage.removeItem('hisab_just_updated');
+        setTimeout(() => { try { showToast('Hisab updated to the latest version', '✨'); } catch (e) { } }, 1500);
+    }
+} catch (e) { }
+
 window.openNavDrawer = openNavDrawer;
 window.closeNavDrawer = closeNavDrawer;
 

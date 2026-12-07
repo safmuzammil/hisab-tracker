@@ -8613,14 +8613,15 @@ function onPageShown() {
     renderReaderStatus(on);
     renderReaderFoot();
     clearTimeout(pager.dwell);
-    pager.dwell = setTimeout(markPageRead, 4000); // reading a page for a few seconds counts
+    pager.dwell = setTimeout(() => markPageRead(true), 4000); // reading a page for a few seconds counts
 }
 function isBookmarked(el) {
     const B = rd().bookmarks;
     if (el.dataset.src === 'quran') return B.some(b => b.type === 'quran' && b.s === Number(el.dataset.s) && b.a === Number(el.dataset.a));
     return bState && B.some(b => b.bookId === bState.id && b.ch === bState.ch && b.p === Number(el.dataset.p));
 }
-function markPageRead() {
+function markPageRead(dwelt) {
+    if (readerMode === 'book' && bState) { if (dwelt === true && Number.isInteger(bState.ch)) noteBookReading(); return; } // books: only pages you stayed on
     if (readerMode !== 'quran' || !qState) return;
     let added = false;
     for (const el of elementsOnPage()) {
@@ -8650,18 +8651,17 @@ function renderReaderStatus(on) {
     } else if (scanMode()) {
         const n = bState.pages;
         left = bState.zoom > 1 ? `Zoom ${Math.round(bState.zoom * 100)}% · double-tap to fit` : (bState.ch >= n - 1 ? 'End of book' : '');
-        right = `Page ${bState.ch + 1} of ${n} · ${Math.round((bState.ch + 1) / n * 100)}%`;
+        right = [bookGoalBadge(), `Page ${bState.ch + 1} of ${n} · ${Math.round((bState.ch + 1) / n * 100)}%`].filter(Boolean).join(' · ');
     } else if (readerMode === 'book' && bState) {
         const ch = bState.book.chapters, i = bState.ch;
-        const words = c => c.blocks.reduce((x, b) => x + b.t.split(/\s+/).length, 0);
-        const total = bState.totalWords || (bState.totalWords = ch.reduce((x, c) => x + words(c), 0));
-        const before = ch.slice(0, i).reduce((x, c) => x + words(c), 0), here = words(ch[i]);
+        ensureBookWords();
+        const total = bState.cw[ch.length], before = bState.cw[i], here = bState.cw[i + 1] - bState.cw[i];
         const frac = isPaged() ? (pager.pages > 1 ? pager.page / (pager.pages - 1) : 1) : (() => { const b = $r('reader-body'); return b.scrollHeight > b.clientHeight ? b.scrollTop / (b.scrollHeight - b.clientHeight) : 1; })();
         const pct = Math.min(100, Math.round((before + here * frac) / Math.max(1, total) * 100));
         const wpm = rv().wpm || 200, left_words = here * (1 - frac);
         const mins = Math.ceil(left_words / wpm);
         left = frac >= 0.999 ? (i < ch.length - 1 ? 'End of chapter' : 'End of book') : `${mins < 1 ? 'Less than a minute' : mins + ' min'} left in chapter${rv().wpm ? '' : ''}`;
-        right = [pg, pct + '%'].filter(Boolean).join(' · ');
+        right = [bookGoalBadge(), pg, pct + '%'].filter(Boolean).join(' · ');
     }
     st.innerHTML = `<span>${escapeHTML(left)}</span><span>${escapeHTML(right)}</span>`;
 }
@@ -8958,7 +8958,7 @@ function trackBookProgress(first) {
     const m = rd().books.find(b => b.id === bState.id); if (!m) return;
     const el = first || currentAnchor();
     const p = el && el.dataset.p != null ? Number(el.dataset.p) : 0;
-    if (!m.pos || m.pos.ch !== bState.ch || m.pos.p !== p) { m.pos = { ch: bState.ch, p, at: Date.now() }; savePlaceSoon(); }
+    if (!m.pos || m.pos.ch !== bState.ch || m.pos.p !== p) { m.pos = { ch: bState.ch, p, at: Date.now() }; if (!bState.scan && !bState.book.pagesBook) m.pos.w = bookWordAt(bState.ch, p); savePlaceSoon(); }
 }
 // Send the reading place to your other devices a few seconds after you stop turning pages.
 let placeT = 0;
@@ -9593,7 +9593,7 @@ async function addBookToLibrary(title, chapters, lang, source, extra) {
     await bookPut(Object.assign({ id, title, lang, chapters }, extra && extra.toc ? { toc: extra.toc, pagesBook: true } : {}));
     const R = rd();
     let meta = R.books.find(b => b.id === id);
-    if (!meta) { meta = { id, title, lang, chapters: chapters.length, words, addedAt: Date.now(), pos: { ch: 0, p: 0 }, source: source || '' }; if (extra && extra.author) meta.author = extra.author; R.books.unshift(meta); }
+    if (!meta) { meta = { id, title, lang, chapters: chapters.length, words, addedAt: Date.now(), pos: { ch: 0, p: 0 }, source: source || '' }; if (extra && extra.author) meta.author = extra.author; if (extra && extra.toc) meta.pagesBook = true; R.books.unshift(meta); }
     localBookIds && localBookIds.add(id);
     saveData();
     return meta;
@@ -9851,11 +9851,12 @@ async function renderBookList() {
         const cloud = busy ? `<span class="book-cloud busy" aria-hidden="true">☁</span>`
             : online ? `<button class="book-cloud on" onclick="takeBookOffline('${b.id}')" aria-label="Online: tap to delete from Drive" title="Online on all your devices · tap to delete from Drive">☁</button>`
             : here ? `<button class="book-cloud" onclick="putBookOnline('${b.id}')" aria-label="Put online" title="Put online (opens on all your devices)">☁</button>` : '';
-        return `<div class="book-card ${b.lang === 'ar' ? 'ar' : ''} ${!here && !online ? 'away' : ''}">
-            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.kind === 'scan' ? `${b.chapters} scanned pages` : `${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'}`} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
+        return `<div class="book-card-wrap"><div class="book-card ${b.lang === 'ar' ? 'ar' : ''} ${!here && !online ? 'away' : ''}">
+            <button class="book-main" onclick="openBook('${b.id}')"><span class="book-cover">${b.lang === 'ar' ? 'ع' : 'Aa'}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small>${b.kind === 'scan' ? `${b.chapters} scanned pages` : bookIsPaged(b) ? `${b.author ? escapeHTML(b.author) + ' · ' : ''}${b.chapters} pages` : `${b.chapters} ${b.chapters === 1 ? 'part' : 'parts'}`} · ${where}</small>${(here || online) ? `<span class="mini-bar"><span style="width:${b.finishedAt ? 100 : pct}%"></span></span>` : ''}</span></button>
             ${cloud}
+            <button class="btn-icon" onclick="openBookExport('${b.id}')" aria-label="Notes and highlights" title="Notes &amp; highlights: send to NotebookLM, Google Docs or your journal">📝${bookNotes(b.id).length ? `<small class="bn-count">${bookNotes(b.id).length}</small>` : ''}</button>
             <button class="btn-icon" onclick="removeBook('${b.id}')" aria-label="Remove book"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button>
-        </div>`;
+        </div>${b.finishedAt ? '' : bookGoalRow(b)}</div>`;
     };
     const on = books.filter(b => b.drive && b.drive.id);
     const local = books.filter(b => !(b.drive && b.drive.id) && localBookIds.has(b.id));
@@ -11160,6 +11161,7 @@ function arabicLookLinks(w) {
 function arabicLookBody(res) {
     const ar = (res.simple || []).map(d => `<div class="dc-def">${escapeHTML(d.t)}</div>`).join('');
     const en = [res.gloss ? `<div class="dc-gloss">${escapeHTML(res.gloss)}</div>` : '', ...(res.defs || []).slice(0, 2).map(d => `<div class="dc-def" dir="auto">${escapeHTML(d.t)}</div>`)].join('');
+    if (!ar && en) return `<div class="dc-body"><div class="dc-src" dir="rtl">لا يوجد معنى عربي مجاني لهذه الكلمة · English meaning:</div><div class="dc-en">${en}${lookCtx && lookCtx.sentence ? `<div class="dc-links"><a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a></div>` : ''}</div></div>`;
     return `<div class="dc-body"><div class="dc-simple" dir="rtl" lang="ar">${ar ? `<div class="dc-src">المعنى</div>${ar}<div class="dc-src">${escapeHTML(res.simpleSrc || '')}</div>` : `<div class="muted">لم أجد معناها في ويكاموس. افتح «معجم المعاني» أو «المعاجم القديمة»، أو اضغط «✨ معناها هنا» لشرحها في سياق الجملة.</div>`}</div>`
         + `<div class="dc-en" hidden><div class="dc-src">In English</div>${en || '<div class="muted">No English meaning found.</div>'}${lookCtx && lookCtx.sentence ? `<div class="dc-links"><a href="#" onclick="translateLookSentence(); return false;">Sentence in English</a></div>` : ''}</div></div>`;
 }
@@ -11183,3 +11185,186 @@ async function fillQuranWordArabic(card, word, s, a) {
         || `<div class="muted" style="font-size:13px;">افتح «معجم المعاني» أو اضغط «✨ معناها هنا».</div>`;
     const r = card.getBoundingClientRect(); if (r.bottom > window.innerHeight - 8) card.style.top = Math.max(56, window.innerHeight - card.offsetHeight - 8) + 'px';
 }
+
+// ---------- Reading goals for books ----------
+// A "page" is a printed page for Islamic Library and scanned books, and 250 words for other books
+// (counted in 50-word steps, so only what was actually on screen for a few seconds counts).
+const PAGE_WORDS = 250, STEP_WORDS = 50;
+function wc(t) { return String(t || '').split(/\s+/).filter(Boolean).length; }
+function ensureBookWords() {
+    if (!bState || bState.scan || bState.cw) return;
+    const cw = [0]; for (const c of bState.book.chapters) cw.push(cw[cw.length - 1] + c.blocks.reduce((a, b) => a + (b.fn ? 0 : wc(b.t)), 0));
+    bState.cw = cw; bState.bw = {};
+}
+function bookWordAt(ch, p) {
+    ensureBookWords(); if (!bState.cw) return 0;
+    let bw = bState.bw[ch];
+    if (!bw) { bw = [0]; for (const b of bState.book.chapters[ch].blocks) bw.push(bw[bw.length - 1] + (b.fn ? 0 : wc(b.t))); bState.bw[ch] = bw; }
+    return bState.cw[ch] + (bw[Math.min(p, bw.length - 1)] || 0);
+}
+function bookIsPaged(m) { return m.kind === 'scan' || m.pagesBook || m.source === 'islamic-library'; }
+function bookTotalPages(m) { return bookIsPaged(m) ? (m.chapters || 1) : Math.max(1, Math.ceil((m.words || 0) / PAGE_WORDS)); }
+function bookCurrentPage(m) { const pos = m.pos || {}; return bookIsPaged(m) ? (pos.ch || 0) + 1 : Math.floor((pos.w || 0) / PAGE_WORDS) + 1; }
+function bookPagesOn(m, key) { const d = m.days && m.days[key]; if (!d || !d.u) return 0; return bookIsPaged(m) ? d.u.length : Math.floor(d.u.length * STEP_WORDS / PAGE_WORDS); }
+function noteBookReading() {
+    const m = rd().books.find(b => b.id === bState.id); if (!m) return;
+    const units = [];
+    if (bState.scan || bState.book.pagesBook) units.push(bState.ch);
+    else {
+        const on = elementsOnPage().filter(e => e.dataset.p != null); if (!on.length) return;
+        const f = Number(on[0].dataset.p), l = Number(on[on.length - 1].dataset.p);
+        const w0 = bookWordAt(bState.ch, f), w1 = bookWordAt(bState.ch, l + 1);
+        for (let u = Math.floor(w0 / STEP_WORDS); u * STEP_WORDS < w1; u++) units.push(u);
+    }
+    const key = toDateKey(Date.now());
+    m.days = m.days || {};
+    const d = m.days[key] || (m.days[key] = { u: [] });
+    const before = bookPagesOn(m, key), had = new Set(d.u);
+    let added = 0; for (const u of units) if (!had.has(u)) { d.u.push(u); added++; }
+    if (!added) return;
+    // keep two months of history
+    const keys = Object.keys(m.days).sort(); while (keys.length > 62) delete m.days[keys.shift()];
+    const now = bookPagesOn(m, key);
+    if (m.goal && before < m.goal && now >= m.goal) showToast(`Today's goal done for "${m.title}": ${now} pages 🎯`, '🎉');
+    savePlaceSoon(); renderReaderStatus();
+}
+function bookGoalBadge() {
+    const m = bState && rd().books.find(b => b.id === bState.id); if (!m || !m.goal) return '';
+    const n = bookPagesOn(m, toDateKey(Date.now()));
+    return `🎯 ${n}/${m.goal}${n >= m.goal ? ' ✓' : ''}`;
+}
+function bookGoalStats(m) {
+    const today = toDateKey(Date.now()), goal = Number(m.goal) || 0;
+    const done = bookPagesOn(m, today);
+    let streak = 0, k = done >= goal && goal ? today : addDaysToKey(today, -1);
+    if (goal) for (let i = 0; i < 400; i++) { if (bookPagesOn(m, k) >= goal) { streak++; k = addDaysToKey(k, -1); } else break; }
+    const total = bookTotalPages(m), cur = Math.min(total, bookCurrentPage(m)), left = Math.max(0, total - cur);
+    const fmt = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }); };
+    let finish = '';
+    if (goal && left) {
+        if (done >= goal) finish = fmt(Math.ceil(left / goal)); // today's share is read: the rest starts tomorrow
+        else { const after = left - (goal - done); finish = fmt(after <= 0 ? 0 : Math.ceil(after / goal)); }
+    }
+    let sum = 0; for (let i = 0; i < 7; i++) sum += bookPagesOn(m, addDaysToKey(today, -i));
+    const avg = sum / 7, pace = avg > 0 && left ? fmt(Math.ceil(left / avg)) : '';
+    return { goal, done, streak, total, cur, left, finish, pace, avg };
+}
+let bookGoalEditing = '';
+function bookGoalRow(m) {
+    const s = bookGoalStats(m);
+    if (bookGoalEditing === m.id) return `<div class="book-goal edit"><label>Pages a day <input type="number" id="bg-${m.id}" min="1" max="500" value="${s.goal || (bookIsPaged(m) ? 10 : 20)}" onkeydown="if(event.key==='Enter') saveBookGoal('${m.id}')"></label><button class="btn-sm" onclick="saveBookGoal('${m.id}')">Save</button>${s.goal ? `<button class="btn-sm btn-secondary" onclick="saveBookGoal('${m.id}', 0)">No goal</button>` : ''}<button class="link-btn" onclick="editBookGoal('')">Cancel</button></div>`;
+    if (!s.goal) return `<div class="book-goal"><button class="link-btn" onclick="editBookGoal('${m.id}')">🎯 Set a daily goal</button>${s.pace ? `<span class="muted">At your pace you'll finish by ${s.pace}</span>` : ''}</div>`;
+    const pct = Math.min(100, Math.round(s.done / s.goal * 100));
+    return `<div class="book-goal"><button class="bg-ring" onclick="editBookGoal('${m.id}')" title="Change the goal" style="--p:${pct}"><span>${s.done}/${s.goal}</span></button>
+        <div class="bg-info"><b>${s.done >= s.goal ? 'Today\'s goal done ✓' : `${s.goal - s.done} pages to go today`}</b>
+        <small>${s.streak ? `🔥 ${s.streak} day${s.streak === 1 ? '' : 's'} · ` : ''}page ${s.cur} of ${s.total}${s.finish ? ` · on pace to finish by <b>${s.finish}</b>` : s.left ? '' : ' · last page'}</small></div></div>`;
+}
+function editBookGoal(id) { bookGoalEditing = id; renderBookList(); if (id) focusSoon('bg-' + id); }
+function saveBookGoal(id, val) {
+    const m = rd().books.find(b => b.id === id); if (!m) return;
+    const v = val != null ? val : Math.max(0, Math.min(500, Math.round(Number(($r('bg-' + id) || document.getElementById('bg-' + id) || {}).value) || 0)));
+    if (v) m.goal = v; else delete m.goal;
+    bookGoalEditing = ''; saveData(); renderBookList();
+    if (v) showToast(`Goal: ${v} pages a day`, '🎯');
+}
+
+// ---------- Search all your books ----------
+const AR_NORM = [[/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, ''], [/[أإآٱ]/g, 'ا'], [/ى/g, 'ي'], [/ة/g, 'ه'], [/ؤ/g, 'و'], [/ئ/g, 'ي']];
+function stripTashkeel(t) { return String(t || '').replace(AR_NORM[0][0], ''); }
+function normSearch(t) { let x = stripTashkeel(t); for (const [re, to] of AR_NORM.slice(1)) x = x.replace(re, to); return x.toLowerCase(); }
+let allBooksRun = 0;
+async function searchAllBooks() {
+    const q = ($r('all-books-q') || document.getElementById('all-books-q')).value.trim(), box = document.getElementById('all-books-res');
+    if (!q) { box.innerHTML = ''; return; }
+    const run = ++allBooksRun, nq = normSearch(q);
+    if (!localBookIds) await refreshLocalBookIds();
+    const books = rd().books.filter(b => localBookIds.has(b.id));
+    box.innerHTML = `<div class="muted" style="font-size:13px; padding:8px 2px;">Searching ${books.length} book${books.length === 1 ? '' : 's'}…</div>`;
+    const groups = []; let total = 0;
+    for (const m of books) {
+        const book = await bookGet(m.id).catch(() => null); if (!book || run !== allBooksRun) continue;
+        const hits = [];
+        const scanText = book.kind === 'scan' ? await ocrAll(m.id) : null;
+        const chapters = book.kind === 'scan' ? Object.entries(scanText || {}).map(([p, t]) => ({ ch: Number(p), title: `Page ${Number(p) + 1}`, blocks: String(t).split(/\n+/).map(x => ({ t: x })) })) : book.chapters.map((c, ch) => ({ ch, title: c.title, blocks: c.blocks }));
+        let count = 0;
+        for (const c of chapters) {
+            c.blocks.forEach((b, p) => {
+                const plain = stripTashkeel(b.t), n = normSearch(b.t);
+                let i = n.indexOf(nq);
+                while (i >= 0) { count++; if (hits.length < 30) hits.push({ ch: c.ch, p, where: c.title || '', plain, i }); i = n.indexOf(nq, i + nq.length); }
+            });
+            if (count > 2000) break;
+        }
+        if (count) { groups.push({ m, hits, count, scan: book.kind === 'scan' }); total += count; }
+        await new Promise(r => setTimeout(r, 0)); // keep the page responsive on big books
+    }
+    if (run !== allBooksRun) return;
+    const snip = (h) => { const a = Math.max(0, h.i - 60), b = Math.min(h.plain.length, h.i + nq.length + 60); return (a ? '…' : '') + escapeHTML(h.plain.slice(a, h.i)) + '<mark>' + escapeHTML(h.plain.slice(h.i, h.i + nq.length)) + '</mark>' + escapeHTML(h.plain.slice(h.i + nq.length, b)) + (b < h.plain.length ? '…' : ''); };
+    box.innerHTML = groups.length ? `<div class="muted" style="font-size:12.5px; margin:10px 2px 6px;">${total} result${total === 1 ? '' : 's'} in ${groups.length} book${groups.length === 1 ? '' : 's'}</div>`
+        + groups.map(g => `<div class="ab-group"><div class="ab-book" dir="auto"><b>${escapeHTML(g.m.title)}</b> <span class="muted">${g.count}${g.count > g.hits.length ? ` · first ${g.hits.length}` : ''}</span></div>`
+            + g.hits.map(h => `<button class="search-hit" onclick="openBookAt('${g.m.id}', ${h.ch}, ${g.scan ? 0 : h.p})"><span class="sh-ref" dir="auto">${escapeHTML(h.where)}</span><span class="sh-t" dir="auto">${snip(h)}</span></button>`).join('') + `</div>`).join('')
+        : `<div class="muted" style="font-size:13px; padding:8px 2px;">Not found in your books on this device.${rd().books.length > books.length ? ' Books on your other device aren\'t searched until they\'re here.' : ''}</div>`;
+}
+async function openBookAt(id, ch, p) {
+    await openBook(id, ch, p);
+    setTimeout(() => { const el = $r('bp-' + p); if (el) { el.classList.add('find-flash'); setTimeout(() => el.classList.remove('find-flash'), 2500); } }, 700);
+}
+
+// ---------- Export a book's notes & highlights ----------
+function bookNotes(id) { return (rd().notes || []).filter(n => n.src && n.src.type === 'book' && n.src.bookId === id); }
+function bookNotesSorted(id) { return bookNotes(id).slice().sort((a, b) => (a.src.ch - b.src.ch) || ((a.src.p || 0) - (b.src.p || 0)) || (a.at - b.at)); }
+function bookPlaceOf(n) { const l = String(n.label || ''); const i = l.indexOf(' · '); return i >= 0 ? l.slice(i + 3) : l; }
+function bookSummaryText(m) {
+    const list = bookNotesSorted(m.id);
+    return `${m.title}${m.author ? ' — ' + m.author : ''}\nNotes & highlights (${list.length})\n\n` + list.map(n => `• “${String(n.quote).trim()}”${bookPlaceOf(n) ? ` (${bookPlaceOf(n)})` : ''}${n.note ? `\n   ↳ ${n.note}` : ''}`).join('\n\n');
+}
+function bookSummaryHTML(m) {
+    const list = bookNotesSorted(m.id), ar = m.lang === 'ar';
+    return `<html><head><meta charset="utf-8"><title>${escapeHTML(m.title)}</title></head><body dir="${ar ? 'rtl' : 'ltr'}">`
+        + `<h1>${escapeHTML(m.title)}</h1>${m.author ? `<p><i>${escapeHTML(m.author)}</i></p>` : ''}<p>Notes &amp; highlights (${list.length}) · ${new Date().toLocaleDateString()}</p>`
+        + list.map(n => `<blockquote><p>“${escapeHTML(String(n.quote).trim())}”</p>${bookPlaceOf(n) ? `<p><small>${escapeHTML(bookPlaceOf(n))}</small></p>` : ''}</blockquote>${n.note ? `<p>↳ ${escapeHTML(n.note)}</p>` : ''}`).join('')
+        + `</body></html>`;
+}
+function openBookExport(id) {
+    const m = rd().books.find(b => b.id === id); if (!m) return;
+    const list = bookNotesSorted(id);
+    const body = document.getElementById('book-export-body');
+    body.innerHTML = list.length ? `<div class="field-hint" style="margin-top:0;" dir="auto"><b>${escapeHTML(m.title)}</b> · ${list.length} note${list.length === 1 ? '' : 's'} and highlight${list.length === 1 ? '' : 's'}, in reading order.</div>
+        <div class="be-actions">
+            <button class="btn-sm" onclick="exportBookNotes('${id}', 'notebooklm')">📒 NotebookLM</button>
+            <button class="btn-sm" onclick="exportBookNotes('${id}', 'gdoc')">📄 Google Docs</button>
+            <button class="btn-sm" onclick="exportBookNotes('${id}', 'journal')">📓 Journal</button>
+            <button class="btn-sm btn-secondary" onclick="exportBookNotes('${id}', 'share')">Share…</button>
+            <button class="btn-sm btn-secondary" onclick="exportBookNotes('${id}', 'copy')">Copy</button>
+        </div>
+        <div class="be-list">${list.map(n => `<div class="be-item hl-${escapeHTML(n.color || 'yellow')}" dir="auto">“${escapeHTML(String(n.quote).trim().slice(0, 220))}${String(n.quote).length > 220 ? '…' : ''}”${n.note ? `<div class="be-note">↳ ${escapeHTML(n.note)}</div>` : ''}<small>${escapeHTML(bookPlaceOf(n))}</small></div>`).join('')}</div>`
+        : `<div class="field-hint" style="margin-top:0;">No notes or highlights in "${escapeHTML(m.title)}" yet. While reading, long-press a sentence and pick a colour or Note.</div>`;
+    openModal('book-export-modal');
+}
+async function exportBookNotes(id, how) {
+    const m = rd().books.find(b => b.id === id); if (!m) return;
+    const text = bookSummaryText(m);
+    if (how === 'copy') { copyText(text); return; }
+    if (how === 'share') { if (navigator.share) { try { await navigator.share({ title: m.title, text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } } copyText(text); showToast('Copied: paste it in any app', '📋'); return; }
+    if (how === 'journal') {
+        const k = toDateKey(Date.now());
+        journalData[k] = journalData[k] && journalData[k].trim() ? journalData[k].replace(/\s+$/, '') + '\n\n' + text : text;
+        saveData(); closeModal('book-export-modal'); showToast("Added to today's journal", '📓'); return;
+    }
+    if (how === 'notebooklm') { copyText(text); window.open('https://notebooklm.google.com/', '_blank', 'noopener'); showToast('Copied. In NotebookLM: open a notebook → Add source → Copied text → paste', '📒'); return; }
+    if (how === 'gdoc') {
+        const win = window.open('about:blank', '_blank'); // opened now, so the browser doesn't block it after the upload
+        try {
+            const folder = await driveFolder();
+            const meta = { name: `${m.title} — notes & highlights`, parents: [folder], mimeType: 'application/vnd.google-apps.document' };
+            const boundary = 'hisab' + Math.random().toString(36).slice(2);
+            const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${bookSummaryHTML(m)}\r\n--${boundary}--`;
+            const doc = await (await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body })).json();
+            const url = doc.webViewLink || `https://docs.google.com/document/d/${doc.id}/edit`;
+            if (win) win.location.href = url; else window.open(url, '_blank', 'noopener');
+            showToast('Saved as a Google Doc in your "Hisab books" folder', '📄');
+        } catch (e) { if (win) win.close(); driveFail(e, "Couldn't make the Google Doc"); }
+    }
+}
+Object.assign(window, { editBookGoal, saveBookGoal, searchAllBooks, openBookAt, openBookExport, exportBookNotes });
+window.__bookGoal = id => { const m = rd().books.find(b => b.id === id); return m ? Object.assign(bookGoalStats(m), { days: m.days }) : null; };

@@ -560,6 +560,11 @@
                 </div>
                 <div class="field-hint" id="book-import-status"></div>
             </div>
+            <div class="card">
+                <div class="card-head"><h3>Search all your books</h3></div>
+                <div class="inline-form"><input type="search" id="all-books-q" placeholder="A word or phrase · ابحث في كل الكتب" dir="auto" onkeydown="if(event.key==='Enter') searchAllBooks()"><button onclick="searchAllBooks()" aria-label="Search all books"><svg class="icon icon-sm"><use href="#i-search"/></svg></button></div>
+                <div id="all-books-res"></div>
+            </div>
             <div id="book-list"></div>
         </div>
 
@@ -1379,6 +1384,12 @@
     </div>
 </div>
 
+<div id="book-export-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('book-export-modal')">
+    <div class="modal-content" style="max-width:520px;">
+        <div class="modal-head"><h2>Notes &amp; highlights</h2><button class="btn-icon" onclick="closeModal('book-export-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+        <div id="book-export-body"></div>
+    </div>
+</div>
 <div id="ai-ask-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('ai-ask-modal')">
     <div class="modal-content" style="max-width:480px;">
         <div class="modal-head">

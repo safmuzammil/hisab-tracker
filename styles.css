@@ -1485,3 +1485,32 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .btn-like-2 { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .dict-card .qw-tf { font-family: 'Amiri', 'Noto Naskh Arabic', serif; font-size: 16px; line-height: 1.7; }
 .dict-card .dc-simple[lang="ar"] .dc-def { font-family: 'Amiri', 'Noto Naskh Arabic', serif; font-size: 16.5px; line-height: 1.7; }
+
+/* Book reading goals */
+.book-card-wrap { margin-bottom: 8px; }
+.book-card-wrap .book-card { margin-bottom: 0; }
+.book-goal { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 10px 8px 56px; font-size: 12.5px; }
+.book-goal .link-btn { font-size: 12.5px; }
+.book-goal.edit label { display: flex; align-items: center; gap: 6px; }
+.book-goal.edit input { width: 72px; margin: 0; padding: 6px 8px; min-height: 0; }
+.bg-ring { --p: 0; flex: 0 0 44px; width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: conic-gradient(var(--brand) calc(var(--p) * 1%), var(--surface-2) 0); filter: none; }
+.bg-ring span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--text); font-size: 10.5px; font-weight: 700; font-family: var(--mono, monospace); }
+.bg-info { display: flex; flex-direction: column; min-width: 0; }
+.bg-info b { font-size: 13px; }
+.bg-info small { color: var(--muted); font-size: 12px; }
+.bn-count { font-size: 10px; margin-inline-start: 1px; color: var(--brand); font-weight: 700; }
+/* Search all books */
+.ab-group { margin-top: 8px; }
+.ab-book { font-size: 13.5px; margin: 8px 2px 4px; }
+.search-hit mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; }
+.find-flash { animation: findflash 2.4s ease-out; }
+@keyframes findflash { 0%, 40% { background: rgba(253, 230, 138, .9); } 100% { background: transparent; } }
+/* Export notes */
+.be-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.be-actions .btn-sm { margin: 0; }
+.be-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.be-item { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border-inline-start: 4px solid #facc15; font-size: 14px; line-height: 1.6; }
+.be-item.hl-blue { border-inline-start-color: #60a5fa; } .be-item.hl-pink { border-inline-start-color: #f472b6; } .be-item.hl-orange { border-inline-start-color: #fb923c; }
+.be-item small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.be-note { font-size: 13px; color: var(--text-2, var(--muted)); margin-top: 3px; }
+label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-weight: 700; font-size: 14px; }

@@ -8995,12 +8995,15 @@ function applyHighlights() {
     }
 }
 function wrapTextIn(host, quote, n) {
-    const want = String(quote || '').replace(/\s+/g, ' ').trim(); if (!want) return false;
+    const HARAKA = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/;
+    const want = String(quote || '').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').replace(/\s+/g, ' ').trim(); if (!want) return false;
+    quote = want;
     const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement.closest('.ay-n, .tr-ref, mark') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const map = []; let flat = '', prevSpace = true, t;
     while ((t = walker.nextNode())) {
         for (let i = 0; i < t.data.length; i++) {
             const ch = /\s/.test(t.data[i]) ? ' ' : t.data[i];
+            if (HARAKA.test(ch)) continue;
             if (ch === ' ' && prevSpace) continue;
             flat += ch; map.push([t, i]); prevSpace = ch === ' ';
         }
@@ -9014,7 +9017,9 @@ function wrapTextIn(host, quote, n) {
     try {
         const range = document.createRange();
         range.setStart(map[start][0], map[start][1]);
-        range.setEnd(map[end][0], map[end][1] + 1);
+        let eo = map[end][1] + 1; const en = map[end][0];
+        while (eo < en.data.length && HARAKA.test(en.data[eo])) eo++; // keep the last letter's harakat inside
+        range.setEnd(en, eo);
         const parts = [];
         const it = document.createTreeWalker(range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentNode, NodeFilter.SHOW_TEXT);
         let node; while ((node = it.nextNode())) if (range.intersectsNode(node)) parts.push(node);
@@ -9166,6 +9171,8 @@ function selAction(kind) {
     else if (kind === 'ai') { const sc = selectionScopes(); openAiAsk({ text: t, sentence: sc.sentence, para: sc.para, src: info.src, label: info.label }); return; }
     else if (kind === 'note') openReadNote({ quote: t, src: info.src, label: info.label, color: 'yellow' });
     else if (kind === 'journal') addToJournal(t, info.label);
+    else if (kind === 'share') shareQuote(t, info.label);
+    else if (kind === 'notebooklm') sendToNotebookLM(t, info.label);
     else if (kind === 'bookmark' && info.src && info.src.type === 'quran') toggleQuranBookmark(info.src.s, info.src.a);
     else if (kind === 'recite' && info.src && info.src.type === 'quran') playFrom(info.src.a);
     else if (kind === 'lastread' && info.src && info.src.type === 'quran') { try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools(true); openLastReadPicker(info.src.s, info.src.a); }
@@ -10236,7 +10243,7 @@ function renderAiAsk() {
     $r('ai-ask-text').innerText = t.length > 700 ? t.slice(0, 700) + '…' : t;
     $r('ai-ask-text').dir = 'auto';
     $r('ai-ask-src').innerText = aiAsk.label || '';
-    const tasks = [['detail', 'Explain in detail'], ['simple', 'Simple English'], ...(ar ? [['translate', 'Translate'], ['words', 'Word by word']] : [['words', 'Hard words']])];
+    const tasks = [['detail', 'Explain in detail'], ...(ar ? [['simple-ar', 'عربي مبسط · Simple Arabic']] : []), ['simple', 'Simple English'], ...(ar ? [['translate', 'Translate'], ['words', 'Word by word']] : [['words', 'Hard words']])];
     if (aiAsk.scope === 'word') tasks.unshift(['word', 'This word']);
     if (!tasks.some(x => x[0] === aiAsk.task)) aiAsk.task = tasks[0][0];
     $r('ai-ask-tasks').innerHTML = tasks.map(([k, l]) => `<button class="filter-pill ${k === aiAsk.task ? 'active' : ''}" onclick="setAiTask('${k}')">${l}</button>`).join('');
@@ -10276,6 +10283,7 @@ function aiPrompt() {
     if (own) return `I'm reading ${where}. ${own}${block}`;
     switch (aiAsk.task) {
         case 'word': return `I'm reading ${where}. Explain the word "${aiAsk.word}"${ar ? ': its root, its meaning here, and how it is used' : ': its meaning here, in simple English, with an example'}. It appears in this sentence:\n\n"""\n${(aiAsk.scopes.find(s => s.k !== 'word') || {}).t || t}\n"""`;
+        case 'simple-ar': return `أقرأ ${where}. اشرح هذا النص بلغة عربية سهلة ومبسطة، في جمل قصيرة واضحة يفهمها المبتدئ، مع بيان معاني الكلمات الصعبة.${block}`;
         case 'simple': return `I'm reading ${where}. ${ar ? 'Translate this into English and then explain' : 'Explain'} it in simple, plain English, in a few short sentences that a beginner can follow. Avoid difficult words.${block}`;
         case 'translate': return `Translate this from ${where} into clear English. Then list the difficult words with their meanings.${block}`;
         case 'words': return `I'm reading ${where}. ${ar ? 'Give a word-by-word English meaning of this, then the meaning of the whole.' : 'List the difficult words and phrases in this and explain each one simply.'}${block}`;
@@ -11111,3 +11119,20 @@ function goBookPage() {
 }
 Object.assign(window, { openBookToc, renderBookToc, goBookToc, openBookGoto, goBookPage, toggleTashkeel });
 window.__parseIslamicLibrary = parseIslamicLibrary;
+
+// Share a passage to any app (Gemini, Keep, NotebookLM, WhatsApp…) via the phone's share sheet.
+function quoteWithSource(t, label) { return `“${String(t).trim()}”${label ? `\n— ${label}` : ''}`; }
+async function shareQuote(t, label) {
+    const text = quoteWithSource(t, label);
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    copyText(text); showToast('Copied with its source: paste it in any app', '📋');
+}
+// NotebookLM has no way for other sites to add a source directly, so: copy the passage with its source and open
+// NotebookLM, where "Add source → Copied text" takes it. On a phone the share sheet also lists the NotebookLM app.
+function sendToNotebookLM(t, label) {
+    const text = quoteWithSource(t, label);
+    copyText(text);
+    window.open('https://notebooklm.google.com/', '_blank', 'noopener');
+    showToast('Copied. In NotebookLM: open a notebook → Add source → Copied text → paste', '📒');
+}
+Object.assign(window, { shareQuote, sendToNotebookLM });

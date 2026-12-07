@@ -1455,3 +1455,19 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .reader-milestone.show { opacity: 1; transform: translate(-50%, 0); }
 .reader-milestone span { font-family: 'Amiri', 'Noto Naskh Arabic', serif; font-size: 16px; opacity: .9; }
 .reader-milestone.big { background: rgba(15, 110, 90, .94); font-size: 14.5px; }
+
+/* Where your Quran pins are (Juz grid, Hizbs, surahs) */
+.juz-grid > button.pinned { position: relative; color: var(--text); background: color-mix(in srgb, var(--pc) 32%, var(--surface-2)); border: 2px solid var(--pc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc) 22%, transparent); }
+.juz-grid > button.pinned.active { background: var(--pc); color: #fff; }
+.jz-dots { position: absolute; left: 0; right: 0; bottom: 3px; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
+.jz-dots i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
+.juz-pin-legend { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.juz-pin-legend:empty { display: none; }
+.jpl { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; margin: 0; padding: 8px 10px; text-align: left; font-weight: 400; font-size: 13px; color: var(--text); background: color-mix(in srgb, var(--pc) 12%, transparent); border: 1px solid color-mix(in srgb, var(--pc) 45%, transparent); border-radius: 10px; filter: none; }
+.jpl i { flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--pc); }
+.jpl span { color: var(--text-2, var(--muted)); font-size: 12.5px; }
+.jp-hizb.pinned { border-left: 4px solid var(--pc); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--pc) 10%, transparent); }
+.juz-grid .jp-qs button.pinned { border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 28%, var(--surface)); color: var(--text); }
+.pin-tag { display: inline-block; margin-top: 3px; margin-right: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--pc) 22%, transparent); border: 1px solid color-mix(in srgb, var(--pc) 55%, transparent); }
+.surah-row-wrap.pinned { background: color-mix(in srgb, var(--pc) 10%, transparent); box-shadow: inset 4px 0 0 var(--pc); border-radius: 8px; }
+.surah-row-wrap.pinned .sn { color: #fff; background: var(--pc); }

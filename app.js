@@ -8254,6 +8254,7 @@ function renderQuranHome() {
     renderDailySurahs();
     const jg = document.getElementById('quran-juz-grid');
     if (jg && !jg.dataset.built) { jg.dataset.built = '1'; jg.innerHTML = JUZ_START.map((x, i) => `<button data-juz="${i + 1}" onclick="openJuzPanel(${i + 1})">${i + 1}</button>`).join(''); }
+    markPinnedJuz();
     const ded = document.getElementById('quran-dedications');
     if (ded) {
         const pending = (deenData.quran || []).map((d, i) => ({ d, i })).filter(x => !x.d.completed);
@@ -8290,10 +8291,11 @@ async function openJuzPanel(j) {
     const hizb = h => {
         const qs = [0, 1, 2, 3].map(k => { const [s, a] = sAFromGlobal(meta.q[(h - 1) * 4 + k]); return { s, a, k }; });
         const sl = surahList[qs[0].s - 1];
-        return `<div class="jp-hizb"><div class="jp-hname"><b>Hizb ${h}</b><small>${escapeHTML(sl ? sl.englishName : '')} ${qs[0].s}:${qs[0].a}</small></div>
-            <div class="jp-qs">${qs.map(q => `<button onclick="openQuran(${q.s}, ${q.a})" title="${quranLabel(q.s, q.a)}"><b>${lbl[q.k]}</b><small>${q.s}:${q.a}</small></button>`).join('')}</div></div>`;
+        return `<div class="jp-hizb" data-hizb="${h}"><div class="jp-hname"><b>Hizb ${h}</b><small>${escapeHTML(sl ? sl.englishName : '')} ${qs[0].s}:${qs[0].a}</small></div>
+            <div class="jp-qs">${qs.map(q => `<button data-q="${(h - 1) * 4 + q.k}" onclick="openQuran(${q.s}, ${q.a})" title="${quranLabel(q.s, q.a)}"><b>${lbl[q.k]}</b><small>${q.s}:${q.a}</small></button>`).join('')}</div></div>`;
     };
     panel.innerHTML = `<div class="jp-head"><b>Juz ${j}</b><button class="btn-sm" onclick="openQuran(${st[0]}, ${st[1]})">Read Juz ${j}</button></div>${hizb(j * 2 - 1)}${hizb(j * 2)}`;
+    markPinnedHizbs(panel, j);
 }
 window.openJuzPanel = openJuzPanel;
 function renderSurahList() {
@@ -8301,7 +8303,9 @@ function renderSurahList() {
     const f = (document.getElementById('surah-filter')?.value || '').trim().toLowerCase();
     const list = surahList.filter(x => !f || String(x.number) === f || x.englishName.toLowerCase().includes(f) || (x.meaning || '').toLowerCase().includes(f) || x.name.includes(f));
     const daily = new Set(rd().daily.map(d => d.s));
-    el.innerHTML = list.map(x => `<div class="surah-row-wrap"><button class="surah-row" onclick="openQuran(${x.number}, 1)"><span class="sn">${x.number}</span><span class="se"><b>${escapeHTML(x.englishName)}</b><small>${escapeHTML(x.meaning || '')} · ${x.ayahs} ayahs</small></span><span class="sa" dir="rtl">${escapeHTML(x.name.replace(/^سُورَةُ\s*/, ''))}</span></button><button class="surah-star ${daily.has(x.number) ? 'on' : ''}" onclick="toggleDailySurah(${x.number})" aria-label="${daily.has(x.number) ? 'Remove from' : 'Add to'} daily surahs" title="${daily.has(x.number) ? 'In your daily surahs' : 'Add to daily surahs'}">${daily.has(x.number) ? '★' : '☆'}</button></div>`).join('') || `<div class="muted" style="font-size:13px;">No surah matches.</div>`;
+    const pinsIn = {}; for (const p of quranPins()) if (p.s) (pinsIn[p.s] = pinsIn[p.s] || []).push(p);
+    const pinTag = n => (pinsIn[n] || []).map(p => `<span class="pin-tag" style="--pc:${PIN_HEX[p.color] || PIN_HEX.green}">📍 ${escapeHTML(p.name)} · ${p.s}:${p.a}</span>`).join('');
+    el.innerHTML = list.map(x => `<div class="surah-row-wrap ${pinsIn[x.number] ? 'pinned' : ''}" ${pinsIn[x.number] ? `style="--pc:${PIN_HEX[pinsIn[x.number][0].color] || PIN_HEX.green}"` : ''}><button class="surah-row" onclick="openQuran(${x.number}, 1)"><span class="sn">${x.number}</span><span class="se"><b>${escapeHTML(x.englishName)}</b><small>${escapeHTML(x.meaning || '')} · ${x.ayahs} ayahs</small>${pinTag(x.number)}</span><span class="sa" dir="rtl">${escapeHTML(x.name.replace(/^سُورَةُ\s*/, ''))}</span></button><button class="surah-star ${daily.has(x.number) ? 'on' : ''}" onclick="toggleDailySurah(${x.number})" aria-label="${daily.has(x.number) ? 'Remove from' : 'Add to'} daily surahs" title="${daily.has(x.number) ? 'In your daily surahs' : 'Add to daily surahs'}">${daily.has(x.number) ? '★' : '☆'}</button></div>`).join('') || `<div class="muted" style="font-size:13px;">No surah matches.</div>`;
 }
 async function quranSearch() {
     const q = document.getElementById('quran-search-q').value.trim(); const box = document.getElementById('quran-search-results');
@@ -8411,6 +8415,7 @@ function openReaderShell(mode) {
     clearTimeout(pager.chromeTimer); pager.chromeTimer = setTimeout(() => { if (isPaged() && $r('reader-settings').hidden && $r('reader-find').hidden && !$r('reader-foot').contains(document.activeElement)) setChrome(false); }, 2500);
 }
 function closeReader(fromPop) {
+    lastMilestonePage = ''; milestoneLast = { i: -1, at: 0 };
     const r = $r('reader'); if (!r.classList.contains('open')) return;
     markPageRead();
     stopRecitation();
@@ -10824,7 +10829,9 @@ async function continueListening() {
 window.continueListening = continueListening;
 
 // ---------- Juz / Hizb / quarter notices ----------
-const milestoneSeen = { read: new Set(), recite: new Set() };
+// Shown every time you come to a quarter start (reading or reciting); only a repeat
+// within a few seconds (same spot reported by both the page and the recitation) is skipped.
+let milestoneLast = { i: -1, at: 0 };
 let milestoneT = 0;
 function quarterInfo(i) { // i = 0..239
     const hizb = Math.floor(i / 4) + 1, part = i % 4, juz = Math.floor(i / 8) + 1;
@@ -10837,19 +10844,21 @@ async function milestoneAt(s, a, recitation) {
     const meta = quranMeta || await loadQuranMeta(); if (!meta || !qState || qState.s !== s) return;
     const x = ayahObj(a); if (!x) return;
     const i = meta.q.indexOf(x.g); if (i < 0) return;
-    const seen = recitation ? milestoneSeen.recite : milestoneSeen.read;
-    if (seen.has(i)) return; seen.add(i);
-    if (recitation) milestoneSeen.read.add(i);
+    if (milestoneLast.i === i && Date.now() - milestoneLast.at < 8000) return;
+    milestoneLast = { i, at: Date.now() };
     showMilestone(quarterInfo(i));
 }
-// While reading: the first time a page shows the start of a quarter (going forward).
-let lastMilestonePage = { s: 0, page: -1 };
+// While reading: whenever you arrive at a page that holds the start of a quarter,
+// in either direction and every time you come back to it. Re-laying out the same page
+// (font size, theme) doesn't count as arriving.
+let lastMilestonePage = '';
 function checkMilestonesOnPage() {
     if (!qState || recite.playing) return;
-    const fwd = qState.s > lastMilestonePage.s || (qState.s === lastMilestonePage.s && pager.page > lastMilestonePage.page);
-    lastMilestonePage = { s: qState.s, page: pager.page };
-    if (!fwd) return;
-    for (const el of elementsOnPage()) if (el.dataset.src === 'quran') milestoneAt(Number(el.dataset.s), Number(el.dataset.a), false);
+    const els = elementsOnPage().filter(el => el.dataset.src === 'quran');
+    const key = els.length ? `${els[0].dataset.s}:${els[0].dataset.a}` : '';
+    if (key === lastMilestonePage) return;
+    lastMilestonePage = key;
+    for (const el of els) milestoneAt(Number(el.dataset.s), Number(el.dataset.a), false);
 }
 function showMilestone(m) {
     const el = $r('reader-milestone'); if (!el || !isReaderOpen()) return;
@@ -10909,3 +10918,46 @@ window.__swalathState = (id) => {
     const t = tasks.find(x => x.id === id); const s = t ? getTaskStatus(t) : {};
     return { done: s.doneAmt, isDone: !!s.isDone, hist: activityHistory.length, dhikr: (deenData.dhikr || []).map(d => d.current), today: (dailyDeenMap()[toDateKey(Date.now())] || {}).swalath || 0 };
 };
+
+// ---------- Where your pins are: Juz grid, Hizbs and surahs ----------
+const PIN_HEX = { green: '#22c55e', blue: '#3b82f6', orange: '#f59e0b', pink: '#ec4899', purple: '#a855f7', teal: '#14b8a6' };
+function pinPlaces(meta) {
+    if (!meta || !surahList) return [];
+    return quranPins().filter(p => p.s && p.a).map(p => {
+        const g = globalAyah(p.s, p.a);
+        let lo = 0, hi = 239; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (meta.q[mid] <= g) lo = mid; else hi = mid - 1; }
+        return { pin: p, q: lo, hizb: Math.floor(lo / 4) + 1, juz: Math.floor(lo / 8) + 1, color: PIN_HEX[p.color] || PIN_HEX.green };
+    });
+}
+async function markPinnedJuz() {
+    const jg = document.getElementById('quran-juz-grid'); if (!jg) return;
+    await loadSurahList().catch(() => { });
+    const meta = await loadQuranMeta(); const places = pinPlaces(meta);
+    jg.querySelectorAll(':scope > button[data-juz]').forEach(b => {
+        const here = places.filter(x => x.juz === +b.dataset.juz);
+        b.classList.toggle('pinned', !!here.length);
+        if (here.length) { b.style.setProperty('--pc', here[0].color); b.title = here.map(x => `${x.pin.name}: ${x.pin.s}:${x.pin.a}`).join(' · '); b.innerHTML = `${b.dataset.juz}<span class="jz-dots">${here.map(x => `<i style="background:${x.color}"></i>`).join('')}</span>`; }
+        else { b.style.removeProperty('--pc'); b.removeAttribute('title'); b.textContent = b.dataset.juz; }
+    });
+    let leg = document.getElementById('juz-pin-legend');
+    if (!leg) { leg = document.createElement('div'); leg.id = 'juz-pin-legend'; leg.className = 'juz-pin-legend'; jg.after(leg); }
+    const part = q => ['', ' ¼', ' ½', ' ¾'][q % 4];
+    leg.innerHTML = places.map(x => `<button class="jpl" style="--pc:${x.color}" onclick="openJuzPanel(${x.juz})"><i></i><b>${escapeHTML(x.pin.name)}</b><span>Juz ${x.juz} · Hizb ${x.hizb}${part(x.q)} · ${escapeHTML(surahNm(x.pin.s))} ${x.pin.s}:${x.pin.a}</span></button>`).join('');
+    const op = document.getElementById('juz-panel'); if (op && openJuz) markPinnedHizbs(op, openJuz, places);
+}
+function markPinnedHizbs(panel, j, places) {
+    places = places || pinPlaces(quranMeta);
+    panel.querySelectorAll('.jp-hizb[data-hizb]').forEach(h => {
+        const here = places.filter(x => x.hizb === +h.dataset.hizb);
+        h.classList.toggle('pinned', !!here.length);
+        if (here.length) h.style.setProperty('--pc', here[0].color);
+        let tag = h.querySelector('.jp-pins'); if (tag) tag.remove();
+        if (here.length) { tag = document.createElement('div'); tag.className = 'jp-pins'; tag.innerHTML = here.map(x => `<span class="pin-tag" style="--pc:${x.color}">📍 ${escapeHTML(x.pin.name)} · ${x.pin.s}:${x.pin.a}</span>`).join(''); h.querySelector('.jp-hname').appendChild(tag); }
+    });
+    panel.querySelectorAll('.jp-qs button[data-q]').forEach(b => {
+        const here = places.find(x => x.q === +b.dataset.q);
+        b.classList.toggle('pinned', !!here);
+        if (here) b.style.setProperty('--pc', here.color); else b.style.removeProperty('--pc');
+    });
+}
+window.__pinPlaces = () => pinPlaces(quranMeta).map(x => ({ name: x.pin.name, juz: x.juz, hizb: x.hizb, q: x.q }));

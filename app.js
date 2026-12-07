@@ -110,6 +110,23 @@ setInterval(() => {
     }
 }, 60000);
 
+// A new day while the app stays open (PC tab left overnight, phone resumed in the morning):
+// redraw every list so "today" (tasks due, Compact view, prayers, Deen goals) moves to the new date.
+let shownDayKey = '';
+function refreshIfNewDay() {
+    if (typeof toDateKey !== 'function' || typeof render !== 'function') return;
+    const k = toDateKey(Date.now());
+    if (!shownDayKey) { shownDayKey = k; return; }
+    if (k === shownDayKey) return;
+    shownDayKey = k;
+    if (currentUser && !hasInitialCloudSync) return; // the cloud copy decides the day's state first
+    try { if (processAutomaticPenalties()) saveData(); } catch (e) { }
+    try { render(); } catch (e) { console.error('New-day refresh failed', e); }
+}
+setInterval(refreshIfNewDay, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(refreshIfNewDay, 0); });
+window.addEventListener('focus', () => setTimeout(refreshIfNewDay, 0));
+
 window.openNavDrawer = openNavDrawer;
 window.closeNavDrawer = closeNavDrawer;
 
@@ -593,10 +610,15 @@ async function syncFromGoogleSheets() {
         for (const h of activityHistory) knownIds.add(String(h.id));
         for (const e of budgetData.expenses || []) { knownIds.add(String(e.id)); knownIds.add(String(Number(e.id) + 1)); }
         newLogs = newLogs.filter(l => l && l.id && SHEET_PULL_TYPES.has(l.actionType) && !knownIds.has(String(l.id)) && !isDeleted(l.id));
+        // Entries made in the app on another device also land in the Sheet, a few seconds before that
+        // device's full copy reaches the cloud. Importing them that early made a stripped copy (no link to
+        // its dhikr/task) that then replaced the real one. Leave fresh entries for a later pull.
+        const settleMs = 10 * 60000, pullNow = Date.now();
+        newLogs = newLogs.filter(l => (Number(l.timestamp) || 0) <= pullNow - settleMs);
         // a link scanner opening every link in the email is not you
         const scanned = new Set(scanBursts(newLogs.map(l => ({ ...l, timestamp: Number(l.timestamp) || 0 }))).flat().map(l => String(l.id)));
         if (scanned.size) { scanned.forEach(id => markDeleted(id)); newLogs = newLogs.filter(l => !scanned.has(String(l.id))); console.info(`Ignored ${scanned.size} email entries opened by a link scanner`); }
-        if (!newLogs.length) { localStorage.setItem('hisab_last_sheet_sync', Date.now().toString()); if (scanned.size) saveData(); return; }
+        if (!newLogs.length) { localStorage.setItem('hisab_last_sheet_sync', String(pullNow - settleMs)); if (scanned.size) saveData(); return; }
 
         let hasNew = false;
         newLogs.forEach(log => {
@@ -611,6 +633,10 @@ async function syncFromGoogleSheets() {
                 amount: Number(log.amount) || 1,
                 taskType: log.taskType || ''
             };
+            if (log.taskId) logEntry.taskId = String(log.taskId);
+            if (log.dhikrId) logEntry.dhikrId = String(log.dhikrId);
+            if (log.fulfilledDateKey) logEntry.fulfilledDateKey = String(log.fulfilledDateKey);
+            relinkDhikrLog(logEntry);
             activityHistory.push(logEntry);
 
             // 1. Process Expenses
@@ -676,7 +702,7 @@ async function syncFromGoogleSheets() {
         if (hasNew) {
             undoEmailScans(); // a scan split across two pulls
             feedSwalathTasks();
-            localStorage.setItem('hisab_last_sheet_sync', Date.now().toString());
+            localStorage.setItem('hisab_last_sheet_sync', String(pullNow - settleMs));
             saveData();
             render();
             if (typeof showToast === 'function') {
@@ -927,6 +953,7 @@ function listenToFirebase() {
                 let autoChanged = processAutomaticPenalties();
                 if (runBudgetRepair()) legacyChanged = true;
                 if (undoEmailScans()) legacyChanged = true;
+                if (repairDhikrLogs()) legacyChanged = true;
                 if (feedSwalathTasks()) legacyChanged = true;
                 if (legacyChanged || autoChanged) {
                     saveData();
@@ -946,6 +973,7 @@ function listenToFirebase() {
             let autoChanged = processAutomaticPenalties(); 
             if (runBudgetRepair()) legacyChanged = true;
                 if (undoEmailScans()) legacyChanged = true;
+                if (repairDhikrLogs()) legacyChanged = true;
                 if (feedSwalathTasks()) legacyChanged = true;
             
             if (legacyChanged || autoChanged) { saveData(); }
@@ -977,7 +1005,7 @@ async function triggerCloudSyncNow(silent = false) {
                 applyCloudPayload(cloudData);
                 setLastCloudRev(cloudData.rev);
                 lastModifiedLocal = Math.max(lastModifiedLocal, cloudData.lastModified || 0);
-                if (runBudgetRepair() | undoEmailScans() | feedSwalathTasks()) saveData(); else saveDataLocallyOnly();
+                if (runBudgetRepair() | undoEmailScans() | repairDhikrLogs() | feedSwalathTasks()) saveData(); else saveDataLocallyOnly();
                 if (cloudNeedsOurChanges) { cloudNeedsOurChanges = false; syncDataToFirebase(); }
                 render();
                 setSyncIndicator('synced', 'Synced');
@@ -3038,10 +3066,10 @@ function undoAction(historyId) {
                     }
                 }
             } else if (entry.category === 'deen' && entry.taskId && entry.taskId.startsWith('dhikr-')) {
-                const idx = parseInt(entry.taskId.replace('dhikr-', ''));
-                if (deenData.dhikr[idx]) {
-                    deenData.dhikr[idx].current = Math.max(0, deenData.dhikr[idx].current - entry.amount);
-                    deenData.dhikr[idx].completed = deenData.dhikr[idx].current >= deenData.dhikr[idx].target;
+                const dk = (entry.dhikrId && (deenData.dhikr || []).find(x => x.id === entry.dhikrId)) || (deenData.dhikr || [])[parseInt(entry.taskId.replace('dhikr-', ''))];
+                if (dk) {
+                    dk.current = Math.max(0, (dk.current || 0) - entry.amount);
+                    dk.completed = dk.current >= dk.target;
                 }
             }
         } 
@@ -7201,7 +7229,7 @@ onAuthStateChanged(auth, async (user) => {
         hasInitialCloudSync = true;
         migrateLegacyTasks();
         processAutomaticPenalties(); 
-        if (runBudgetRepair() | undoEmailScans() | feedSwalathTasks()) saveData();
+        if (runBudgetRepair() | undoEmailScans() | repairDhikrLogs() | feedSwalathTasks()) saveData();
         render();
         syncFromGoogleSheets();
     }
@@ -7307,6 +7335,30 @@ function addDaysToKey(key, n) { return Core.addDaysKey(key, n); }
 function fmtNum1(n) { return (Math.round(n * 10) / 10).toLocaleString(); }
 
 // ---------- Daily Deen totals (derived from history, so undo stays consistent) ----------
+// A dhikr log, whether it still carries its link (taskId "dhikr-…") or lost it on a round trip through the Sheet.
+function isDhikrLog(h) {
+    return !!h && h.category === 'deen' && h.actionType === 'complete' && (String(h.taskId || '').startsWith('dhikr-') || /^Dhikr:/i.test(String(h.title || '')));
+}
+// Give an unlinked dhikr log back its commitment: the one saved together with it (same moment), or the
+// only commitment with that name. Returns true if it changed the log.
+function relinkDhikrLog(h) {
+    if (!h || String(h.taskId || '').startsWith('dhikr-') || !/^Dhikr:/i.test(String(h.title || ''))) return false;
+    h.category = 'deen'; h.actionType = 'complete';
+    const name = String(h.title).replace(/^Dhikr:\s*/i, '').trim().toLowerCase();
+    const list = deenData.dhikr || [];
+    const same = list.map((d, i) => ({ d, i })).filter(x => x.d && String(x.d.name || '').trim().toLowerCase() === name);
+    const idNum = Number(h.id) || 0;
+    const pick = (h.dhikrId && same.find(x => x.d.id === h.dhikrId)) || same.find(x => Math.abs((Number(x.d.updatedAt) || 0) - idNum) < 3000) || (same.length === 1 ? same[0] : null);
+    if (pick) { h.taskId = 'dhikr-' + pick.i; h.dhikrId = pick.d.id; } else h.taskId = 'dhikr-recovered';
+    if (!h.fulfilledDateKey) h.fulfilledDateKey = toDateKey(Number(h.timestamp) || Date.now());
+    h.updatedAt = freshStamp(); // so the repaired copy wins over the stripped one on the other device
+    return true;
+}
+function repairDhikrLogs() {
+    let n = 0;
+    for (const h of activityHistory || []) if (relinkDhikrLog(h)) n++;
+    return n;
+}
 function dailyDeenMap() {
     const map = {};
     const swalathRe = SWALATH_RE;
@@ -7317,7 +7369,7 @@ function dailyDeenMap() {
         const amt = Number(h.amount) || 0;
         if (h.actionType === 'deen_hizb') rec.hizb += amt;
         else if (h.actionType === 'deen_swalath') rec.swalath += amt;
-        else if (h.actionType === 'complete' && String(h.taskId || '').startsWith('dhikr-')) {
+        else if (isDhikrLog(h)) {
             rec.dhikr += amt;
             if (swalathRe.test(h.title || '')) rec.swalath += amt;
             if (/hizb/i.test(h.title || '')) rec.hizb += amt;
@@ -10924,7 +10976,7 @@ function swalathTasks() { return tasks.filter(t => t && SWALATH_RE.test(t.title 
 function isSwalathSource(h) {
     if (!h || h.category !== 'deen') return false;
     if (h.actionType === 'deen_swalath') return true;
-    return h.actionType === 'complete' && String(h.taskId || '').startsWith('dhikr-') && SWALATH_RE.test(h.title || '');
+    return isDhikrLog(h) && SWALATH_RE.test(h.title || '');
 }
 function feedSwalathTasks() {
     const list = swalathTasks(); if (!list.length) return 0;

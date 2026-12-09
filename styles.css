@@ -1514,3 +1514,18 @@ mark.hl.has-note { border-bottom: 2px dotted currentColor; }
 .be-item small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
 .be-note { font-size: 13px; color: var(--text-2, var(--muted)); margin-top: 3px; }
 label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font-weight: 700; font-size: 14px; }
+
+/* Zakat: method and "what's counted" */
+.zk-mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 2px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.zk-mode:last-child { border-bottom: 0; }
+.zk-mode input { width: auto; margin: 3px 0 0; flex: 0 0 auto; }
+.zk-mode small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+.zk-chk-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-bottom: 4px; }
+.zk-chk-list { display: flex; flex-direction: column; margin-top: 8px; max-height: 420px; overflow-y: auto; }
+.zk-chk { display: grid; grid-template-columns: 84px 1fr auto; gap: 8px; align-items: center; width: 100%; min-height: 0; margin: 0; padding: 8px 4px; text-align: left; font-weight: 400; font-size: 13px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; filter: none; }
+.zk-chk .t { font-size: 11.5px; color: var(--muted); }
+.zk-chk .d small { display: block; color: var(--muted); font-size: 11.5px; }
+.zk-chk .a { font-family: var(--mono, monospace); font-weight: 650; }
+.zk-chk.off { opacity: .55; }
+.zk-chk.off .a { text-decoration: line-through; }
+.zk-mode input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; box-shadow: none; background: none; accent-color: var(--brand); }

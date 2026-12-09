@@ -4983,7 +4983,8 @@ function zakatEngine() {
     const z = zakatData();
     if (!z.startKey) return null;
     const today = toDateKey(Date.now());
-    const sig = today + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.overrides, Object.keys(z.prices).length, (budgetData.income || []).length, (budgetData.expenses || []).length, budgetData.debts]) + (budgetData.income || []).reduce((s, i) => s + i.amount, 0) + (budgetData.expenses || []).reduce((s, e) => s + e.amount, 0);
+    const row = x => `${x.id}:${x.amount}:${x.date}:${x.accountId || ''}`;
+    const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
     if (sig === zakatEngineSig && zakatEngineCache) return zakatEngineCache;
     zakatEngineSig = sig;
     zakatEngineCache = Core.hawlEngine(Core.zakatInputsFromBudget(budgetData, toDateKey), today);
@@ -5067,7 +5068,8 @@ function accountBalances() {
         if (d.forName) continue; // someone else's money: never in your accounts
         const sign = d.type === 'lent' ? -1 : 1;
         if (toDateKey(d.date) >= start) addTo(d.accountId, sign * (Number(d.amount) || 0));
-        for (const p of d.payments || []) if (toDateKey(p.date) >= start) addTo(p.accountId || d.accountId, -sign * (Number(p.amount) || 0));
+        const pays = Array.isArray(d.payments) && d.payments.length ? d.payments : (Number(d.repaid) > 0 ? [{ date: d.date, amount: Number(d.repaid) }] : []);
+        for (const p of pays) if (toDateKey(p.date) >= start) addTo(p.accountId || d.accountId, -sign * (Number(p.amount) || 0));
     }
     return bal;
 }
@@ -5106,6 +5108,8 @@ function renderZakat() {
         ${e.outstanding > 0.5
             ? `<div class="zk-due due"><div><div class="l">Zakat due now</div><div class="big-figure">${inrD(e.outstanding)}</div></div><button onclick="openZakatPay()">Record payment</button></div>`
             : `<div class="zk-due"><div><div class="l">${e.outstanding < -0.5 ? `Paid ${inrD(-e.outstanding)} in advance` : 'Nothing due right now'}</div><div style="font-weight:650; margin-top:2px;">${nextUp ? `Next: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}${e.outstanding < -0.5 ? ` · ${inrD(Math.max(0, nextUp.zakat + e.outstanding))} left after your advance` : ''}` : 'No amount is on its way to a full year yet.'}</div></div>${e.above ? `<button class="btn-secondary" onclick="openZakatPay('advance')">Pay in advance</button>` : ''}</div>`}
+        ${nextUp && e.mode === 'single' ? `<div class="zk-note">2.5% of all your zakatable wealth (${inrD(nextUp.base)} today). It changes with every income and expense you add.${nextUp.early > 0 ? ` Of this, ${inrD(nextUp.base - nextUp.early)} completes its year on that date and ${inrD(nextUp.early)} is newer money you pay early, which the Shafi'i school accepts once you hold the nisab.` : ''}</div>` : ''}
+        ${nextUp && e.mode === 'strict' ? `<div class="zk-note">Each amount has its own Hijri year, so new income is due a year after you get it (see Coming up) and spending is taken from your newest money first.</div>` : ''}
         ${e.outstanding > 0.5 && nextUp ? `<div class="zk-note">After that: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}.</div>` : ''}
         <div class="zk-grid">
             <div><div class="l">Your wealth</div><div class="v">${inrD(Math.round(e.wealth))}</div></div>
@@ -5120,7 +5124,7 @@ function renderZakat() {
 
     const chart = `<div class="card"><div class="card-head"><h3>Wealth vs nisab</h3><span class="muted" style="font-size:12px;">since ${hl(e.fromKey, true)}</span></div><div style="height:190px;"><canvas id="zakatWealthChart"></canvas></div></div>`;
 
-    const dueRows = [...e.dues].reverse().slice(0, 12).map(d => `<div class="zk-pay"><div><b>${inrD(d.zakat)}</b> on ${inrD(d.base)} · ${escapeHTML(d.label)}<div class="muted" style="font-size:12px;">Year completed ${d.hijri} (${gl(d.key)})</div></div></div>`).join('');
+    const dueRows = [...e.dues].reverse().slice(0, 12).map(d => `<div class="zk-pay"><div><b>${inrD(d.zakat)}</b> on ${inrD(d.base)} · ${escapeHTML(d.label)}${d.early ? ` <span class="muted">(${inrD(d.early)} paid early)</span>` : ''}<div class="muted" style="font-size:12px;">Year completed ${d.hijri} (${gl(d.key)})</div></div></div>`).join('');
     const paidRows = [...z.payments].sort((a, b) => b.date - a.date).slice(0, 12).map(p => `<div class="zk-pay"><div><b>${inrD(p.amount)}</b>${p.kind === 'advance' ? ' <span class="badge">advance</span>' : ''}${p.to ? ' · ' + escapeHTML(p.to) : ''}<div class="muted" style="font-size:12px;">${p.kind === 'advance' && p.forKey ? `for ${hl(p.forKey, true)} · ` : ''}${hijriText(p.date)} · ${new Date(p.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</div></div><button class="btn-icon" onclick="openZakatPay(null, '${p.id}')" aria-label="Edit payment">✏️</button></div>`).join('');
     const dueCard = `<div class="card"><div class="card-head"><h3>Zakat due and paid</h3><button class="btn-sm btn-soft" onclick="openZakatPay()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Payment</button></div>
         <div class="zk-sumline"><span>Due so far <b>${inrD(e.totalDue)}</b></span><span>Paid <b>${inrD(e.paid)}</b></span><span>Left <b>${inrD(Math.max(0, e.outstanding))}</b></span></div>
@@ -5152,6 +5156,10 @@ function renderZakat() {
         <div class="zk-pay"><div>Owed to you <div class="muted" style="font-size:12px;">Counts as your wealth; it keeps the year of the money you lent.</div></div><div class="zk-amt pos">${inrD(lent)}</div></div>
         <div class="zk-pay"><div>You owe <div class="muted" style="font-size:12px;">Not subtracted. Borrowed money still in your hands counts as your wealth.</div></div><div class="zk-amt neg">${inrD(borrowed)}</div></div></div>`;
 
+    const method = `<div class="card"><div class="card-head"><h3>How zakat is worked out</h3></div>
+        <label class="zk-mode"><input type="radio" name="zk-mode" ${e.mode === 'single' ? 'checked' : ''} onchange="setZakatSetting('mode', 'single')"><span><b>One zakat date for all your wealth</b> <span class="badge">recommended</span><small>When your oldest money completes its Hijri year, pay 2.5% of everything you hold that day. Newer money is paid early, which is valid in the Shafi'i school once you hold the nisab. Every income and expense changes the amount straight away.</small></span></label>
+        <label class="zk-mode"><input type="radio" name="zk-mode" ${e.mode === 'strict' ? 'checked' : ''} onchange="setZakatSetting('mode', 'strict')"><span><b>Each amount on its own Hijri year</b><small>Strict Shafi'i: new income becomes due one Hijri year after you receive it, so you pay several smaller amounts on different dates.</small></span></label>
+    </div>`;
     const settings = `<div class="card"><div class="card-head"><h3>Calendar and silver price</h3></div>
         <div class="zk-set-grid">
             <div><label class="field-label" for="zs-adj">Hijri date</label><select id="zs-adj" onchange="setZakatSetting('hijriAdj', Number(this.value))">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${adj === v ? 'selected' : ''}>${v === 0 ? 'Umm al-Qura (standard)' : (v > 0 ? '+' : '') + v + ' day' + (Math.abs(v) > 1 ? 's' : '')}</option>`).join('')}</select><div class="field-hint">Today: ${hl(today)}</div></div>
@@ -5162,7 +5170,7 @@ function renderZakat() {
         <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;"><button class="btn-sm btn-secondary" onclick="ensurePrices(true)" style="margin:0;">Refresh prices</button><button class="btn-sm btn-ghost" onclick="resetZakatStart()" style="margin:0;">Change start date</button></div>
         <div class="field-hint">Tracking since ${hl(z.startKey)} (${gl(z.startKey)}). Nisab: 595 g silver.</div></div>`;
 
-    host.innerHTML = hero + chart + dueCard + upCard + acctCard + assetCard + loansCard + settings;
+    host.innerHTML = hero + chart + dueCard + upCard + zakatCheckCard() + acctCard + assetCard + loansCard + method + settings;
     drawZakatChart(e);
     renderDeenZakatSummary();
 }
@@ -11475,3 +11483,33 @@ async function exportBookNotes(id, how) {
 }
 Object.assign(window, { editBookGoal, saveBookGoal, searchAllBooks, openBookAt, openBookExport, exportBookNotes });
 window.__bookGoal = id => { const m = rd().books.find(b => b.id === id); return m ? Object.assign(bookGoalStats(m), { days: m.days }) : null; };
+
+// ---------- What's counted in zakat (so every entry can be checked) ----------
+function zakatLedger() {
+    const z = zakatData(), start = z.startKey; if (!start) return [];
+    const rows = [];
+    const okDate = ms => { const k = toDateKey(ms); return /^\d{4}-\d{2}-\d{2}$/.test(k) ? k : ''; };
+    const add = (kind, desc, amount, ms, why, open) => { const k = okDate(ms); rows.push({ kind, desc, amount: Number(amount) || 0, key: k, counted: !why && !!k && k >= start, why: why || (!k ? 'its date can\'t be read' : k < start ? `before your start date (${gl(start)})` : ''), open }); };
+    for (const i of budgetData.income || []) add('in', i.desc || 'Income', i.amount, i.date, !(Number(i.amount) > 0) ? 'amount is 0' : '', `openIncomeModal({ editId: '${i.id}' })`);
+    for (const x of budgetData.expenses || []) add('out', x.desc || 'Expense', x.amount, x.date, !(Number(x.amount) > 0) ? 'amount is 0' : '', `openExpenseModal('${x.id}')`);
+    for (const p of z.payments || []) add('zakat', 'Zakat paid' + (p.to ? ' · ' + p.to : ''), p.amount, p.date, '', `openZakatPay(null, '${p.id}')`);
+    for (const d of budgetData.debts || []) add(d.type === 'lent' ? 'lent' : 'borrowed', (d.type === 'lent' ? 'Lent to ' : 'Borrowed from ') + (d.desc || ''), d.amount, d.date, d.forName ? `someone else's money (for ${d.forName})` : '', `openDebtModal(null, null, '${d.id}')`);
+    return rows.sort((a, b) => (b.key || '').localeCompare(a.key || ''));
+}
+let zakatCheckOpen = false;
+function zakatCheckCard() {
+    const z = zakatData(), rows = zakatLedger(); if (!rows.length) return '';
+    const sum = (k, c) => rows.filter(r => r.kind === k && r.counted === c);
+    const tot = a => inrD(Math.round(a.reduce((s, r) => s + r.amount, 0)));
+    const line = (label, k) => { const a = sum(k, true); return a.length ? `<span>${label} <b>${a.length}</b> · ${tot(a)}</span>` : ''; };
+    const skipped = rows.filter(r => !r.counted), recentSkipped = skipped.filter(r => r.why && !/before your start/.test(r.why));
+    const tag = r => ({ in: '↓ Income', out: '↑ Expense', zakat: '🕌 Zakat', lent: '🤝 Lent', borrowed: '🤝 Borrowed' })[r.kind];
+    const list = rows.slice(0, zakatCheckOpen ? 400 : 0).map(r => `<button class="zk-chk ${r.counted ? '' : 'off'}" onclick="${r.open}"><span class="t">${tag(r)}</span><span class="d" dir="auto">${escapeHTML(r.desc)}<small>${r.key ? gl(r.key) : '—'}${r.counted ? '' : ' · not counted: ' + escapeHTML(r.why)}</small></span><span class="a">${inrD(Math.round(r.amount))}</span></button>`).join('');
+    return `<div class="card"><div class="card-head"><h3>What's counted</h3><button class="btn-sm btn-ghost" onclick="toggleZakatCheck()" style="margin:0;">${zakatCheckOpen ? 'Hide list' : 'Show every entry'}</button></div>
+        <div class="zk-chk-sum">${[line('Income', 'in'), line('Expenses', 'out'), line('Zakat paid', 'zakat'), line('Lent', 'lent'), line('Borrowed', 'borrowed')].filter(Boolean).join('')}</div>
+        <div class="field-hint">Everything from ${hl(z.startKey)} (${gl(z.startKey)}) is counted. ${skipped.length ? `${skipped.length} older entr${skipped.length === 1 ? 'y is' : 'ies are'} not counted because ${skipped.length === recentSkipped.length ? 'of the reasons shown' : 'your starting balance already includes them'}.` : ''} If your starting balance was entered later than the money really came in, use <a href="#" onclick="resetZakatStart(); return false;">Change start date</a>.</div>
+        ${recentSkipped.length ? `<div class="zk-note warn">${recentSkipped.length} entr${recentSkipped.length === 1 ? 'y' : 'ies'} after your start date ${recentSkipped.length === 1 ? 'is' : 'are'} not counted: ${recentSkipped.slice(0, 3).map(r => `${escapeHTML(r.desc)} (${escapeHTML(r.why)})`).join('; ')}.</div>` : ''}
+        ${list ? `<div class="zk-chk-list">${list}</div>` : ''}</div>`;
+}
+function toggleZakatCheck() { zakatCheckOpen = !zakatCheckOpen; renderZakat(); }
+window.toggleZakatCheck = toggleZakatCheck;

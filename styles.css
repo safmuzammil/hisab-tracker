@@ -1539,3 +1539,5 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
 .zw-sub { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
 .copy-month-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
 .copy-month-row .btn-sm { margin: 0; }
+.copy-month-row { align-items: center; }
+.cm-l { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); font-weight: 600; }

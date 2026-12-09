@@ -11588,3 +11588,34 @@ function copyMonthExpenses(withIncome) {
     showToast(`${month}: ${ex.length} expense${ex.length === 1 ? '' : 's'} copied`, '📋');
 }
 window.copyMonthExpenses = copyMonthExpenses;
+
+// Copy the viewed month: all transactions, only expenses, or only income.
+function copyMonth(what) {
+    const now = new Date(), sel = new Date(now.getFullYear(), now.getMonth() + expenseMonthOffset, 1);
+    const ym = `${sel.getFullYear()}-${String(sel.getMonth() + 1).padStart(2, '0')}`;
+    const inYm = ms => toDateKey(ms).slice(0, 7) === ym;
+    const fmt = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+    const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const month = sel.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    if (what === 'out') return copyMonthExpenses(false);
+    const { rows } = moneyRows(inYm);
+    const pick = what === 'in' ? rows.filter(r => r.k === 'in') : rows;
+    pick.sort((a, b) => a.date - b.date);
+    const kind = r => r.k === 'in' ? 'Income' : r.k === 'out' ? 'Expense' : r.k === 'zakat' ? 'Zakat' : r.kind === 'repay' ? 'Repayment' : r.kind === 'lent' ? 'Lent' : 'Borrowed';
+    const lines = [`${what === 'in' ? 'Income' : 'Transactions'} — ${month}`, ''];
+    pick.forEach((r, i) => lines.push(`${i + 1}. ${day(r.date)} · ${what === 'in' ? '' : kind(r) + ' · '}${String(r.desc || '').trim()} · ${r.sign > 0 ? '+' : '−'}${fmt(r.amount)}`));
+    if (!pick.length) lines.push(what === 'in' ? 'No income logged this month.' : 'Nothing logged this month.');
+    const sum = k => rows.filter(r => r.k === k).reduce((t, r) => t + r.amount, 0);
+    const inc = sum('in'), out = sum('out');
+    lines.push('');
+    if (what === 'in') lines.push(`Total income: ${fmt(inc)} (${pick.length} item${pick.length === 1 ? '' : 's'})`);
+    else {
+        lines.push(`Income: ${fmt(inc)}`, `Expenses: ${fmt(out)}`, `Saved: ${fmt(inc - out)}`);
+        const z = sum('zakat'); if (z) lines.push(`Zakat paid: ${fmt(z)}`);
+        const ppl = rows.filter(r => r.k === 'people');
+        if (ppl.length) lines.push(`Lend/borrow & repayments: ${ppl.length} (not counted as income or spending)`);
+    }
+    copyText(lines.join('\n'));
+    showToast(`${month}: ${pick.length} ${what === 'in' ? 'income entr' + (pick.length === 1 ? 'y' : 'ies') : 'transaction' + (pick.length === 1 ? '' : 's')} copied`, '📋');
+}
+window.copyMonth = copyMonth;

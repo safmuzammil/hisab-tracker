@@ -644,8 +644,11 @@ function undoEmailScans() {
 const SHEET_PULL_TYPES = new Set(['complete', 'expense', 'good', 'bad', 'deen_swalath', 'deen_hizb', 'deen_qada']);
 
 // Automatically pulls any entries logged via Email Replies or 1-Click Email Links
+// The Google Sheet is used only to send the morning/evening messages. Nothing is read back
+// from it into the app any more, so it can never add or double a record.
+const SHEET_ADDS_RECORDS = false;
 async function syncFromGoogleSheets() {
-    if (!GOOGLE_SHEETS_URL) return;
+    if (!GOOGLE_SHEETS_URL || !SHEET_ADDS_RECORDS) return;
     if (currentUser && !hasInitialCloudSync) return; // wait until this device has the cloud history
     try {
         const lastSync = parseInt(localStorage.getItem('hisab_last_sheet_sync')) || (Date.now() - 3 * 86400000);
@@ -4979,9 +4982,21 @@ function zakatData() {
     return z;
 }
 
-function zakatEngine() {
+const zakatEngineByMode = {};
+// mode: 'single' (one date, newer money paid early) or 'strict' (each amount on its own Hijri year);
+// without a mode, the one you chose for reminders.
+function zakatEngine(mode) {
     const z = zakatData();
     if (!z.startKey) return null;
+    if (mode && mode !== (z.mode === 'strict' ? 'strict' : 'single')) {
+        const other = mode;
+        zakatEngine(); // brings the shared signature up to date
+        const c = zakatEngineByMode[other];
+        if (c && c.sig === zakatEngineSig) return c.e;
+        const e = Core.hawlEngine({ ...Core.zakatInputsFromBudget(budgetData, toDateKey), mode: other }, toDateKey(Date.now()));
+        zakatEngineByMode[other] = { sig: zakatEngineSig, e };
+        return e;
+    }
     const today = toDateKey(Date.now());
     const row = x => `${x.id}:${x.amount}:${x.date}:${x.accountId || ''}`;
     const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
@@ -5108,8 +5123,7 @@ function renderZakat() {
         ${e.outstanding > 0.5
             ? `<div class="zk-due due"><div><div class="l">Zakat due now</div><div class="big-figure">${inrD(e.outstanding)}</div></div><button onclick="openZakatPay()">Record payment</button></div>`
             : `<div class="zk-due"><div><div class="l">${e.outstanding < -0.5 ? `Paid ${inrD(-e.outstanding)} in advance` : 'Nothing due right now'}</div><div style="font-weight:650; margin-top:2px;">${nextUp ? `Next: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}${e.outstanding < -0.5 ? ` · ${inrD(Math.max(0, nextUp.zakat + e.outstanding))} left after your advance` : ''}` : 'No amount is on its way to a full year yet.'}</div></div>${e.above ? `<button class="btn-secondary" onclick="openZakatPay('advance')">Pay in advance</button>` : ''}</div>`}
-        ${nextUp && e.mode === 'single' ? `<div class="zk-note">2.5% of all your zakatable wealth (${inrD(nextUp.base)} today). It changes with every income and expense you add.${nextUp.early > 0 ? ` Of this, ${inrD(nextUp.base - nextUp.early)} completes its year on that date and ${inrD(nextUp.early)} is newer money you pay early, which the Shafi'i school accepts once you hold the nisab.` : ''}</div>` : ''}
-        ${nextUp && e.mode === 'strict' ? `<div class="zk-note">Each amount has its own Hijri year, so new income is due a year after you get it (see Coming up) and spending is taken from your newest money first.</div>` : ''}
+        ${zakatBothWays(e)}
         ${e.outstanding > 0.5 && nextUp ? `<div class="zk-note">After that: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}.</div>` : ''}
         <div class="zk-grid">
             <div><div class="l">Your wealth</div><div class="v">${inrD(Math.round(e.wealth))}</div></div>
@@ -5157,6 +5171,7 @@ function renderZakat() {
         <div class="zk-pay"><div>You owe <div class="muted" style="font-size:12px;">Not subtracted. Borrowed money still in your hands counts as your wealth.</div></div><div class="zk-amt neg">${inrD(borrowed)}</div></div></div>`;
 
     const method = `<div class="card"><div class="card-head"><h3>How zakat is worked out</h3></div>
+        <div class="field-hint" style="margin-top:0;">Both ways are shown at the top and share the same payments. Pick the one Hisab uses for "Zakat due now", reminders and the Overview.</div>
         <label class="zk-mode"><input type="radio" name="zk-mode" ${e.mode === 'single' ? 'checked' : ''} onchange="setZakatSetting('mode', 'single')"><span><b>One zakat date for all your wealth</b> <span class="badge">recommended</span><small>When your oldest money completes its Hijri year, pay 2.5% of everything you hold that day. Newer money is paid early, which is valid in the Shafi'i school once you hold the nisab. Every income and expense changes the amount straight away.</small></span></label>
         <label class="zk-mode"><input type="radio" name="zk-mode" ${e.mode === 'strict' ? 'checked' : ''} onchange="setZakatSetting('mode', 'strict')"><span><b>Each amount on its own Hijri year</b><small>Strict Shafi'i: new income becomes due one Hijri year after you receive it, so you pay several smaller amounts on different dates.</small></span></label>
     </div>`;
@@ -11513,3 +11528,63 @@ function zakatCheckCard() {
 }
 function toggleZakatCheck() { zakatCheckOpen = !zakatCheckOpen; renderZakat(); }
 window.toggleZakatCheck = toggleZakatCheck;
+
+// Both ways side by side: what is strictly due (each amount on its own Hijri year)
+// and what you'd pay if you pay everything on one date (newer money in advance).
+function zakatBothWays(primary) {
+    const strict = zakatEngine('strict'), single = zakatEngine('single');
+    if (!strict || !single) return '';
+    const gl2 = k => new Date(k + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    const credit = e => Math.max(0, -e.outstanding);
+    const sN = strict.upcoming[0], oN = single.upcoming[0];
+    const mine = primary.mode;
+    const strictBody = strict.outstanding > 0.5
+        ? `<div class="zw-big">${inrD(strict.outstanding)} <small>due now</small></div><div class="zw-sub">${strict.dues.length ? `Money that completed its year. ` : ''}${sN ? `Then ${sN.hijri}: about ${inrD(Math.round(sN.zakat))} on ${inrD(sN.base)}.` : ''}</div>`
+        : sN ? `<div class="zw-big">${inrD(Math.round(Math.max(0, sN.zakat - credit(strict))))} <small>on ${escapeHTML(sN.hijri)}</small></div><div class="zw-sub">${gl2(sN.key)} · only the ${inrD(sN.base)} that completes its year then${credit(strict) > 0.5 ? ` · after ${inrD(credit(strict))} paid in advance` : ''}.${strict.upcoming.length > 1 ? ` ${strict.upcoming.length - 1} more date${strict.upcoming.length > 2 ? 's' : ''} for newer money (see Coming up).` : ''}</div>`
+        : `<div class="zw-sub">Nothing on its way to a full year yet.</div>`;
+    const singleBody = single.outstanding > 0.5
+        ? `<div class="zw-big">${inrD(single.outstanding)} <small>due now</small></div><div class="zw-sub">2.5% of everything you held on your zakat date.</div>`
+        : oN ? `<div class="zw-big">${inrD(Math.round(Math.max(0, oN.zakat - credit(single))))} <small>on ${escapeHTML(oN.hijri)}</small></div><div class="zw-sub">${gl2(oN.key)} · 2.5% of all ${inrD(oN.base)} you hold today${oN.early > 0 ? `, of which ${inrD(oN.early)} is newer money paid early (valid in the Shafi'i school once you hold the nisab)` : ''}${credit(single) > 0.5 ? ` · after ${inrD(credit(single))} paid in advance` : ''}. Changes with every income and expense.</div>`
+        : `<div class="zw-sub">Nothing on its way to a full year yet.</div>`;
+    return `<div class="zk-both">
+        <div class="zk-way ${mine === 'strict' ? 'on' : ''}"><div class="zw-l">Pay when each amount is due${mine === 'strict' ? ' <span class="badge">reminders</span>' : ''}</div>${strictBody}</div>
+        <div class="zk-way ${mine === 'single' ? 'on' : ''}"><div class="zw-l">Pay all on one date (with advance)${mine === 'single' ? ' <span class="badge">reminders</span>' : ''}</div>${singleBody}</div>
+    </div>${zakatDuplicateNote()}`;
+}
+// Two payments of the same amount a few days apart are usually one payment saved twice.
+function zakatDuplicateNote() {
+    const ps = [...zakatData().payments].sort((a, b) => a.date - b.date);
+    for (let i = 1; i < ps.length; i++) {
+        const a = ps[i - 1], b = ps[i];
+        if (Number(a.amount) === Number(b.amount) && Math.abs(b.date - a.date) <= 7 * 86400000)
+            return `<div class="zk-note warn">Two zakat payments of ${inrD(a.amount)} on ${new Date(a.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} and ${new Date(b.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}. If it was one payment saved twice, <a href="#" onclick="deleteZakatPay('${b.id}'); return false;">delete the ${new Date(b.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} one</a>.</div>`;
+    }
+    return '';
+}
+
+// ---------- Copy a month's expenses (date, reason, amount, total) ----------
+function copyMonthExpenses(withIncome) {
+    const now = new Date(), sel = new Date(now.getFullYear(), now.getMonth() + expenseMonthOffset, 1);
+    const ym = `${sel.getFullYear()}-${String(sel.getMonth() + 1).padStart(2, '0')}`;
+    const inYm = ms => toDateKey(ms).slice(0, 7) === ym;
+    const fmt = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+    const day = ms => new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const ex = (budgetData.expenses || []).filter(e => inYm(e.date)).sort((a, b) => a.date - b.date);
+    const month = sel.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    const total = ex.reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    const lines = [`Expenses — ${month}`, ''];
+    ex.forEach((e, i) => lines.push(`${i + 1}. ${day(e.date)} · ${String(e.desc || 'Expense').trim()} · ${fmt(e.amount)}`));
+    if (!ex.length) lines.push('No expenses this month.');
+    lines.push('', `Total spent: ${fmt(total)} (${ex.length} item${ex.length === 1 ? '' : 's'})`);
+    if (withIncome) {
+        const inc = (budgetData.income || []).filter(i => inYm(i.date)).sort((a, b) => a.date - b.date);
+        const ti = inc.reduce((t, i) => t + (Number(i.amount) || 0), 0);
+        lines.push('', `Income — ${month}`, '');
+        inc.forEach((i, n) => lines.push(`${n + 1}. ${day(i.date)} · ${String(i.desc || 'Income').trim()} · ${fmt(i.amount)}`));
+        if (!inc.length) lines.push('No income logged this month.');
+        lines.push('', `Total income: ${fmt(ti)}`, `Saved: ${fmt(ti - total)}`);
+    }
+    copyText(lines.join('\n'));
+    showToast(`${month}: ${ex.length} expense${ex.length === 1 ? '' : 's'} copied`, '📋');
+}
+window.copyMonthExpenses = copyMonthExpenses;

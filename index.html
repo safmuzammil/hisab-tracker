@@ -646,6 +646,7 @@
             <button class="btn-icon" onclick="shiftExpenseMonth(1)" aria-label="Next month"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
         </div>
         <div class="tx-sum" id="tx-sum"></div>
+        <div class="copy-month-row"><button class="btn-sm btn-secondary" onclick="copyMonthExpenses()"><svg class="icon icon-sm"><use href="#i-copy"/></svg>Copy this month's expenses</button><button class="btn-sm btn-ghost" onclick="copyMonthExpenses(true)">With income</button></div>
         <div class="horizontal-pill-slider" id="tx-filter-pills" style="margin-bottom:10px;">
             <button class="filter-pill active" data-tf="all" onclick="setTxFilter('all')">All</button>
             <button class="filter-pill" data-tf="in" onclick="setTxFilter('in')">Income</button>

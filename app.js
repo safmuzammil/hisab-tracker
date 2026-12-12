@@ -5832,20 +5832,16 @@ function runReminderEngine() {
 
         runExtraReminders(ctx, nowMin, todayKey);
 
-        // Evening summary
-        const eveningMin = Core.hmToMin(getSetting('eveningTime', '21:00'));
-        if (eveningMin != null && nowMin >= eveningMin && nowMin < eveningMin + 5) {
-            const eodKey = `hisab_eod_notif_${todayKey}`;
-            if (!localStorage.getItem(eodKey)) {
-                const incomplete = tasks.filter(t => (t.currentTarget ?? 1) > 0 && getTaskStatus(t, now).isDueToday && (t.type === 'daily' || t.type === 'once'));
-                if (incomplete.length > 0) {
-                    sendAppNotification(`🌙 ${incomplete.length} task${incomplete.length > 1 ? 's' : ''} left today`, {
-                        body: incomplete.slice(0, 3).map(t => `• ${t.title}`).join('\n') + (incomplete.length > 3 ? `\n+${incomplete.length - 3} more` : ''),
-                        tag: 'eod-summary'
-                    });
-                }
-                localStorage.setItem(eodKey, '1');
-            }
+        // Morning & night summaries
+        for (const kind of ['morning', 'night']) {
+            const on = getSetting(kind === 'morning' ? 'morningOn' : 'eveningOn', '1') !== '0';
+            const atMin = Core.hmToMin(getSetting(kind === 'morning' ? 'morningTime' : 'eveningTime', kind === 'morning' ? '07:00' : '21:00'));
+            if (!on || atMin == null || nowMin < atMin || nowMin >= atMin + 5) continue;
+            const k = `hisab_${kind === 'morning' ? 'am' : 'eod'}_notif_${todayKey}`;
+            if (localStorage.getItem(k)) continue;
+            const sm = buildDaySummary(kind);
+            sendAppNotification(sm.title, { body: sm.body, tag: kind === 'morning' ? 'morning-summary' : 'eod-summary', requireInteraction: false, data: { kind: 'summary' } });
+            localStorage.setItem(k, '1');
         }
 
         // Sunday weekly report at 20:00
@@ -6264,6 +6260,12 @@ function checkWeeklyGoalPrompt() {
 function openNotifSettings() {
     const timeInput = document.getElementById('evening-notif-time');
     if (timeInput) timeInput.value = getSetting('eveningTime', '21:00');
+    const amInput = document.getElementById('morning-notif-time');
+    if (amInput) amInput.value = getSetting('morningTime', '07:00');
+    const amOn = document.getElementById('morning-notif-on'), pmOn = document.getElementById('evening-notif-on');
+    if (amOn) amOn.checked = getSetting('morningOn', '1') !== '0';
+    if (pmOn) pmOn.checked = getSetting('eveningOn', '1') !== '0';
+    syncSummaryRows();
     refreshNotifButtons();
     renderAppLockSettings(); updateBackupStatusLine();
     const lbl = document.getElementById('theme-mode-label');
@@ -6271,14 +6273,35 @@ function openNotifSettings() {
     openModal('notif-settings-modal');
 }
 
-function saveEveningNotifTime() {
-    const val = document.getElementById('evening-notif-time')?.value;
-    if (val) {
-        setSetting('eveningTime', val);
-        closeModal('notif-settings-modal');
-        showToast(`Evening summary set for ${val}`, '🌙');
+function buildDaySummary(kind) {
+    return Core.daySummary(kind, { tasks, history: activityHistory, extra: extraData, budget: budgetData }, Core.ctxFromLocalDate(new Date()), ms => toDateKey(Number(ms) || 0));
+}
+function syncSummaryRows() {
+    [['morning-notif-on', 'morning-notif-time'], ['evening-notif-on', 'evening-notif-time']].forEach(([c, t]) => {
+        const cb = document.getElementById(c), ti = document.getElementById(t);
+        if (cb && ti) ti.disabled = !cb.checked;
+    });
+}
+function saveDaySummarySettings() {
+    const amOn = document.getElementById('morning-notif-on')?.checked !== false;
+    const pmOn = document.getElementById('evening-notif-on')?.checked !== false;
+    const am = document.getElementById('morning-notif-time')?.value || '07:00';
+    const pm = document.getElementById('evening-notif-time')?.value || '21:00';
+    for (const [k, v] of Object.entries({ morningOn: amOn ? '1' : '0', eveningOn: pmOn ? '1' : '0', morningTime: am, eveningTime: pm })) localStorage.setItem(SETTING_KEYS[k], v);
+    setSetting('eveningTime', pm); // stamps + saves + syncs to the cloud, so the server uses the new times
+    const parts = [amOn ? `morning ${am}` : '', pmOn ? `night ${pm}` : ''].filter(Boolean);
+    showToast(parts.length ? `Summaries: ${parts.join(' · ')}` : 'Daily summaries turned off', parts.length ? '🔔' : '🔕');
+}
+function previewDaySummary(kind) {
+    const sm = buildDaySummary(kind);
+    if ("Notification" in window && Notification.permission === 'granted') {
+        sendAppNotification(sm.title, { body: sm.body, tag: kind + '-summary-preview', requireInteraction: false, data: { kind: 'summary' } });
+        showToast('Sent a preview notification', '🔔');
+    } else {
+        showConfirmSheet(escapeHTML(sm.body).replace(/\n/g, '<br>'), { title: sm.title, okText: 'OK', icon: kind === 'morning' ? '☀️' : '🌙' });
     }
 }
+function saveEveningNotifTime() { saveDaySummarySettings(); }
 
 function updateNavBadges() {
     const sevenDaysAgo = Date.now() - 7 * 86400000;
@@ -6794,7 +6817,7 @@ window.openPomodoroTimer = openPomodoroTimer; window.closePomodoroTimer = closeP
 window.renderJournal = renderJournal; window.journalNavigateDay = journalNavigateDay; window.journalAutoSave = journalAutoSave;
 window.openShareModal = openShareModal; window.generateShareCard = generateShareCard; window.downloadShareCard = downloadShareCard;
 window.saveWeeklyGoal = saveWeeklyGoal; window.updateWeeklyGoalBanner = updateWeeklyGoalBanner; window.checkWeeklyGoalPrompt = checkWeeklyGoalPrompt;
-window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.updateNavBadges = updateNavBadges;
+window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
 window.promptPWAInstall = promptPWAInstall;
 window.triggerHaptic = triggerHaptic;
 window.sendAppNotification = sendAppNotification;
@@ -6807,7 +6830,7 @@ window.playAlarmChime = playAlarmChime;
 // =====================================================================
 
 // ---------- Settings that follow you across devices ----------
-var SETTING_KEYS = { themeMode: 'hisab_theme_mode', eveningTime: 'hisab_evening_notif_time', ytPlaylist: 'hisab_yt_playlist' };
+var SETTING_KEYS = { themeMode: 'hisab_theme_mode', eveningTime: 'hisab_evening_notif_time', eveningOn: 'hisab_evening_notif_on', morningTime: 'hisab_morning_notif_time', morningOn: 'hisab_morning_notif_on', ytPlaylist: 'hisab_yt_playlist' };
 function getSetting(name, fallback = '') { return localStorage.getItem(SETTING_KEYS[name]) || fallback; }
 function setSetting(name, value) {
     localStorage.setItem(SETTING_KEYS[name], value);

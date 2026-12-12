@@ -1541,3 +1541,17 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
 .copy-month-row .btn-sm { margin: 0; }
 .copy-month-row { align-items: center; }
 .cm-l { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+
+/* Daily summaries (Settings) */
+.summary-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.summary-row .btn-sm { padding-left:8px; padding-right:8px; }
+.summary-row input[type="time"] { flex:0 0 auto; width:132px; margin:0; padding-left:10px; padding-right:6px; }
+.summary-row input[type="time"]:disabled { opacity:.45; }
+.summary-row .btn-sm { margin:0 0 0 auto; }
+.switch-label { display:flex; align-items:center; gap:10px; flex:1; min-width:0; font-size:14px; font-weight:600; cursor:pointer; margin:0; white-space:nowrap; }
+.switch-label input { position:absolute; opacity:0; width:0; height:0; }
+.switch-ui { position:relative; width:38px; height:22px; border-radius:999px; background:var(--surface-3); transition:background .2s; flex:0 0 auto; }
+.switch-ui::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .2s; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+.switch-label input:checked + .switch-ui { background:var(--primary, #14b8a6); }
+.switch-label input:checked + .switch-ui::after { transform:translateX(16px); }
+.switch-label input:focus-visible + .switch-ui { outline:2px solid var(--primary, #14b8a6); outline-offset:2px; }

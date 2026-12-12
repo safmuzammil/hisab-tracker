@@ -1643,12 +1643,19 @@
             <button id="btn-enable-push" onclick="toggleNotifications()" style="margin:0;"><svg class="icon icon-sm"><use href="#i-bell"/></svg>Enable notifications</button>
         </div>
         <div class="card" style="box-shadow:none; background:var(--surface-2); border:0; padding:14px;">
-            <div style="font-weight:650; font-size:14px;">Evening summary</div>
-            <div class="muted" style="font-size:12.5px; margin-bottom:10px;">A daily notification listing what's still left to do.</div>
-            <div class="inline-form">
-                <input type="time" id="evening-notif-time" value="21:00">
-                <button onclick="saveEveningNotifTime()">Save</button>
+            <div style="font-weight:650; font-size:14px;">Daily summaries</div>
+            <div class="muted" style="font-size:12.5px; margin-bottom:10px;">A morning plan and a night check-in: tasks due and still pending, your Deen goals, prayers, bills and today's spending. Arrives on your phone even when Hisab is closed.</div>
+            <div class="summary-row">
+                <label class="switch-label"><input type="checkbox" id="morning-notif-on" onchange="syncSummaryRows()" checked><span class="switch-ui"></span><span>☀️ Morning</span></label>
+                <input type="time" id="morning-notif-time" value="07:00">
+                <button class="btn-sm btn-ghost" onclick="previewDaySummary('morning')">Preview</button>
             </div>
+            <div class="summary-row">
+                <label class="switch-label"><input type="checkbox" id="evening-notif-on" onchange="syncSummaryRows()" checked><span class="switch-ui"></span><span>🌙 Night</span></label>
+                <input type="time" id="evening-notif-time" value="21:00">
+                <button class="btn-sm btn-ghost" onclick="previewDaySummary('night')">Preview</button>
+            </div>
+            <button onclick="saveDaySummarySettings()" style="margin:6px 0 0;">Save</button>
         </div>
 
         <label class="field-label" style="margin-top:16px;">Privacy &amp; backup</label>

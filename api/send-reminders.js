@@ -131,11 +131,21 @@ export async function runReminders(db, messaging, now) {
                 }
             }
 
-            // 3) Evening summary
-            const eveMin = Core.hmToMin((u.settings && u.settings.eveningTime) || '21:00');
-            if (inWindow(eveMin) && !sent.eod) {
-                const left = (u.tasks || []).filter(t => (t.currentTarget ?? 1) > 0 && (t.type === 'daily' || t.type === 'once') && Core.taskStatus(t, u.history || [], ctx).isDueToday);
-                if (left.length) outbox.push({ kind: 'summary', title: `🌙 ${left.length} task${left.length > 1 ? 's' : ''} left today`, body: left.slice(0, 3).map(t => '• ' + t.title).join('\n') + (left.length > 3 ? `\n+${left.length - 3} more` : ''), tag: 'eod-summary' });
+            // 3) Morning & night summaries (Settings → Daily summaries: on/off and time for each)
+            const st = u.settings || {};
+            const tzName = p.tz || 'Asia/Kolkata';
+            const dayKeyOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: tzName, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Number(ms) || 0));
+            const sumData = { tasks: u.tasks, history: u.history, extra: u.extra, budget: u.budget };
+            const amMin = Core.hmToMin(st.morningTime || '07:00');
+            if (st.morningOn !== '0' && inWindow(amMin) && !sent.am) {
+                const s1 = Core.daySummary('morning', sumData, ctx, dayKeyOf);
+                outbox.push({ kind: 'summary', title: s1.title, body: s1.body, tag: 'morning-summary' });
+                sent.am = 1;
+            }
+            const eveMin = Core.hmToMin(st.eveningTime || '21:00');
+            if (st.eveningOn !== '0' && inWindow(eveMin) && !sent.eod) {
+                const s2 = Core.daySummary('night', sumData, ctx, dayKeyOf);
+                outbox.push({ kind: 'summary', title: s2.title, body: s2.body, tag: 'eod-summary' });
                 sent.eod = 1;
             }
 

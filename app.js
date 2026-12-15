@@ -3541,7 +3541,7 @@ function updateDashboard() {
     const ring = document.getElementById('dash-hero-ring');
     if (ring) ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100));
     const heroBar = document.getElementById('dash-hero-bar'); if (heroBar) heroBar.style.width = `${pct}%`;
-    setText('dash-greeting-date', now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }));
+    setText('dash-greeting-date', now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()));
     const hr = now.getHours();
     const firstName = (currentUser && currentUser.displayName ? currentUser.displayName.split(' ')[0] : '');
     setText('dash-greeting', `${hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'}${firstName ? ', ' + firstName : ''}`);
@@ -4593,7 +4593,11 @@ function renderBudgetUpcoming() {
 // ==========================================
 // HIJRI HELPERS (UI) — every money entry is stamped with its Hijri date
 // ==========================================
-function hijriAdj() { return Number((budgetData.zakat || {}).hijriAdj) || 0; }
+function hijriAdj() {
+    const z = budgetData.zakat || {};
+    Core.setHijriMonthStarts(z.monthStarts); // months you set by moon sighting
+    return Number(z.hijriAdj) || 0;
+}
 function hijriOfMs(ms) { return Core.hijriKey(toDateKey(ms), hijriAdj()); }
 function hijriText(ms) { return Core.hijriLabel(toDateKey(ms), hijriAdj(), true); }
 // Small line under a date input showing its Hijri date.
@@ -4955,7 +4959,7 @@ function zakatData() {
     if (z.version !== 2) {
         // Migrate the earlier calculators.
         const old = z, inputs = deenData.zakatInputs || {};
-        const nz = { version: 2, accounts: [], openings: [], adjust: [], assets: [], payments: Array.isArray(old.payments) ? old.payments : [], prices: {}, overrides: {}, premiumPct: 10, hijriAdj: 0, nisabGrams: 595 };
+        const nz = { version: 2, accounts: [], openings: [], adjust: [], assets: [], payments: Array.isArray(old.payments) ? old.payments : [], prices: {}, overrides: {}, premiumPct: 10, hijriAdj: Number(old.hijriAdj) || 0, monthStarts: old.monthStarts || {}, nisabGrams: 595 };
         const acct = (name, type) => { const a = { id: 'ac' + Math.random().toString(36).slice(2, 8), name, type }; nz.accounts.push(a); return a; };
         for (const a of old.assets || []) {
             if (a.cat === 'liability') continue;
@@ -4999,7 +5003,7 @@ function zakatEngine(mode) {
     }
     const today = toDateKey(Date.now());
     const row = x => `${x.id}:${x.amount}:${x.date}:${x.accountId || ''}`;
-    const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
+    const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.monthStarts, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
     if (sig === zakatEngineSig && zakatEngineCache) return zakatEngineCache;
     zakatEngineSig = sig;
     zakatEngineCache = Core.hawlEngine(Core.zakatInputsFromBudget(budgetData, toDateKey), today);
@@ -6266,6 +6270,7 @@ function openNotifSettings() {
     if (amOn) amOn.checked = getSetting('morningOn', '1') !== '0';
     if (pmOn) pmOn.checked = getSetting('eveningOn', '1') !== '0';
     syncSummaryRows();
+    renderHijriSettings();
     refreshNotifButtons();
     renderAppLockSettings(); updateBackupStatusLine();
     const lbl = document.getElementById('theme-mode-label');
@@ -6300,6 +6305,110 @@ function previewDaySummary(kind) {
     } else {
         showConfirmSheet(escapeHTML(sm.body).replace(/\n/g, '<br>'), { title: sm.title, okText: 'OK', icon: kind === 'morning' ? '☀️' : '🌙' });
     }
+}
+
+// ---------- Hijri months by moon sighting (Settings → Hijri calendar) ----------
+function hijriStore() {
+    if (!budgetData.zakat || typeof budgetData.zakat !== 'object') budgetData.zakat = {};
+    if (!budgetData.zakat.monthStarts || typeof budgetData.zakat.monthStarts !== 'object') budgetData.zakat.monthStarts = {};
+    return budgetData.zakat.monthStarts;
+}
+function niceDay(key, withYear) {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
+}
+function hijriMonthName(y, m) { return `${Core.HIJRI_MONTHS[m - 1]} ${y}`; }
+function afterHijriChange(msg) {
+    zakatEngineSig = ''; Core.setHijriMonthStarts({ ...hijriStore() });
+    saveData(); render();
+    if (document.getElementById('tab-budget')?.classList.contains('active')) renderBudget();
+    renderHijriSettings();
+    if (msg) showToast(msg, '🌙');
+}
+function setHijriMonthStartFor(y, m, key) {
+    const store = hijriStore();
+    const id = Core.hijriMonthId(y, m);
+    const prev = store[id];
+    delete store[id]; Core.setHijriMonthStarts({ ...store });
+    const err = Core.checkHijriMonthStart(y, m, key);
+    if (err) {
+        if (prev) store[id] = prev;
+        Core.setHijriMonthStarts({ ...store });
+        showToast(err.replace(/\d{4}-\d{2}-\d{2}/g, k => niceDay(k, true)), '⚠️');
+        return false;
+    }
+    store[id] = key;
+    afterHijriChange(`1 ${hijriMonthName(y, m)} = ${niceDay(key, true)}`);
+    return true;
+}
+function hijriMoonSighted() {
+    const t = Core.hijriParts(toDateKey(Date.now()), hijriAdj());
+    const n = Core.hijriNextMonth(t.y, t.m);
+    setHijriMonthStartFor(n.y, n.m, Core.addDaysKey(toDateKey(Date.now()), 1));
+}
+function hijriNotSighted() {
+    const t = Core.hijriParts(toDateKey(Date.now()), hijriAdj());
+    const n = Core.hijriNextMonth(t.y, t.m);
+    setHijriMonthStartFor(n.y, n.m, Core.addDaysKey(Core.hijriMonthStart(t.y, t.m, hijriAdj()), 30));
+}
+function saveHijriMonthStart() {
+    const sel = document.getElementById('hj-month')?.value || '';
+    const key = document.getElementById('hj-date')?.value || '';
+    if (!sel || !key) { showToast('Pick the month and the date of its 1st', '⚠️'); return; }
+    const [y, m] = sel.split('-').map(Number);
+    setHijriMonthStartFor(y, m, key);
+}
+function clearHijriMonthStart(id) {
+    const store = hijriStore();
+    if (!store[id]) return;
+    const [y, m] = id.split('-').map(Number);
+    delete store[id];
+    afterHijriChange(`${hijriMonthName(y, m)} back to the calculated date`);
+}
+function hjMonthPicked() {
+    const sel = document.getElementById('hj-month')?.value; const inp = document.getElementById('hj-date');
+    if (!sel || !inp) return;
+    const [y, m] = sel.split('-').map(Number);
+    inp.value = Core.hijriMonthStart(y, m, hijriAdj());
+}
+function renderHijriSettings() {
+    const el = document.getElementById('hijri-settings'); if (!el) return;
+    const adj = hijriAdj(), todayKey = toDateKey(Date.now());
+    const t = Core.hijriParts(todayKey, adj);
+    const n = Core.hijriNextMonth(t.y, t.m);
+    const store = hijriStore();
+    const curStart = Core.hijriMonthStart(t.y, t.m, adj);
+    const curSighted = !!store[Core.hijriMonthId(t.y, t.m)];
+    const nextSet = store[Core.hijriMonthId(n.y, n.m)];
+    const months = [];
+    let mo = Core.hijriPrevMonth(t.y, t.m);
+    for (let i = 0; i < 4; i++) { months.push(mo); mo = Core.hijriNextMonth(mo.y, mo.m); }
+    const sel = { y: t.y, m: t.m };
+    const opts = months.map(x => `<option value="${Core.hijriMonthId(x.y, x.m)}" ${x.y === sel.y && x.m === sel.m ? 'selected' : ''}>${hijriMonthName(x.y, x.m)}</option>`).join('');
+    const set = Object.entries(store).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
+    const list = set.map(([id, k]) => {
+        const [y, m] = id.split('-').map(Number);
+        return `<div class="hj-row"><span><b>${escapeHTML(hijriMonthName(y, m))}</b> began ${escapeHTML(niceDay(k, true))}</span><button class="btn-icon" style="width:30px;height:30px;min-height:30px;" onclick="clearHijriMonthStart('${id}')" aria-label="Use calculated date for ${escapeHTML(hijriMonthName(y, m))}"><svg class="icon icon-sm"><use href="#i-x"/></svg></button></div>`;
+    }).join('');
+    const endNear = t.d >= 28 && !nextSet;
+    el.innerHTML = `
+        <div style="font-weight:650; font-size:14px;">Hijri calendar</div>
+        <div class="muted" style="font-size:12.5px; margin-bottom:10px;">Arabic months start when the hilal is sighted. Set the 1st of a month here and every Hijri date in Hisab follows it — dates, reports and zakat years. Months you don't set use the calculated calendar.</div>
+        <div class="hj-today"><div><div class="hj-big">${t.d} ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} ${t.y}</div><div class="muted" style="font-size:12.5px;">Today · ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} began ${escapeHTML(niceDay(curStart))} (${curSighted ? 'sighted' : 'calculated'})</div></div></div>
+        ${nextSet ? `<div class="field-hint" style="margin:8px 0 10px;">${escapeHTML(hijriMonthName(n.y, n.m))} begins ${escapeHTML(niceDay(nextSet))} (set).</div>` : `
+        <div class="hj-quick ${endNear ? 'hj-near' : ''}">
+            <div class="muted" style="font-size:12.5px; margin-bottom:6px;">${endNear ? 'End of the month — what did the moon committee announce?' : 'At the end of the month:'}</div>
+            <button class="btn-secondary" onclick="hijriMoonSighted()" style="margin:0 0 6px;">🌙 Moon sighted — tomorrow is 1 ${escapeHTML(Core.HIJRI_MONTHS[n.m - 1])}</button>
+            <button class="btn-secondary" onclick="hijriNotSighted()" style="margin:0;">☁️ Not sighted — ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} completes 30 days</button>
+        </div>`}
+        <details class="hj-manual"><summary>Set any month manually</summary>
+            <div class="field-row" style="margin-top:8px;">
+                <div><label class="field-label" for="hj-month">Month</label><select id="hj-month" onchange="hjMonthPicked()">${opts}</select></div>
+                <div><label class="field-label" for="hj-date">Its 1st was on</label><input type="date" id="hj-date" value="${curStart}"></div>
+            </div>
+            <button onclick="saveHijriMonthStart()" style="margin:4px 0 0;">Save</button>
+        </details>
+        ${list ? `<div class="zk-sub" style="margin-top:12px;">Set by sighting</div>${list}` : ''}`;
 }
 function saveEveningNotifTime() { saveDaySummarySettings(); }
 
@@ -6817,7 +6926,7 @@ window.openPomodoroTimer = openPomodoroTimer; window.closePomodoroTimer = closeP
 window.renderJournal = renderJournal; window.journalNavigateDay = journalNavigateDay; window.journalAutoSave = journalAutoSave;
 window.openShareModal = openShareModal; window.generateShareCard = generateShareCard; window.downloadShareCard = downloadShareCard;
 window.saveWeeklyGoal = saveWeeklyGoal; window.updateWeeklyGoalBanner = updateWeeklyGoalBanner; window.checkWeeklyGoalPrompt = checkWeeklyGoalPrompt;
-window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
+window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.hijriMoonSighted = hijriMoonSighted; window.hijriNotSighted = hijriNotSighted; window.saveHijriMonthStart = saveHijriMonthStart; window.clearHijriMonthStart = clearHijriMonthStart; window.hjMonthPicked = hjMonthPicked; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
 window.promptPWAInstall = promptPWAInstall;
 window.triggerHaptic = triggerHaptic;
 window.sendAppNotification = sendAppNotification;
@@ -7864,7 +7973,7 @@ function renderCompact() {
     const due = tasks.filter(t => (t.currentTarget ?? 1) > 0).map(t => ({ t, st: getTaskStatus(t, now) })).filter(x => x.st.isDueToday && !x.st.isDone);
     const doneCount = tasks.filter(t => { const st = getTaskStatus(t, now); return st.isActiveToday && st.isDone && t.type === 'daily'; }).length;
     const sub = document.getElementById('compact-sub');
-    if (sub) sub.innerText = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + ` · ${due.length} left`;
+    if (sub) sub.innerText = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + Core.hijriLabel(toDateKey(now.getTime()), hijriAdj(), true) + ` · ${due.length} left`;
     const map = dailyDeenMap(), goals = extraData.goals || {}, td = map[todayKey] || {};
     const goalLines = [['Hizb', 'hizb'], ['Swalath', 'swalath'], ['Dhikr', 'dhikr']].filter(([, k]) => goals[k] > 0)
         .map(([l, k]) => `<span class="badge ${(td[k] || 0) >= goals[k] ? 'done-badge' : ''}">${l} ${fmtNum1(td[k] || 0)}/${fmtNum1(goals[k])}</span>`).join(' ');

@@ -1555,3 +1555,13 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
 .switch-label input:checked + .switch-ui { background:var(--primary, #14b8a6); }
 .switch-label input:checked + .switch-ui::after { transform:translateX(16px); }
 .switch-label input:focus-visible + .switch-ui { outline:2px solid var(--primary, #14b8a6); outline-offset:2px; }
+
+/* Hijri calendar (Settings) */
+.hj-today { display:flex; align-items:center; justify-content:space-between; background:var(--surface-1, var(--surface)); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+.hj-big { font-weight:700; font-size:16px; }
+.hj-quick { display:flex; flex-direction:column; margin-bottom:10px; }
+.hj-quick button { width:100%; justify-content:flex-start; text-align:left; }
+.hj-near { border:1px solid var(--brand, #14b8a6); border-radius:12px; padding:10px; }
+.hj-manual summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--text-2, inherit); padding:4px 0; }
+.hj-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:6px 0; border-top:1px solid var(--border); }
+.hj-row:first-of-type { border-top:0; }

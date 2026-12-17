@@ -516,10 +516,11 @@
 
     <!-- ===================== READ ===================== -->
     <section id="tab-read" class="tab-content">
-        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran and your books, with notes</div></div></div>
+        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran, your books, a reading tracker and notes</div></div></div>
         <div class="horizontal-pill-slider" id="read-view-pills">
             <button class="filter-pill active" data-rview="quran" onclick="setReadView('quran')">Quran</button>
             <button class="filter-pill" data-rview="library" onclick="setReadView('library')">Books <span class="c" id="rview-books-count"></span></button>
+            <button class="filter-pill" data-rview="tracker" onclick="setReadView('tracker')">Tracker <span class="c" id="rview-tracker-count"></span></button>
             <button class="filter-pill" data-rview="notes" onclick="setReadView('notes')">Notes &amp; bookmarks <span class="c" id="rview-notes-count"></span></button>
         </div>
 
@@ -566,6 +567,10 @@
                 <div id="all-books-res"></div>
             </div>
             <div id="book-list"></div>
+        </div>
+
+        <div class="read-view" data-rview="tracker">
+            <div id="tracker-body"></div>
         </div>
 
         <div class="read-view" data-rview="notes">
@@ -1447,10 +1452,114 @@
         <label class="field-label" for="read-note-text">Your note (optional)</label>
         <textarea id="read-note-text" rows="3" placeholder="What this means to you, a reference, a question…"></textarea>
         <label class="check-row" for="read-note-journal"><input type="checkbox" id="read-note-journal"> Also add to today's journal</label>
+        <label class="check-row" for="read-note-idea"><input type="checkbox" id="read-note-idea"> 🧠 Make it a key idea to review</label>
         <div class="modal-actions">
             <button class="btn-secondary btn-danger-soft" id="read-note-delete" onclick="deleteReadNote()" style="display:none;">Delete</button>
             <button onclick="saveReadNote()">Save note</button>
         </div>
+    </div>
+</div>
+
+<!-- ===================== READING TRACKER ===================== -->
+<div id="shelf-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('shelf-modal')">
+    <div class="modal-content" style="max-width:460px;">
+        <div class="modal-head">
+            <h2 id="shelf-modal-title">Add a book</h2>
+            <button class="btn-icon" onclick="closeModal('shelf-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <input type="hidden" id="shelf-id">
+        <label class="field-label" for="shelf-title">Title</label>
+        <input type="text" id="shelf-title" dir="auto" placeholder="e.g. Atomic Habits" onkeydown="if(event.key==='Enter') saveShelfBook()">
+        <label class="field-label" for="shelf-author">Author (optional)</label>
+        <input type="text" id="shelf-author" dir="auto" placeholder="e.g. James Clear">
+        <div class="field-row">
+            <div><label class="field-label" for="shelf-format">Format</label>
+                <select id="shelf-format" onchange="shelfFormatChanged()"><option value="paper">📕 Paper book</option><option value="ebook">📱 E-book / Kindle</option><option value="audio">🎧 Audiobook</option></select></div>
+            <div><label class="field-label" for="shelf-status">Status</label>
+                <select id="shelf-status"><option value="reading">Reading</option><option value="want">Want to read</option><option value="finished">Finished</option><option value="dropped">Stopped</option></select></div>
+        </div>
+        <div class="field-row">
+            <div><label class="field-label" for="shelf-unit">Track by</label>
+                <select id="shelf-unit" onchange="shelfUnitChanged()"><option value="page">Page number</option><option value="percent">Percent</option></select></div>
+            <div id="shelf-pages-wrap"><label class="field-label" for="shelf-pages">Total pages</label><input type="number" id="shelf-pages" inputmode="numeric" min="0" placeholder="e.g. 320"></div>
+        </div>
+        <label class="field-label" for="shelf-lang">Language (for reading photos of pages)</label>
+        <select id="shelf-lang"><option value="en">English</option><option value="ar">العربية Arabic</option><option value="ml">മലയാളം Malayalam</option></select>
+        <div class="modal-actions">
+            <button class="btn-secondary btn-danger-soft" id="shelf-delete" onclick="deleteShelfBook()" style="display:none;">Remove</button>
+            <button onclick="saveShelfBook()">Save</button>
+        </div>
+    </div>
+</div>
+
+<div id="tr-book-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('tr-book-modal')">
+    <div class="modal-content tr-book-sheet" style="max-width:520px;">
+        <div class="modal-head">
+            <h2 id="tr-book-title" dir="auto">Book</h2>
+            <button class="btn-icon" onclick="closeModal('tr-book-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="tr-book-body"></div>
+    </div>
+</div>
+
+<div id="shelf-hl-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('shelf-hl-modal')">
+    <div class="modal-content" style="max-width:480px;">
+        <div class="modal-head">
+            <h2>Highlight</h2>
+            <button class="btn-icon" onclick="closeModal('shelf-hl-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <input type="hidden" id="shl-id"><input type="hidden" id="shl-book">
+        <div class="muted" style="font-size:12.5px; margin:-4px 0 10px;" id="shl-book-name" dir="auto"></div>
+        <label class="field-label" for="shl-quote">The passage</label>
+        <textarea id="shl-quote" rows="5" dir="auto" placeholder="Type the lines you marked…"></textarea>
+        <div class="tr-ocr-row">
+            <label class="btn-sm btn-secondary btn-like-2" for="shl-photo">📷 Photo of the page</label>
+            <input type="file" id="shl-photo" accept="image/*" capture="environment" onchange="ocrShelfPhoto(this)" hidden>
+            <select id="shl-ocr-lang" aria-label="Language of the page"><option value="eng">English</option><option value="ara">العربية</option><option value="mal">മലയാളം</option></select>
+        </div>
+        <div class="field-hint" id="shl-ocr-status"></div>
+        <div class="field-row">
+            <div><label class="field-label" for="shl-page">Page</label><input type="text" id="shl-page" inputmode="numeric" placeholder="e.g. 42"></div>
+            <div></div>
+        </div>
+        <label class="field-label" for="shl-note">Your note (optional)</label>
+        <textarea id="shl-note" rows="2" dir="auto" placeholder="Why it matters to you…"></textarea>
+        <label class="check-row" for="shl-idea" id="shl-idea-row"><input type="checkbox" id="shl-idea"> 🧠 Make it a key idea to review</label>
+        <div class="modal-actions">
+            <button class="btn-secondary btn-danger-soft" id="shl-delete" onclick="deleteShelfHighlight()" style="display:none;">Delete</button>
+            <button onclick="saveShelfHighlight()">Save highlight</button>
+        </div>
+    </div>
+</div>
+
+<div id="idea-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('idea-modal')">
+    <div class="modal-content" style="max-width:480px;">
+        <div class="modal-head">
+            <h2 id="idea-modal-title">New key idea</h2>
+            <button class="btn-icon" onclick="closeModal('idea-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <blockquote class="note-quote" id="idea-quote" dir="auto"></blockquote>
+        <div class="muted" style="font-size:12px; margin:-4px 0 10px;" id="idea-src" dir="auto"></div>
+        <label class="field-label" for="idea-q">The idea — in your own words, or as a question</label>
+        <textarea id="idea-q" rows="2" dir="auto" placeholder="e.g. Why do small habits compound?"></textarea>
+        <label class="field-label" for="idea-a">Answer / details (optional)</label>
+        <textarea id="idea-a" rows="3" dir="auto" placeholder="What you want to remember when this comes back"></textarea>
+        <label class="check-row" for="idea-paused" id="idea-paused-row"><input type="checkbox" id="idea-paused"> Pause reviews for this idea</label>
+        <div class="field-hint" id="idea-sched" style="margin-top:0;"></div>
+        <div class="modal-actions">
+            <button class="btn-secondary btn-danger-soft" id="idea-delete" onclick="deleteIdea()" style="display:none;">Delete</button>
+            <button onclick="saveIdea()">Save</button>
+        </div>
+    </div>
+</div>
+
+<div id="review-modal" class="modal-overlay" onclick="if(event.target === this) closeReview()">
+    <div class="modal-content review-sheet" style="max-width:520px;">
+        <div class="modal-head">
+            <h2>🧠 Review</h2>
+            <button class="btn-icon" onclick="closeReview()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="review-body"></div>
     </div>
 </div>
 

@@ -873,7 +873,7 @@ let readerSigCloud = '';
 function readerSignature(r) {
     if (!r || typeof r !== 'object') return '';
     const f = a => (Array.isArray(a) ? a : []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(',');
-    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',');
+    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + f(r.shelf) + '|' + f(r.cards) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.reviewLog && r.reviewLog._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',');
 }
 function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
@@ -6279,7 +6279,7 @@ function openNotifSettings() {
 }
 
 function buildDaySummary(kind) {
-    return Core.daySummary(kind, { tasks, history: activityHistory, extra: extraData, budget: budgetData }, Core.ctxFromLocalDate(new Date()), ms => toDateKey(Number(ms) || 0));
+    return Core.daySummary(kind, { tasks, history: activityHistory, extra: extraData, budget: budgetData, reader: readerData }, Core.ctxFromLocalDate(new Date()), ms => toDateKey(Number(ms) || 0));
 }
 function syncSummaryRows() {
     [['morning-notif-on', 'morning-notif-time'], ['evening-notif-on', 'evening-notif-time']].forEach(([c, t]) => {
@@ -8378,7 +8378,7 @@ function rd() {
 const isArabic = t => /[؀-ۿ]/.test(String(t || ''));
 const arNum = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 function setReadView(v) {
-    if (!['quran', 'library', 'notes'].includes(v)) v = 'quran';
+    if (!['quran', 'library', 'tracker', 'notes'].includes(v)) v = 'quran';
     localStorage.setItem('hisab_read_view', v);
     document.querySelectorAll('#read-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.rview === v));
     document.querySelectorAll('.read-view').forEach(x => x.classList.toggle('active', x.dataset.rview === v));
@@ -8391,6 +8391,7 @@ function renderRead() {
     renderQuranHome();
     renderBookList();
     renderReadNotes();
+    renderTracker();
     const bc = document.getElementById('rview-books-count'); if (bc) bc.innerText = readerData.books.length || '';
     const nc = document.getElementById('rview-notes-count'); if (nc) nc.innerText = (readerData.notes.length + readerData.bookmarks.length) || '';
 }
@@ -9454,6 +9455,8 @@ function saveReadNote() {
     if (ex) Object.assign(ex, { note, color });
     else { n = { id: 'nt' + Date.now().toString(36), quote, note, src, label, color, at: Date.now() }; R.notes.unshift(n); }
     if ($r('read-note-journal').checked) addToJournal(quote, label, note);
+    const makeIdea = $r('read-note-idea') && $r('read-note-idea').checked;
+    if (ex) for (const c of cardList()) if (c.noteId === ex.id) c.quote = quote;
     closeModal('read-note-modal');
     try { window.getSelection().removeAllRanges(); } catch (e) { } hideSelTools();
     if (isReaderOpen()) {
@@ -9462,6 +9465,7 @@ function saveReadNote() {
     }
     saveData(); if (!isReaderOpen()) renderRead();
     showToast(ex ? 'Note updated' : 'Note saved', '✎');
+    if (makeIdea) setTimeout(() => openIdea({ noteId: n.id }), 150);
 }
 function setNoteColor(c) { $r('read-note-modal').dataset.color = c; document.querySelectorAll('#read-note-colors button').forEach(b => b.classList.toggle('on', b.dataset.c === c)); }
 
@@ -10181,6 +10185,7 @@ function openReadNote(o) {
     document.getElementById('read-note-src').innerText = label || '';
     document.getElementById('read-note-text').value = n ? (n.note || '') : '';
     document.getElementById('read-note-journal').checked = false;
+    const ideaBox = document.getElementById('read-note-idea'); if (ideaBox) { ideaBox.checked = false; ideaBox.closest('label').style.display = n && cardList().some(c => c.noteId === n.id) ? 'none' : ''; }
     document.getElementById('read-note-delete').style.display = n ? '' : 'none';
     setNoteColor(n ? (n.color || 'yellow') : (o.color || 'yellow'));
     openModal('read-note-modal'); focusSoon('read-note-text');
@@ -10195,6 +10200,7 @@ function openReadSource(src) {
     if (!src) return;
     if (src.type === 'quran') openQuran(src.s, src.a);
     else if (src.type === 'book') openBook(src.bookId, src.ch, src.p);
+    else if (src.type === 'shelf') { if (shelfList().some(b => b.id === src.bookId)) openTrackerBook('shelf', src.bookId); else showToast('That book is no longer in your tracker', '📕'); }
 }
 function renderReadNotes() {
     const el = document.getElementById('read-notes-list'); if (!el) return;
@@ -10205,6 +10211,7 @@ function renderReadNotes() {
     ].filter(x => !f || JSON.stringify(x.n || x.b).toLowerCase().includes(f)).sort((a, b) => (b.at || 0) - (a.at || 0));
     if (!items.length) { el.innerHTML = `<div class="muted" style="font-size:13px; padding:4px 2px;">${f ? 'Nothing matches.' : 'Select any text while reading to save a note, or tap an ayah to bookmark it.'}</div>`; return; }
     window.__readSrc = {};
+    const ideaNotes = new Set(cardList().map(c => c.noteId).filter(Boolean));
     el.innerHTML = items.map(x => {
         const k = 'k' + Math.random().toString(36).slice(2, 8);
         if (x.kind === 'note') {
@@ -10213,7 +10220,8 @@ function renderReadNotes() {
                 <div class="note-foot"><button class="link-btn" onclick="openReadSource(window.__readSrc['${k}'])">${escapeHTML(n.label || 'Open')}</button><span>${new Date(n.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
                 <button class="btn-icon" onclick="addToJournal(${escapeHTML(JSON.stringify(n.quote))}, ${escapeHTML(JSON.stringify(n.label || ''))}, ${escapeHTML(JSON.stringify(n.note || ''))})" title="Add to journal" aria-label="Add to journal">📓</button>
                 <button class="btn-icon" onclick="copyText(${escapeHTML(JSON.stringify(n.quote + (n.label ? '\n— ' + n.label : '')))})" title="Copy" aria-label="Copy">⧉</button>
-                <button class="btn-icon" onclick="openReadNote({ id: '${n.id}' })" title="Edit" aria-label="Edit note">✏️</button></div></div>`;
+                <button class="btn-icon ${ideaNotes.has(n.id) ? 'on' : ''}" onclick="openIdea({ noteId: '${n.id}' })" title="${ideaNotes.has(n.id) ? 'Key idea saved — edit it' : 'Make it a key idea to review'}" aria-label="Key idea">🧠</button>
+                <button class="btn-icon" onclick="${n.src && n.src.type === 'shelf' ? `openShelfHighlight({ id: '${n.id}' })` : `openReadNote({ id: '${n.id}' })`}" title="Edit" aria-label="Edit note">✏️</button></div></div>`;
         }
         const b = x.b; window.__readSrc[k] = b.type === 'quran' ? { type: 'quran', s: b.s, a: b.a } : { type: 'book', bookId: b.bookId, ch: b.ch, p: b.p };
         return `<div class="note-card bm-card"><div class="note-foot" style="margin:0;"><span>🔖</span><button class="link-btn" onclick="openReadSource(window.__readSrc['${k}'])">${escapeHTML(b.label)}</button><button class="btn-icon" onclick="removeBookmark('${b.id}')" aria-label="Remove bookmark"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button></div>${b.text ? `<div class="note-text muted" dir="auto">${escapeHTML(b.text)}${b.text.length >= 140 ? '…' : ''}</div>` : ''}</div>`;
@@ -11751,3 +11759,439 @@ function copyMonth(what) {
     showToast(`${month}: ${pick.length} ${what === 'in' ? 'income entr' + (pick.length === 1 ? 'y' : 'ies') : 'transaction' + (pick.length === 1 ? '' : 's')} copied`, '📋');
 }
 window.copyMonth = copyMonth;
+
+// ==========================================
+// READING TRACKER (Read → Tracker)
+// Every book you read — paper, e-book, audio, or a book in this app — with highlights typed in
+// (or photographed) from paper books, and key ideas brought back by spaced repetition.
+// Synced per item: readerData.shelf (books outside the app), readerData.cards (key ideas),
+// readerData.reviewLog { 'YYYY-MM-DD': reviews } and readerData.yearGoal { year: books }.
+// Highlights from paper books are ordinary notes with src { type: 'shelf', bookId, page }.
+// ==========================================
+const TR_STATUS = { reading: 'Reading', want: 'Want to read', finished: 'Finished', dropped: 'Stopped' };
+const TR_FORMAT = { paper: { icon: '📕', name: 'Paper book' }, ebook: { icon: '📱', name: 'E-book / Kindle' }, audio: { icon: '🎧', name: 'Audiobook' } };
+let trOpen = null;            // { kind: 'shelf' | 'app', id } shown in the book sheet
+let trShowAllFinished = false, trShowDropped = false, trGoalEdit = false;
+let rvState = null;           // review session
+
+function trToday() { return toDateKey(Date.now()); }
+function shelfList() { const R = rd(); if (!Array.isArray(R.shelf)) R.shelf = []; return R.shelf; }
+function cardList() { const R = rd(); if (!Array.isArray(R.cards)) R.cards = []; return R.cards; }
+function reviewLog() { const R = rd(); if (!R.reviewLog || typeof R.reviewLog !== 'object' || Array.isArray(R.reviewLog)) R.reviewLog = {}; return R.reviewLog; }
+function trNewId(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+function trFmtDate(ms, withYear) { try { return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: withYear ? 'numeric' : undefined }); } catch (e) { return ''; } }
+function trJs(v) { return escapeHTML(JSON.stringify(v)); } // safe inside onclick="…"
+
+// One list of every book: the ones you track by hand and the ones in your library here.
+function trBooks() {
+    const out = shelfList().map(b => {
+        const pct = b.unit === 'percent';
+        const total = pct ? 100 : Math.max(0, Number(b.pages) || 0);
+        return { kind: 'shelf', id: b.id, title: b.title || 'Untitled', author: b.author || '', status: TR_STATUS[b.status] ? b.status : 'want', format: TR_FORMAT[b.format] ? b.format : 'paper', unit: pct ? 'percent' : 'page', cur: Math.max(0, Number(b.page) || 0), total, finishedAt: b.finishedAt || 0, startedAt: b.startedAt || 0, rating: Number(b.rating) || 0, at: b.at || 0, ref: b };
+    });
+    for (const m of rd().books) {
+        if (m.trHide) continue;
+        const total = bookTotalPages(m), started = !!(m.pos && (m.pos.ch || m.pos.p || m.pos.w)) || !!(m.days && Object.keys(m.days).length);
+        out.push({ kind: 'app', id: m.id, title: m.title || 'Untitled', author: m.author || '', status: m.finishedAt ? 'finished' : started ? 'reading' : 'want', format: 'app', unit: 'page', cur: started ? Math.min(total, bookCurrentPage(m)) : 0, total, finishedAt: m.finishedAt || 0, startedAt: 0, rating: Number(m.rating) || 0, at: m.at || 0, ref: m, lang: m.lang });
+    }
+    return out;
+}
+function trFind(kind, id) { return trBooks().find(b => b.kind === kind && b.id === id) || (kind === 'app' ? (() => { const m = rd().books.find(x => x.id === id); return m ? { kind: 'app', id, title: m.title, author: m.author || '', status: m.finishedAt ? 'finished' : 'reading', format: 'app', unit: 'page', cur: 0, total: bookTotalPages(m), rating: Number(m.rating) || 0, ref: m, lang: m.lang } : null; })() : null); }
+function trHighlights(b) {
+    if (!b) return [];
+    if (b.kind === 'app') return bookNotesSorted(b.id);
+    return rd().notes.filter(n => n.src && n.src.type === 'shelf' && n.src.bookId === b.id).sort((x, y) => ((Number(x.src.page) || 0) - (Number(y.src.page) || 0)) || (x.at - y.at));
+}
+function trIdeas(b) { return b ? cardList().filter(c => c.book && c.book.kind === b.kind && c.book.id === b.id) : []; }
+function trPagesOn(key) {
+    let n = 0;
+    for (const b of shelfList()) if (b.unit !== 'percent' && b.days) n += Number(b.days[key]) || 0;
+    for (const m of rd().books) n += bookPagesOn(m, key) || 0;
+    return n;
+}
+function trReviewStreak() {
+    const log = reviewLog(), today = trToday();
+    let k = (Number(log[today]) || 0) > 0 ? today : addDaysToKey(today, -1), n = 0;
+    while ((Number(log[k]) || 0) > 0 && n < 3650) { n++; k = addDaysToKey(k, -1); }
+    return n;
+}
+function trDueCards() {
+    const today = trToday();
+    // Overdue first, then the ones due today, then new ones (oldest first).
+    return Core.srsDueCards(rd(), today).sort((a, b) => ((a.reps ? 0 : 1) - (b.reps ? 0 : 1)) || String(a.due || '').localeCompare(String(b.due || '')) || ((a.at || 0) - (b.at || 0)));
+}
+
+// ---------- Tracker page ----------
+function renderTracker() {
+    const el = $r('tracker-body'); if (!el) return;
+    const today = trToday(), due = trDueCards(), all = cardList().filter(c => !c.suspended);
+    const books = trBooks(), yr = new Date().getFullYear();
+    const finYr = books.filter(b => b.status === 'finished' && b.finishedAt && new Date(b.finishedAt).getFullYear() === yr);
+    const goal = Number((rd().yearGoal || {})[yr]) || 0;
+    let week = 0; for (let i = 0; i < 7; i++) week += trPagesOn(addDaysToKey(today, -i));
+    const streak = trReviewStreak();
+    const later = all.filter(c => c.due && c.due > today).map(c => c.due).sort();
+    const nextKey = later[0], nextN = nextKey ? later.filter(k => k === nextKey).length : 0;
+    const nextTxt = nextKey ? (Core.daysBetweenKeys(today, nextKey) === 1 ? 'tomorrow' : trFmtDate(new Date(nextKey + 'T12:00:00').getTime())) : '';
+    const pc = $r('rview-tracker-count'); if (pc) pc.innerText = due.length || '';
+
+    const review = `<div class="card tr-review ${due.length ? 'due' : ''}">
+        <div class="tr-rev-main"><span class="tr-brain" aria-hidden="true">🧠</span>
+            <div class="tr-rev-txt"><b>${due.length ? `${due.length} key idea${due.length === 1 ? '' : 's'} to review` : all.length ? 'All caught up' : 'Remember what you read'}</b>
+            <small>${all.length ? `${all.length} idea${all.length === 1 ? '' : 's'} saved${streak ? ` · 🔥 ${streak} day${streak === 1 ? '' : 's'}` : ''}${!due.length && nextTxt ? ` · next: ${nextTxt} (${nextN})` : ''}` : 'Save the ideas worth keeping from each book. Each one comes back just before you would forget it — a minute or two a day.'}</small></div></div>
+        ${due.length ? `<button onclick="startReview()">Review now</button>` : `<button class="btn-secondary" onclick="openIdea({})">+ Key idea</button>`}
+    </div>`;
+
+    const goalBox = trGoalEdit
+        ? `<div class="stat-box tr-goal-edit"><div class="l">Books in ${yr}</div><div class="tr-goal-in"><input type="number" id="tr-goal-in" min="0" max="365" value="${goal || 12}" onkeydown="if(event.key==='Enter') saveYearGoal()"><button class="btn-sm" onclick="saveYearGoal()">Save</button></div></div>`
+        : `<button class="stat-box tr-stat-btn" onclick="editYearGoal()" title="Set a goal for the year"><div class="l">Books in ${yr}</div><div class="v">${finYr.length}${goal ? `<small>/${goal}</small>` : ''}</div>${goal ? `<span class="mini-bar"><span style="width:${Math.min(100, Math.round(finYr.length / goal * 100))}%"></span></span>` : `<div class="tr-stat-hint">Set a goal</div>`}</button>`;
+    const stats = `<div class="tr-stats">${goalBox}
+        <div class="stat-box"><div class="l">Pages · 7 days</div><div class="v">${week.toLocaleString()}</div></div>
+        <div class="stat-box"><div class="l">Highlights</div><div class="v">${rd().notes.filter(n => n.src && (n.src.type === 'book' || n.src.type === 'shelf')).length}</div></div></div>`;
+
+    const card = b => {
+        const ideas = trIdeas(b).length, hls = trHighlights(b).length;
+        const pct = b.total ? Math.min(100, Math.round(b.cur / b.total * 100)) : 0;
+        const cover = b.kind === 'app' ? (b.lang === 'ar' ? 'ع' : 'Aa') : TR_FORMAT[b.format].icon;
+        let line;
+        if (b.status === 'reading') line = b.unit === 'percent' ? `${pct}%` : b.total ? `p. ${b.cur} of ${b.total}` : b.cur ? `p. ${b.cur}` : 'started';
+        else if (b.status === 'finished') line = (b.rating ? '★'.repeat(b.rating) + ' · ' : '') + (b.finishedAt ? 'finished ' + trFmtDate(b.finishedAt, new Date(b.finishedAt).getFullYear() !== yr) : 'finished');
+        else if (b.status === 'dropped') line = 'stopped';
+        else line = b.kind === 'app' ? 'in your library' : 'on your list';
+        const meta = [b.author && escapeHTML(b.author), line, hls ? `🖍 ${hls}` : '', ideas ? `🧠 ${ideas}` : ''].filter(Boolean).join(' · ');
+        return `<div class="book-card tr-book ${b.kind === 'app' && b.lang === 'ar' ? 'ar' : ''}"><button class="book-main" onclick="openTrackerBook('${b.kind}','${b.id}')"><span class="book-cover ${b.kind === 'shelf' ? 'emo' : ''}">${cover}</span><span class="book-info"><b dir="auto">${escapeHTML(b.title)}</b><small dir="auto">${meta}</small>${b.status === 'reading' && b.total ? `<span class="mini-bar"><span style="width:${pct}%"></span></span>` : ''}</span></button>
+            ${b.status === 'reading' ? (b.kind === 'app' ? `<button class="btn-sm btn-soft" onclick="openBook('${b.id}')">Read</button>` : `<button class="btn-sm btn-soft" onclick="openTrackerBook('shelf','${b.id}', true)">${b.unit === 'percent' ? 'Update' : 'Page'}</button>`) : ''}</div>`;
+    };
+    const sec = (title, list, extra = '') => list.length ? `<div class="book-sec"><h4>${title} <span class="muted">${list.length}</span></h4>${list.map(card).join('')}${extra}</div>` : '';
+    const reading = books.filter(b => b.status === 'reading').sort((a, b) => trLastTouch(b) - trLastTouch(a));
+    const want = books.filter(b => b.status === 'want').sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'shelf' ? -1 : 1) || (b.at - a.at));
+    const fin = books.filter(b => b.status === 'finished').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+    const finShown = trShowAllFinished ? fin : fin.filter(b => b.finishedAt && new Date(b.finishedAt).getFullYear() === yr);
+    const dropped = books.filter(b => b.status === 'dropped');
+    const finMore = fin.length > finShown.length || trShowAllFinished ? `<button class="book-sec-toggle" onclick="trShowAllFinished=!trShowAllFinished; renderTracker()">${trShowAllFinished ? `▾ Only ${yr}` : `▸ All finished books (${fin.length})`}</button>` : '';
+
+    el.innerHTML = review + stats
+        + `<div class="tr-add-row"><button class="btn-sm" onclick="openShelfBook()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add a book</button><span class="muted">Paper, Kindle or audio. Books you open here are tracked on their own.</span></div>`
+        + (books.length ? '' : `<div class="empty-state">No books yet. Add the book you're reading now — even a paper one — and log your page as you go.</div>`)
+        + sec('Reading now', reading)
+        + sec('Want to read', want)
+        + (finShown.length ? sec(trShowAllFinished ? 'Finished' : `Finished in ${yr}`, finShown, finMore) : finMore ? `<div class="book-sec">${finMore}</div>` : '')
+        + (dropped.length ? `<div class="book-sec"><button class="book-sec-toggle" onclick="trShowDropped=!trShowDropped; renderTracker()">${trShowDropped ? '▾' : '▸'} Stopped (${dropped.length})</button>${trShowDropped ? dropped.map(card).join('') : ''}</div>` : '');
+}
+Object.defineProperty(window, 'trShowAllFinished', { get: () => trShowAllFinished, set: v => { trShowAllFinished = v; } });
+Object.defineProperty(window, 'trShowDropped', { get: () => trShowDropped, set: v => { trShowDropped = v; } });
+function trLastTouch(b) {
+    const d = b.ref.days;
+    const keys = d ? Object.keys(d).filter(k => k !== '_stamps').sort() : [];
+    return keys.length ? new Date(keys[keys.length - 1] + 'T12:00:00').getTime() : (b.ref.pos && b.ref.pos.at) || b.startedAt || b.at || 0;
+}
+function editYearGoal() { trGoalEdit = true; renderTracker(); focusSoon('tr-goal-in'); }
+function saveYearGoal() {
+    const yr = new Date().getFullYear(), v = Math.max(0, Math.min(365, Math.round(Number(($r('tr-goal-in') || {}).value) || 0)));
+    const R = rd(); R.yearGoal = Object.assign({}, R.yearGoal || {}); if (v) R.yearGoal[yr] = v; else delete R.yearGoal[yr];
+    trGoalEdit = false; saveData(); renderTracker();
+    if (v) showToast(`Goal: ${v} book${v === 1 ? '' : 's'} in ${yr}`, '🎯');
+}
+
+// ---------- Add / edit a book you track by hand ----------
+function openShelfBook(id) {
+    const b = id ? shelfList().find(x => x.id === id) : null;
+    $r('shelf-id').value = b ? b.id : '';
+    $r('shelf-title').value = b ? b.title || '' : '';
+    $r('shelf-author').value = b ? b.author || '' : '';
+    $r('shelf-format').value = b ? b.format || 'paper' : 'paper';
+    $r('shelf-status').value = b ? b.status || 'want' : 'reading';
+    $r('shelf-unit').value = b ? (b.unit === 'percent' ? 'percent' : 'page') : 'page';
+    $r('shelf-pages').value = b && b.pages ? b.pages : '';
+    $r('shelf-lang').value = b ? b.lang || 'en' : 'en';
+    $r('shelf-modal-title').innerText = b ? 'Edit book' : 'Add a book';
+    $r('shelf-delete').style.display = b ? '' : 'none';
+    shelfUnitChanged();
+    openModal('shelf-modal'); if (!b) focusSoon('shelf-title');
+}
+function shelfFormatChanged() { if (!$r('shelf-id').value) { $r('shelf-unit').value = $r('shelf-format').value === 'audio' ? 'percent' : 'page'; shelfUnitChanged(); } }
+function shelfUnitChanged() { const pct = $r('shelf-unit').value === 'percent'; $r('shelf-pages-wrap').style.display = pct ? 'none' : ''; }
+function saveShelfBook() {
+    const title = $r('shelf-title').value.trim(); if (!title) { alert('Type the book’s title.'); return; }
+    const id = $r('shelf-id').value, list = shelfList();
+    const f = { title, author: $r('shelf-author').value.trim(), format: $r('shelf-format').value, unit: $r('shelf-unit').value === 'percent' ? 'percent' : 'page', lang: $r('shelf-lang').value };
+    const pages = Math.max(0, Math.round(Number($r('shelf-pages').value) || 0));
+    if (f.unit === 'page') f.pages = pages || 0;
+    const status = $r('shelf-status').value;
+    let b = id ? list.find(x => x.id === id) : null;
+    if (b) Object.assign(b, f);
+    else { b = Object.assign({ id: trNewId('sb'), at: Date.now(), page: 0, days: {} }, f); list.unshift(b); }
+    trSetStatus(b, status, true);
+    closeModal('shelf-modal'); saveData(); renderTracker();
+    if (trOpen && trOpen.kind === 'shelf' && trOpen.id === b.id) renderTrackerBook();
+    showToast(id ? 'Book updated' : `Added "${title}"`, TR_FORMAT[b.format].icon);
+}
+function trSetStatus(b, status, quiet) {
+    if (!TR_STATUS[status] || b.status === status) { if (!b.status) b.status = status || 'want'; return; }
+    b.status = status;
+    if (status === 'reading' && !b.startedAt) b.startedAt = Date.now();
+    if (status === 'finished') {
+        b.finishedAt = Date.now();
+        const total = b.unit === 'percent' ? 100 : Number(b.pages) || 0;
+        if (total) b.page = total; // jump to the end without counting the skipped pages as read today
+    } else delete b.finishedAt;
+    if (!quiet && status === 'finished') showToast('Finished — well done! Now save the 3 ideas you want to keep.', '🎉');
+}
+function deleteShelfBook() {
+    const id = $r('shelf-id').value, b = shelfList().find(x => x.id === id); if (!b) return;
+    const hl = rd().notes.filter(n => n.src && n.src.type === 'shelf' && n.src.bookId === id).length, ideas = cardList().filter(c => c.book && c.book.id === id).length;
+    showConfirmSheet(`Remove "${b.title}" from your tracker?${hl || ideas ? ` Its ${hl} highlight${hl === 1 ? '' : 's'} and ${ideas} key idea${ideas === 1 ? '' : 's'} stay (in Notes and Review).` : ''}`, { title: 'Remove book', icon: '📕', okText: 'Remove', danger: true }).then(ok => {
+        if (!ok) return;
+        rd().shelf = shelfList().filter(x => x.id !== id);
+        closeModal('shelf-modal'); closeModal('tr-book-modal'); trOpen = null; saveData(); renderRead();
+    });
+}
+// Record progress: the pages gained today count toward "Pages · 7 days" and your pace.
+function trLogPage(b, page) {
+    const total = b.unit === 'percent' ? 100 : Number(b.pages) || 0;
+    page = Math.max(0, Math.round(Number(page) || 0)); if (total) page = Math.min(total, page);
+    const prev = Number(b.page) || 0, k = trToday();
+    b.days = Object.assign({}, b.days || {});
+    if (page > prev) b.days[k] = (Number(b.days[k]) || 0) + (page - prev);
+    b.page = page;
+    return page - prev;
+}
+
+// ---------- Book sheet: progress, rating, highlights, key ideas ----------
+function openTrackerBook(kind, id, focusPage) {
+    trOpen = { kind, id };
+    renderTrackerBook();
+    openModal('tr-book-modal');
+    if (focusPage) focusSoon('tr-page-in');
+}
+function renderTrackerBook() {
+    const box = $r('tr-book-body'); if (!box || !trOpen) return;
+    const b = trFind(trOpen.kind, trOpen.id);
+    if (!b) { closeModal('tr-book-modal'); return; }
+    const hls = trHighlights(b), ideas = trIdeas(b), today = trToday();
+    $r('tr-book-title').innerText = b.title;
+    const pct = b.total ? Math.min(100, Math.round(b.cur / b.total * 100)) : 0;
+    let html = `<div class="tr-sub" dir="auto">${[b.author && escapeHTML(b.author), b.kind === 'app' ? 'In your library' : TR_FORMAT[b.format].name].filter(Boolean).join(' · ')}
+        ${b.kind === 'shelf' ? `<button class="link-btn" onclick="openShelfBook('${b.id}')">Edit</button>` : `<button class="link-btn" onclick="closeModal('tr-book-modal'); openBook('${b.id}')">Open book</button>`}</div>`;
+    if (b.kind === 'shelf') {
+        html += `<div class="seg-toggle tr-status">${Object.entries(TR_STATUS).map(([k, v]) => `<button class="${b.status === k ? 'active' : ''}" onclick="setShelfStatus('${b.id}','${k}')">${v}</button>`).join('')}</div>`;
+        if (b.status === 'reading' || b.status === 'dropped') {
+            const read = Number((b.ref.days || {})[today]) || 0;
+            let sum = 0; for (let i = 0; i < 7; i++) sum += Number((b.ref.days || {})[addDaysToKey(today, -i)]) || 0;
+            const left = b.total ? b.total - b.cur : 0, avg = sum / 7;
+            const pace = avg > 0 && left > 0 ? trFmtDate(Date.now() + Math.ceil(left / avg) * 864e5) : '';
+            html += `<div class="tr-progress"><label class="tr-page">${b.unit === 'percent' ? 'Progress' : 'I’m on page'} <input type="number" id="tr-page-in" inputmode="numeric" min="0" ${b.total ? `max="${b.total}"` : ''} value="${b.cur || ''}" placeholder="0" onkeydown="if(event.key==='Enter') saveShelfPage('${b.id}')">${b.unit === 'percent' ? '%' : b.total ? `of ${b.total}` : ''}</label><button class="btn-sm" onclick="saveShelfPage('${b.id}')">Save</button></div>
+                ${b.total ? `<span class="mini-bar"><span style="width:${pct}%"></span></span>` : ''}
+                <div class="field-hint">${read ? `${read} ${b.unit === 'percent' ? '%' : 'pages'} today · ` : ''}${pace ? `at your pace you’ll finish by <b>${pace}</b>` : b.unit === 'page' && !b.total ? 'Add the number of pages (Edit) to see your pace.' : 'Log your page after each sitting to see your pace.'}</div>`;
+        }
+    } else {
+        html += b.status === 'reading' && b.total ? `<span class="mini-bar"><span style="width:${pct}%"></span></span><div class="field-hint">Page ${b.cur} of ${b.total} — your place updates as you read here.</div>` : '';
+    }
+    if (b.status === 'finished') html += `<div class="tr-rate"><span class="muted">Your rating</span>${[1, 2, 3, 4, 5].map(i => `<button class="${i <= b.rating ? 'on' : ''}" onclick="rateTrackerBook(${i})" aria-label="${i} star${i === 1 ? '' : 's'}">★</button>`).join('')}</div>`;
+
+    // Key ideas
+    html += `<div class="tr-h"><h3>🧠 Key ideas <span class="muted">${ideas.length}</span></h3><button class="btn-sm btn-soft" onclick="openIdea({ book: ${trJs({ kind: b.kind, id: b.id })} })">+ Add</button></div>`;
+    html += ideas.length ? ideas.map(c => `<button class="tr-idea" onclick="openIdea({ id: '${c.id}' })"><span dir="auto">${escapeHTML(c.q || c.quote)}</span><small>${c.suspended ? 'paused' : !c.due || c.due <= today ? 'due now' : 'next in ' + Core.srsIvlLabel(Core.daysBetweenKeys(today, c.due))}</small></button>`).join('')
+        : `<div class="field-hint">${b.status === 'finished' ? 'What are the 3 ideas from this book you never want to forget? Write each one in your own words, or as a question to test yourself.' : 'Write an idea in your own words, or turn a highlight into one with 🧠. It comes back for review just before you’d forget it.'}</div>`;
+
+    // Highlights
+    html += `<div class="tr-h"><h3>🖍 Highlights <span class="muted">${hls.length}</span></h3>${b.kind === 'shelf' ? `<button class="btn-sm btn-soft" onclick="openShelfHighlight({ bookId: '${b.id}' })">+ Add</button>` : ''}</div>`;
+    const ideaFor = new Set(cardList().map(c => c.noteId).filter(Boolean));
+    html += hls.length ? hls.map(n => `<div class="note-card tr-hl"><blockquote class="note-quote" dir="auto">${escapeHTML(n.quote)}</blockquote>${n.note ? `<div class="note-text" dir="auto">${escapeHTML(n.note)}</div>` : ''}
+        <div class="note-foot"><span class="tr-hl-where">${n.src.type === 'shelf' ? (n.src.page ? 'p. ' + escapeHTML(String(n.src.page)) : '') : escapeHTML(String(n.label || '').replace(b.title, '').replace(/^\s*[·—-]\s*/, ''))}</span>
+        <button class="btn-icon ${ideaFor.has(n.id) ? 'on' : ''}" onclick="openIdea({ noteId: '${n.id}' })" title="${ideaFor.has(n.id) ? 'Key idea saved — edit it' : 'Make it a key idea to review'}" aria-label="Key idea">🧠</button>
+        <button class="btn-icon" onclick="${n.src.type === 'shelf' ? `openShelfHighlight({ id: '${n.id}' })` : `openReadNote({ id: '${n.id}' })`}" title="Edit" aria-label="Edit">✏️</button></div></div>`).join('')
+        : `<div class="field-hint">${b.kind === 'shelf' ? 'Type a passage you marked, or take a photo of the page and keep just the lines you want.' : 'Highlight while reading this book (long-press a sentence) and it shows up here.'}</div>`;
+    if (hls.length) html += `<div class="tr-foot-actions"><button class="btn-sm btn-secondary" onclick="copyTrackerHighlights()">Copy all highlights</button>${b.kind === 'app' ? `<button class="btn-sm btn-secondary" onclick="closeModal('tr-book-modal'); openBookExport('${b.id}')">Export…</button>` : ''}</div>`;
+    if (b.kind === 'app') html += `<div class="tr-foot-actions"><button class="link-btn muted" onclick="hideFromTracker('${b.id}')">Don’t show this book in the tracker</button></div>`;
+    box.innerHTML = html;
+}
+function setShelfStatus(id, status) {
+    const b = shelfList().find(x => x.id === id); if (!b) return;
+    trSetStatus(b, status); saveData(); renderTrackerBook(); renderTracker();
+}
+function saveShelfPage(id) {
+    const b = shelfList().find(x => x.id === id); if (!b) return;
+    const raw = ($r('tr-page-in') || {}).value; if (raw === '' || raw == null) return;
+    const gained = trLogPage(b, raw);
+    if (b.status !== 'reading') { b.status = 'reading'; if (!b.startedAt) b.startedAt = Date.now(); }
+    const total = b.unit === 'percent' ? 100 : Number(b.pages) || 0;
+    saveData(); renderTrackerBook(); renderTracker();
+    if (total && b.page >= total) {
+        showConfirmSheet(`You’re on the last ${b.unit === 'percent' ? 'percent' : 'page'} of "${b.title}". Mark it finished?`, { title: 'Finished?', icon: '🎉', okText: 'Mark finished', cancelText: 'Not yet' }).then(ok => { if (ok) setShelfStatus(id, 'finished'); });
+    } else showToast(gained > 0 ? `+${gained} ${b.unit === 'percent' ? '%' : gained === 1 ? 'page' : 'pages'} today` : 'Saved', '📖');
+}
+function rateTrackerBook(n) {
+    const b = trOpen && trFind(trOpen.kind, trOpen.id); if (!b) return;
+    b.ref.rating = b.rating === n ? 0 : n; saveData(); renderTrackerBook(); renderTracker();
+}
+function hideFromTracker(id) {
+    const m = rd().books.find(x => x.id === id); if (!m) return;
+    m.trHide = true; saveData(); closeModal('tr-book-modal'); renderTracker();
+    showToast('Hidden from the tracker. It stays in Books.', '📚');
+}
+function copyTrackerHighlights() {
+    const b = trOpen && trFind(trOpen.kind, trOpen.id); if (!b) return;
+    const list = trHighlights(b);
+    const where = n => n.src.type === 'shelf' ? (n.src.page ? ` (p. ${n.src.page})` : '') : n.label ? ` (${n.label})` : '';
+    copyText(`${b.title}${b.author ? ' — ' + b.author : ''}\nHighlights (${list.length})\n\n` + list.map(n => `• “${String(n.quote).trim()}”${where(n)}${n.note ? `\n   ↳ ${n.note}` : ''}`).join('\n\n'));
+}
+
+// ---------- Highlights from paper books (typed in or photographed) ----------
+function openShelfHighlight(o) {
+    const n = o.id ? rd().notes.find(x => x.id === o.id) : null;
+    const bookId = n ? n.src.bookId : o.bookId, b = shelfList().find(x => x.id === bookId);
+    $r('shl-id').value = n ? n.id : '';
+    $r('shl-book').value = bookId || '';
+    $r('shl-quote').value = n ? n.quote : '';
+    $r('shl-page').value = n ? (n.src.page || '') : (b && b.page ? b.page : '');
+    $r('shl-note').value = n ? n.note || '' : '';
+    $r('shl-idea').checked = false;
+    $r('shl-idea-row').style.display = n && cardList().some(c => c.noteId === n.id) ? 'none' : '';
+    $r('shl-delete').style.display = n ? '' : 'none';
+    $r('shl-ocr-lang').value = b && b.lang === 'ar' ? 'ara' : b && b.lang === 'ml' ? 'mal' : 'eng';
+    $r('shl-ocr-status').innerText = '';
+    $r('shl-book-name').innerText = b ? b.title : '';
+    openModal('shelf-hl-modal'); if (!n) focusSoon('shl-quote');
+}
+async function ocrShelfPhoto(input) {
+    const file = input.files && input.files[0]; input.value = ''; if (!file) return;
+    const st = $r('shl-ocr-status');
+    st.innerText = 'Reading the photo… (the first time downloads the language, about 3–10 MB)';
+    try {
+        const w = await ocrEngine($r('shl-ocr-lang').value);
+        ocrProgressCb = m => { if (m && m.status === 'recognizing text') st.innerText = `Reading the photo… ${Math.round((m.progress || 0) * 100)}%`; };
+        const { data } = await w.recognize(file);
+        ocrProgressCb = null;
+        const text = ocrToParas(data.text).join('\n\n');
+        if (!text) { st.innerText = 'No text found. Try a sharper, well-lit photo, held flat.'; return; }
+        const q = $r('shl-quote');
+        q.value = q.value.trim() ? q.value.trim() + '\n\n' + text : text;
+        st.innerText = 'Done. Delete everything except the lines you highlighted.';
+        q.focus();
+    } catch (e) { ocrProgressCb = null; st.innerText = 'Couldn’t read the photo: ' + (e.message || e); }
+}
+function saveShelfHighlight() {
+    const quote = $r('shl-quote').value.trim(); if (!quote) { alert('Type or photograph the passage first.'); return; }
+    const id = $r('shl-id').value, bookId = $r('shl-book').value, b = shelfList().find(x => x.id === bookId);
+    const page = $r('shl-page').value.trim(), note = $r('shl-note').value.trim();
+    const label = `${b ? b.title : 'Book'}${page ? ' · p. ' + page : ''}`;
+    let n = id ? rd().notes.find(x => x.id === id) : null;
+    if (n) Object.assign(n, { quote, note, label, src: { type: 'shelf', bookId, page } });
+    else { n = { id: 'nt' + Date.now().toString(36), quote, note, src: { type: 'shelf', bookId, page }, label, color: 'yellow', at: Date.now() }; rd().notes.unshift(n); }
+    for (const c of cardList()) if (c.noteId === n.id) { c.quote = quote; c.label = label; }
+    const makeIdea = $r('shl-idea').checked;
+    closeModal('shelf-hl-modal'); saveData(); renderTrackerBook(); renderRead();
+    showToast(id ? 'Highlight updated' : 'Highlight saved', '🖍');
+    if (makeIdea) openIdea({ noteId: n.id });
+}
+function deleteShelfHighlight() {
+    const id = $r('shl-id').value;
+    rd().notes = rd().notes.filter(x => x.id !== id);
+    closeModal('shelf-hl-modal'); saveData(); renderTrackerBook(); renderRead();
+}
+
+// ---------- Key ideas (review cards) ----------
+// o: { id } edit · { noteId } from a highlight/note · { book: {kind,id} } new for a book · {} new on its own
+function openIdea(o = {}) {
+    let c = o.id ? cardList().find(x => x.id === o.id) : o.noteId ? cardList().find(x => x.noteId === o.noteId) : null;
+    const n = c ? (c.noteId && rd().notes.find(x => x.id === c.noteId)) : o.noteId ? rd().notes.find(x => x.id === o.noteId) : null;
+    let book = c ? c.book : o.book || null;
+    if (!book && n && n.src) book = n.src.type === 'shelf' ? { kind: 'shelf', id: n.src.bookId } : n.src.type === 'book' ? { kind: 'app', id: n.src.bookId } : null;
+    const bk = book && trFind(book.kind, book.id);
+    const quote = c ? c.quote || '' : n ? n.quote : '';
+    const label = c ? c.label || '' : n ? n.label || '' : bk ? bk.title : '';
+    const m = $r('idea-modal');
+    m.dataset.state = JSON.stringify({ id: c ? c.id : '', noteId: c ? c.noteId || '' : n ? n.id : '', book: book || null, quote, label });
+    $r('idea-modal-title').innerText = c ? 'Key idea' : 'New key idea';
+    $r('idea-quote').innerText = quote; $r('idea-quote').style.display = quote ? '' : 'none';
+    $r('idea-src').innerText = label;
+    $r('idea-q').value = c ? c.q || '' : '';
+    $r('idea-a').value = c ? c.a || '' : n && n.note ? n.note : '';
+    $r('idea-paused').checked = !!(c && c.suspended);
+    $r('idea-paused-row').style.display = c ? '' : 'none';
+    $r('idea-delete').style.display = c ? '' : 'none';
+    const today = trToday();
+    $r('idea-sched').innerText = c ? (c.suspended ? 'Paused — it won’t come up for review.' : !c.due || c.due <= today ? 'Due for review now.' : `Next review in ${Core.srsIvlLabel(Core.daysBetweenKeys(today, c.due))} (${trFmtDate(new Date(c.due + 'T12:00:00').getTime())})${c.reps ? ` · reviewed ${c.reps} time${c.reps === 1 ? '' : 's'} in a row` : ''}.`) : 'First review: today. Then after 1 day, 3 days, about a week, and longer each time you remember it.';
+    openModal('idea-modal'); focusSoon('idea-q');
+}
+function saveIdea() {
+    const m = $r('idea-modal'); let st = {}; try { st = JSON.parse(m.dataset.state || '{}'); } catch (e) { }
+    const q = $r('idea-q').value.trim(), a = $r('idea-a').value.trim();
+    if (!q && !st.quote) { alert('Write the idea in a sentence (or as a question).'); return; }
+    let c = st.id ? cardList().find(x => x.id === st.id) : null;
+    if (c) Object.assign(c, { q, a, suspended: $r('idea-paused').checked || undefined });
+    else {
+        c = { id: trNewId('kc'), q, a, quote: st.quote || '', label: st.label || '', book: st.book || null, noteId: st.noteId || '', at: Date.now(), due: trToday(), ivl: 0, reps: 0, ease: 2.5, lapses: 0 };
+        cardList().unshift(c);
+    }
+    if (!c.suspended) delete c.suspended;
+    closeModal('idea-modal'); saveData(); renderTracker(); renderTrackerBook(); if (!isReaderOpen()) renderReadNotes();
+    showToast(st.id ? 'Key idea updated' : 'Key idea saved — first review today', '🧠');
+}
+function deleteIdea() {
+    const m = $r('idea-modal'); let st = {}; try { st = JSON.parse(m.dataset.state || '{}'); } catch (e) { }
+    if (!st.id) return;
+    rd().cards = cardList().filter(x => x.id !== st.id);
+    closeModal('idea-modal'); saveData(); renderTracker(); renderTrackerBook();
+    if (rvState) { rvState.queue = rvState.queue.filter(x => x !== st.id); renderReview(); }
+}
+
+// ---------- Review session ----------
+function startReview() {
+    const due = trDueCards();
+    if (!due.length) { showToast('Nothing to review right now', '🧠'); return; }
+    rvState = { queue: due.map(c => c.id), pos: 0, shown: false, done: 0, again: 0, total: due.length };
+    renderReview(); openModal('review-modal');
+}
+function rvCard() { return rvState && cardList().find(c => c.id === rvState.queue[rvState.pos]); }
+function renderReview() {
+    const box = $r('review-body'); if (!box || !rvState) return;
+    while (rvState.pos < rvState.queue.length && !rvCard()) rvState.queue.splice(rvState.pos, 1);
+    const c = rvCard();
+    if (!c) {
+        const today = trToday(), later = cardList().filter(x => !x.suspended && x.due && x.due > today).map(x => x.due).sort();
+        const nk = later[0], nn = nk ? later.filter(k => k === nk).length : 0;
+        box.innerHTML = `<div class="rv-done"><div class="rv-done-ico">🎉</div><h3>Done for today</h3>
+            <p>${rvState.done} review${rvState.done === 1 ? '' : 's'}${trReviewStreak() > 1 ? ` · 🔥 ${trReviewStreak()} days in a row` : ''}</p>
+            ${nk ? `<p class="muted">Next: ${Core.daysBetweenKeys(today, nk) === 1 ? 'tomorrow' : trFmtDate(new Date(nk + 'T12:00:00').getTime())} — ${nn} idea${nn === 1 ? '' : 's'}</p>` : ''}
+            <button onclick="closeReview()">Close</button></div>`;
+        return;
+    }
+    const left = rvState.queue.length - rvState.pos, today = trToday();
+    const front = c.q || c.quote, hasBack = !!(c.q ? (c.a || c.quote) : c.a);
+    const prev = g => Core.srsIvlLabel(Core.srsNext(c, g, today).ivl);
+    box.innerHTML = `<div class="rv-top"><span class="muted">${left} left</span><span class="mini-bar"><span style="width:${Math.round(rvState.done / Math.max(1, rvState.done + left) * 100)}%"></span></span>
+            <button class="btn-icon" onclick="openIdea({ id: '${c.id}' })" title="Edit this idea" aria-label="Edit">✏️</button></div>
+        <div class="rv-card">
+            ${c.label ? `<div class="rv-src" dir="auto">${escapeHTML(c.label)}</div>` : ''}
+            <div class="rv-front ${c.q ? '' : 'quote'}" dir="auto">${escapeHTML(front)}</div>
+            ${!c.reps ? `<div class="rv-new">New</div>` : ''}
+            ${rvState.shown ? `<div class="rv-back">${hasBack ? `${c.a ? `<div class="rv-a" dir="auto">${escapeHTML(c.a)}</div>` : ''}${c.q && c.quote ? `<blockquote class="note-quote" dir="auto">${escapeHTML(c.quote)}</blockquote>` : ''}` : `<div class="muted">Did you remember the idea and why it matters?</div>`}</div>` : ''}
+        </div>
+        ${rvState.shown
+            ? `<div class="rv-grades"><button class="g1" onclick="gradeReview(1)">Again<small>${prev(1)}</small></button><button class="g2" onclick="gradeReview(2)">Hard<small>${prev(2)}</small></button><button class="g3" onclick="gradeReview(3)">Good<small>${prev(3)}</small></button><button class="g4" onclick="gradeReview(4)">Easy<small>${prev(4)}</small></button></div>`
+            : `<button class="rv-show" onclick="rvReveal()">${c.q ? 'Show answer' : 'Show my note'}</button><div class="field-hint rv-tip">Try to recall it first — in your own words — then check.</div>`}`;
+}
+function rvReveal() { if (rvState) { rvState.shown = true; renderReview(); } }
+function gradeReview(g) {
+    const c = rvCard(); if (!c) return;
+    const today = trToday();
+    Object.assign(c, Core.srsNext(c, g, today), { last: Date.now() });
+    const log = reviewLog(); log[today] = (Number(log[today]) || 0) + 1;
+    rvState.done++; rvState.shown = false;
+    if (g === 1) rvState.queue.push(c.id); // once more before you finish
+    rvState.pos++;
+    saveData(); renderReview();
+}
+function closeReview() { closeModal('review-modal'); rvState = null; renderTracker(); }
+document.addEventListener('keydown', e => {
+    const m = $r('review-modal'); if (!rvState || !m || m.style.display !== 'flex') return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+    const idea = $r('idea-modal'); if (idea && idea.style.display === 'flex') return;
+    if ((e.key === ' ' || e.key === 'Enter') && !rvState.shown && rvCard()) { e.preventDefault(); rvReveal(); }
+    else if (rvState.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); gradeReview(Number(e.key)); }
+    else if (e.key === 'Escape') closeReview();
+});
+
+Object.assign(window, { renderTracker, editYearGoal, saveYearGoal, openShelfBook, shelfFormatChanged, shelfUnitChanged, saveShelfBook, deleteShelfBook, openTrackerBook, setShelfStatus, saveShelfPage, rateTrackerBook, hideFromTracker, copyTrackerHighlights, openShelfHighlight, ocrShelfPhoto, saveShelfHighlight, deleteShelfHighlight, openIdea, saveIdea, deleteIdea, startReview, rvReveal, gradeReview, closeReview });

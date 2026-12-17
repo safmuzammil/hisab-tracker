@@ -1565,3 +1565,77 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
 .hj-manual summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--text-2, inherit); padding:4px 0; }
 .hj-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:6px 0; border-top:1px solid var(--border); }
 .hj-row:first-of-type { border-top:0; }
+
+/* ===================== Reading tracker (Read → Tracker) ===================== */
+.tr-review { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tr-review.due { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); background: color-mix(in srgb, var(--brand) 6%, var(--surface)); }
+.tr-rev-main { flex: 1 1 220px; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tr-brain { font-size: 28px; line-height: 1; }
+.tr-rev-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tr-rev-txt b { font-size: 15.5px; }
+.tr-rev-txt small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.tr-review > button { width: auto; margin: 0; }
+.tr-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 12px; }
+.tr-stats .stat-box { padding: 10px 8px; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+.tr-stats .stat-box .v small { font-size: 13px; color: var(--muted); font-weight: 600; }
+.tr-stat-btn { margin: 0; border: 0; color: var(--text); font-weight: 400; min-height: 0; cursor: pointer; }
+.tr-stat-btn:hover { filter: none; background: color-mix(in srgb, var(--brand) 8%, var(--surface-2)); }
+.tr-stat-btn .mini-bar { height: 5px; margin: 2px 6px 0; }
+.tr-stat-hint { font-size: 11.5px; color: var(--brand); font-weight: 600; }
+.tr-goal-in { display: flex; gap: 6px; margin-top: 4px; }
+.tr-goal-in input { margin: 0; min-width: 0; padding: 6px 8px; text-align: center; }
+.tr-goal-in .btn-sm { padding: 6px 8px; }
+.tr-add-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 2px 4px; }
+.tr-add-row .muted { font-size: 12.5px; }
+.tr-book { padding-right: 8px; }
+.tr-book .btn-sm { flex: 0 0 auto; }
+.tr-book .book-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-cover.emo { font-size: 24px; font-family: inherit; }
+.tr-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin: -6px 0 12px; }
+.tr-status { margin-bottom: 12px; }
+.tr-status button { font-size: 12.5px; padding: 8px 4px; }
+.tr-progress { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.tr-page { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+.tr-page input { width: 90px; margin: 0; text-align: center; }
+.tr-rate { display: flex; align-items: center; gap: 2px; margin: 10px 0 4px; }
+.tr-rate .muted { font-size: 13px; margin-right: 8px; }
+.tr-rate button { width: auto; min-height: 0; margin: 0; padding: 2px 4px; background: none; border: 0; box-shadow: none; font-size: 24px; color: var(--border-strong); }
+.tr-rate button.on { color: #f5b301; }
+.tr-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 8px; }
+.tr-h h3 { margin: 0; font-size: 15px; }
+.tr-h h3 .muted { font-weight: 500; font-size: 13px; }
+.tr-idea { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; text-align: left; margin: 0 0 8px; padding: 10px 12px; min-height: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md); font-weight: 500; box-shadow: none; }
+.tr-idea:hover { filter: none; border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); }
+.tr-idea small { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+.tr-hl .note-foot .tr-hl-where { flex: 1; }
+.btn-icon.on { background: var(--brand-soft); }
+.tr-foot-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.tr-ocr-row { display: flex; gap: 8px; align-items: center; margin: -4px 0 2px; }
+.tr-ocr-row label.btn-like-2 { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.tr-ocr-row select { width: auto; margin: 0; }
+/* Review session */
+.rv-top { display: flex; align-items: center; gap: 10px; margin: -4px 0 12px; font-size: 12.5px; }
+.rv-top .mini-bar { flex: 1; height: 6px; }
+.rv-card { position: relative; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 16px; min-height: 160px; display: flex; flex-direction: column; gap: 10px; }
+.rv-src { font-size: 12px; color: var(--muted); font-weight: 600; }
+.rv-front { font-size: 19px; line-height: 1.45; font-weight: 650; }
+.rv-front.quote { font-family: Literata, Georgia, serif; font-weight: 500; font-size: 17px; }
+.rv-new { position: absolute; top: 10px; right: 12px; font-size: 11px; font-weight: 700; color: var(--brand-ink); background: var(--brand-soft); padding: 2px 8px; border-radius: 99px; }
+.rv-back { border-top: 1px dashed var(--border-strong); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.rv-a { font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; }
+.rv-back .note-quote { margin: 0; }
+.rv-show { width: 100%; margin: 14px 0 0; min-height: 50px; font-size: 15px; }
+.rv-tip { text-align: center; }
+.rv-grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.rv-grades button { margin: 0; min-height: 56px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14px; border: 0; }
+.rv-grades button small { font-size: 11px; font-weight: 500; opacity: .85; }
+.rv-grades .g1 { background: var(--red-soft); color: var(--red); }
+.rv-grades .g2 { background: var(--amber-soft); color: var(--amber); }
+.rv-grades .g3 { background: var(--green-soft); color: var(--green); }
+.rv-grades .g4 { background: var(--indigo-soft, var(--brand-soft)); color: var(--indigo, var(--brand-ink)); }
+.rv-done { text-align: center; padding: 18px 8px 6px; }
+.rv-done-ico { font-size: 40px; }
+.rv-done h3 { margin: 6px 0; }
+.rv-done p { margin: 4px 0; }
+.rv-done button { margin-top: 14px; width: auto; padding-left: 28px; padding-right: 28px; }
+@media (max-width: 420px) { .tr-stats .stat-box .l { font-size: 11px; } .tr-stats .stat-box .v { font-size: 18px; } .tr-status button { font-size: 11.5px; } }

@@ -135,7 +135,7 @@ export async function runReminders(db, messaging, now) {
             const st = u.settings || {};
             const tzName = p.tz || 'Asia/Kolkata';
             const dayKeyOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: tzName, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Number(ms) || 0));
-            const sumData = { tasks: u.tasks, history: u.history, extra: u.extra, budget: u.budget };
+            const sumData = { tasks: u.tasks, history: u.history, extra: u.extra, budget: u.budget, reader: u.reader };
             const amMin = Core.hmToMin(st.morningTime || '07:00');
             if (st.morningOn !== '0' && inWindow(amMin) && !sent.am) {
                 const s1 = Core.daySummary('morning', sumData, ctx, dayKeyOf);

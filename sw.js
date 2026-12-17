@@ -1,10 +1,12 @@
-const CACHE_NAME = 'hisab-v76';
+const CACHE_NAME = 'hisab-v77';
 const urlsToCache = [
     './',
     './index.html',
     './app.js',
     './styles.css',
     './lib/core.js',
+    './lib/world.js',
+    './lib/world-config.js',
     './manifest.json',
     './icons/icon.svg',
     './icons/icon-192.png',

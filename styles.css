@@ -1639,3 +1639,38 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
 .rv-done p { margin: 4px 0; }
 .rv-done button { margin-top: 14px; width: auto; padding-left: 28px; padding-right: 28px; }
 @media (max-width: 420px) { .tr-stats .stat-box .l { font-size: 11px; } .tr-stats .stat-box .v { font-size: 18px; } .tr-status button { font-size: 11.5px; } }
+
+/* ===================== This week (Read → This week) ===================== */
+.wk-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; }
+.wk-nav .btn-icon { font-size: 22px; line-height: 1; }
+.wk-nav .btn-icon:disabled { opacity: .3; }
+.wk-label { display: flex; flex-direction: column; align-items: center; }
+.wk-label b { font-size: 16px; }
+.wk-label small { color: var(--muted); font-size: 12.5px; }
+.wk-status { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 10px; white-space: nowrap; }
+.wk-status .link-btn { width: auto; flex: 0 0 auto; }
+.wk-err { text-align: center; }
+.wk-summary { font-size: 14px; margin: 4px 2px 6px; }
+.wk-summary .muted { font-size: 12.5px; }
+.wk-lane h4 { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, var(--muted)); }
+.wk-lane h4 .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.ws-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 14px; margin-bottom: 10px; }
+.ws-card.read { opacity: .72; }
+.ws-card.compact { padding: 10px 12px; margin-bottom: 8px; }
+.ws-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.ws-multi { background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; padding: 1px 8px; border-radius: 99px; }
+.ws-done { color: var(--green); font-weight: 600; }
+.ws-title { display: block; color: var(--text); font-weight: 700; font-size: 15.5px; line-height: 1.35; text-decoration: none; }
+.ws-card.compact .ws-title { font-size: 14px; font-weight: 650; }
+.ws-title:hover { color: var(--brand); }
+.ws-intro { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2, var(--text)); }
+.ws-why { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--amber-soft); font-size: 13px; line-height: 1.45; }
+.ws-also { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.ws-also a { color: var(--brand); }
+.ws-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.ws-card.compact .ws-actions { margin-top: 6px; }
+.wk-more { display: block; margin: 14px 0 4px; }
+.wk-foot { margin: 18px 2px 8px; font-size: 12.5px; }
+.wk-src { margin: 8px 0; padding-left: 18px; line-height: 1.6; }
+.wk-skel { height: 110px; border-radius: var(--r-lg); background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: wkSk 1.2s linear infinite; margin-bottom: 10px; }
+@keyframes wkSk { to { background-position: -200% 0; } }

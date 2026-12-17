@@ -873,7 +873,7 @@ let readerSigCloud = '';
 function readerSignature(r) {
     if (!r || typeof r !== 'object') return '';
     const f = a => (Array.isArray(a) ? a : []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(',');
-    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + f(r.shelf) + '|' + f(r.cards) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.reviewLog && r.reviewLog._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',');
+    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + f(r.shelf) + '|' + f(r.cards) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.reviewLog && r.reviewLog._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.wread && r.wread._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',');
 }
 function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
@@ -8378,7 +8378,7 @@ function rd() {
 const isArabic = t => /[؀-ۿ]/.test(String(t || ''));
 const arNum = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 function setReadView(v) {
-    if (!['quran', 'library', 'tracker', 'notes'].includes(v)) v = 'quran';
+    if (!['quran', 'library', 'tracker', 'world', 'notes'].includes(v)) v = 'quran';
     localStorage.setItem('hisab_read_view', v);
     document.querySelectorAll('#read-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.rview === v));
     document.querySelectorAll('.read-view').forEach(x => x.classList.toggle('active', x.dataset.rview === v));
@@ -8392,6 +8392,7 @@ function renderRead() {
     renderBookList();
     renderReadNotes();
     renderTracker();
+    if (localStorage.getItem('hisab_read_view') === 'world') renderWorld();
     const bc = document.getElementById('rview-books-count'); if (bc) bc.innerText = readerData.books.length || '';
     const nc = document.getElementById('rview-notes-count'); if (nc) nc.innerText = (readerData.notes.length + readerData.bookmarks.length) || '';
 }
@@ -12099,10 +12100,10 @@ function openIdea(o = {}) {
     let book = c ? c.book : o.book || null;
     if (!book && n && n.src) book = n.src.type === 'shelf' ? { kind: 'shelf', id: n.src.bookId } : n.src.type === 'book' ? { kind: 'app', id: n.src.bookId } : null;
     const bk = book && trFind(book.kind, book.id);
-    const quote = c ? c.quote || '' : n ? n.quote : '';
-    const label = c ? c.label || '' : n ? n.label || '' : bk ? bk.title : '';
+    const quote = c ? c.quote || '' : n ? n.quote : o.quote || '';
+    const label = c ? c.label || '' : n ? n.label || '' : o.label || (bk ? bk.title : '');
     const m = $r('idea-modal');
-    m.dataset.state = JSON.stringify({ id: c ? c.id : '', noteId: c ? c.noteId || '' : n ? n.id : '', book: book || null, quote, label });
+    m.dataset.state = JSON.stringify({ id: c ? c.id : '', noteId: c ? c.noteId || '' : n ? n.id : '', book: book || null, quote, label, link: c ? c.link || '' : o.link || '' });
     $r('idea-modal-title').innerText = c ? 'Key idea' : 'New key idea';
     $r('idea-quote').innerText = quote; $r('idea-quote').style.display = quote ? '' : 'none';
     $r('idea-src').innerText = label;
@@ -12122,7 +12123,7 @@ function saveIdea() {
     let c = st.id ? cardList().find(x => x.id === st.id) : null;
     if (c) Object.assign(c, { q, a, suspended: $r('idea-paused').checked || undefined });
     else {
-        c = { id: trNewId('kc'), q, a, quote: st.quote || '', label: st.label || '', book: st.book || null, noteId: st.noteId || '', at: Date.now(), due: trToday(), ivl: 0, reps: 0, ease: 2.5, lapses: 0 };
+        c = { id: trNewId('kc'), q, a, quote: st.quote || '', label: st.label || '', book: st.book || null, noteId: st.noteId || '', link: st.link || undefined, at: Date.now(), due: trToday(), ivl: 0, reps: 0, ease: 2.5, lapses: 0 };
         cardList().unshift(c);
     }
     if (!c.suspended) delete c.suspended;
@@ -12195,3 +12196,159 @@ document.addEventListener('keydown', e => {
 });
 
 Object.assign(window, { renderTracker, editYearGoal, saveYearGoal, openShelfBook, shelfFormatChanged, shelfUnitChanged, saveShelfBook, deleteShelfBook, openTrackerBook, setShelfStatus, saveShelfPage, rateTrackerBook, hideFromTracker, copyTrackerHighlights, openShelfHighlight, ocrShelfPhoto, saveShelfHighlight, deleteShelfHighlight, openIdea, saveIdea, deleteIdea, startReview, rvReveal, gradeReview, closeReview });
+
+// ==========================================
+// THIS WEEK (Read → This week): the week's significant analysis on world politics & geopolitics,
+// the economy (India & world) and tech/IT (India & world). Data from /api/world (fetched server-side,
+// kept in Firestore per week). Only headlines, short intros and links — the articles open on their sites.
+// Read marks sync in readerData.wread { itemId: time }.
+// ==========================================
+import { weekKeyOf as wWeekKeyOf, shiftWeek as wShiftWeek } from './lib/world.js';
+let wkWeek = null, wkData = null, wkLoading = false, wkError = '', wkShowAll = false, wkShowSources = false;
+const WK_CACHE = 'hisab_wk_';
+function wkRead() { const R = rd(); if (!R.wread || typeof R.wread !== 'object' || Array.isArray(R.wread)) R.wread = {}; return R.wread; }
+function wkFmtRange(wk) {
+    const a = new Date(wk + 'T12:00:00Z'), b = new Date(wk + 'T12:00:00Z'); b.setUTCDate(b.getUTCDate() + 6);
+    const o = { timeZone: 'UTC' };
+    const ma = a.toLocaleDateString('en-GB', { ...o, month: 'short' }), mb = b.toLocaleDateString('en-GB', { ...o, month: 'short' });
+    return ma === mb ? `${a.getUTCDate()}–${b.getUTCDate()} ${mb}` : `${a.getUTCDate()} ${ma} – ${b.getUTCDate()} ${mb}`;
+}
+function wkAgo(ms) {
+    if (!ms) return '';
+    const m = Math.round((Date.now() - ms) / 60000);
+    if (m < 2) return 'just now'; if (m < 60) return m + ' min ago';
+    const h = Math.round(m / 60); if (h < 24) return h + ' h ago';
+    return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+function wkSaveCache(d) { try { localStorage.setItem(WK_CACHE + d.week, JSON.stringify(d)); const ks = Object.keys(localStorage).filter(k => k.startsWith(WK_CACHE)).sort(); ks.slice(0, Math.max(0, ks.length - 6)).forEach(k => localStorage.removeItem(k)); } catch (e) { } }
+function wkLoadCache(w) { try { return JSON.parse(localStorage.getItem(WK_CACHE + w) || 'null'); } catch (e) { return null; } }
+
+function renderWorld() {
+    const thisWeek = wWeekKeyOf(Date.now());
+    if (!wkWeek) wkWeek = thisWeek;
+    if (!wkData || wkData.week !== wkWeek) { wkData = wkLoadCache(wkWeek); }
+    drawWorld();
+    const fresh = wkData && wkData.loadedAt && Date.now() - wkData.loadedAt < 20 * 60e3;
+    if (!fresh && !wkLoading) loadWorld(false);
+}
+async function loadWorld(force) {
+    const el = $r('world-body'); if (!el) return;
+    if (!currentUser) { wkError = 'signin'; drawWorld(); return; }
+    wkLoading = true; wkError = ''; drawWorld();
+    const week = wkWeek;
+    try {
+        const tok = await currentUser.getIdToken();
+        const r = await fetch(`/api/world?week=${encodeURIComponent(week)}${force ? '&refresh=1' : ''}`, { headers: { Authorization: 'Bearer ' + tok } });
+        const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+        if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        j.loadedAt = Date.now();
+        if (week === wkWeek) wkData = j;
+        wkSaveCache(j);
+    } catch (e) { if (week === wkWeek) wkError = e.message || String(e); }
+    wkLoading = false;
+    if (week === wkWeek) drawWorld();
+}
+function wkStoryHtml(s, compact) {
+    const read = wkRead(), isRead = !!read[s.lead.id];
+    const dt = new Date(s.lead.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    const also = s.also.length ? `<div class="ws-also">Also analysed by ${s.also.map(a => `<a href="${escapeHTML(a.link)}" target="_blank" rel="noopener" onclick="markWorldRead('${s.lead.id}', true)" title="${escapeHTML(a.title)}">${escapeHTML(a.srcName)}</a>`).join(', ')}</div>` : '';
+    return `<article class="ws-card ${isRead ? 'read' : ''} ${compact ? 'compact' : ''}">
+        <div class="ws-meta"><span>${escapeHTML(s.lead.srcName)}</span><span>· ${dt}</span>${s.sources > 1 ? `<span class="ws-multi">${s.sources} sources</span>` : ''}${isRead ? '<span class="ws-done">✓ read</span>' : ''}</div>
+        <a class="ws-title" href="${escapeHTML(s.lead.link)}" target="_blank" rel="noopener" onclick="markWorldRead('${s.lead.id}', true)">${escapeHTML(s.lead.title)}</a>
+        ${!compact && s.lead.intro ? `<p class="ws-intro">${escapeHTML(s.lead.intro)}</p>` : ''}
+        ${s.ai && s.ai.why && !compact ? `<div class="ws-why"><b>Why it matters:</b> ${escapeHTML(s.ai.why)}</div>` : ''}
+        ${compact ? '' : also}
+        <div class="ws-actions">
+            <button class="btn-sm btn-soft" onclick="explainWorld('${s.key}')">🧠 Explain the concepts</button>
+            <button class="btn-sm btn-secondary" onclick="markWorldRead('${s.lead.id}')">${isRead ? 'Mark unread' : '✓ Read'}</button>
+            ${compact ? '' : `<button class="btn-icon" onclick="saveWorldIdea('${s.key}')" title="Save a key idea to review" aria-label="Save a key idea">💡</button>`}
+        </div></article>`;
+}
+function drawWorld() {
+    const el = $r('world-body'); if (!el) return;
+    const thisWeek = wWeekKeyOf(Date.now()), d = wkData && wkData.week === wkWeek ? wkData : null;
+    const isThis = wkWeek === thisWeek;
+    let html = `<div class="wk-nav"><button class="btn-icon" onclick="shiftWorldWeek(-1)" aria-label="Previous week">‹</button>
+        <div class="wk-label"><b>${isThis ? 'This week' : wkWeek === wShiftWeek(thisWeek, -1) ? 'Last week' : 'Week of'}</b><small>${wkFmtRange(wkWeek)}</small></div>
+        <button class="btn-icon" onclick="shiftWorldWeek(1)" aria-label="Next week" ${isThis ? 'disabled' : ''}>›</button></div>`;
+    const status = wkLoading ? 'Checking for new articles…' : d ? `Updated ${wkAgo(d.fetchedAt || d.loadedAt)}` : '';
+    html += `<div class="wk-status"><span>${status}</span>${!wkLoading && currentUser ? `<button class="link-btn" onclick="loadWorld(true)">Refresh</button>` : ''}</div>`;
+    if (wkError === 'signin' && !d) {
+        html += `<div class="empty-state">Sign in with Google (top of the app) to load the week’s analysis. It’s gathered on the server from several free sources.</div>`;
+        el.innerHTML = html; return;
+    }
+    if (wkError === 'signin') html += `<div class="field-hint wk-err">Sign in with Google to get new articles — showing what was saved.</div>`;
+    else if (wkError) html += `<div class="field-hint wk-err">Couldn’t update: ${escapeHTML(wkError)}${d ? ' — showing what was saved.' : ''}</div>`;
+    if (!d) { el.innerHTML = html + (wkLoading ? `<div class="wk-skel"></div><div class="wk-skel"></div>` : ''); return; }
+
+    const byId = new Map(d.stories.map(s => [s.key, s]));
+    window.__wkStories = byId;
+    const sig = d.stories.filter(s => s.sig), rest = d.stories.filter(s => !s.sig);
+    const lanes = d.lanes || [];
+    const unread = sig.filter(s => !wkRead()[s.lead.id]).length;
+    html += `<div class="wk-summary">${sig.length ? `<b>${sig.length} important stor${sig.length === 1 ? 'y' : 'ies'}</b>${unread && unread < sig.length ? ` · ${unread} unread` : unread === 0 ? ' · all read ✓' : ''}` : `<b>${isThis ? 'Nothing major yet this week' : 'A quiet week'}</b>`}<span class="muted"> · picked ${d.aiOn ? 'by Gemini' : 'by how many sources analyse each story'} from ${d.total} analysis piece${d.total === 1 ? '' : 's'}</span></div>`;
+    if (sig.length) {
+        for (const ln of lanes) {
+            const list = sig.filter(s => s.lane === ln.id); if (!list.length) continue;
+            html += `<section class="wk-lane"><h4>${ln.icon} ${escapeHTML(ln.name)} <span class="muted">${list.length}</span></h4>${list.map(s => wkStoryHtml(s)).join('')}</section>`;
+        }
+    } else if (!rest.length) {
+        html += `<div class="empty-state">${wkLoading ? 'Loading…' : 'No analysis pieces saved for this week yet.'}</div>`;
+    }
+    if (rest.length) {
+        html += `<button class="book-sec-toggle wk-more" onclick="wkShowAll=!wkShowAll; drawWorld()">${wkShowAll ? '▾ Hide' : '▸ Show all'} other pieces (${rest.length})</button>`;
+        if (wkShowAll) for (const ln of lanes) {
+            const list = rest.filter(s => s.lane === ln.id); if (!list.length) continue;
+            html += `<section class="wk-lane rest"><h4>${ln.icon} ${escapeHTML(ln.name)} <span class="muted">${list.length}</span></h4>${list.map(s => wkStoryHtml(s, true)).join('')}</section>`;
+        }
+    }
+    const bad = Object.entries(d.feeds || {}).filter(([, v]) => v && v.ok === false).map(([k]) => ((d.sources || []).find(s => s.id === k) || {}).name || k);
+    html += `<div class="wk-foot"><button class="link-btn" onclick="wkShowSources=!wkShowSources; drawWorld()">Sources ${wkShowSources ? '▾' : '▸'}</button>${bad.length ? `<span class="muted"> · couldn’t update: ${escapeHTML(bad.join(', '))}</span>` : ''}${d.aiError ? `<span class="muted"> · Gemini: ${escapeHTML(d.aiError)}</span>` : ''}
+        ${wkShowSources ? `<ul class="wk-src">${(d.sources || []).map(s => { const f = (d.feeds || {})[s.id]; return `<li><b>${escapeHTML(s.name)}</b>${s.note ? ` <span class="muted">(${escapeHTML(s.note)})</span>` : ''} — ${!f ? 'not checked yet' : f.ok ? `ok · ${f.n} piece${f.n === 1 ? '' : 's'} on the topics` : `couldn’t update (${escapeHTML(f.error || 'error')})`}</li>`; }).join('')}</ul>
+        <div class="field-hint">India is left out of “World politics” because The Hindu editorials cover it. Economy and tech include India.${d.aiOn ? '' : ' Tip: add a free Gemini key on the server (GEMINI_API_KEY) and Gemini picks the important stories and says why each matters.'}</div>` : ''}</div>`;
+    el.innerHTML = html;
+    const pc = $r('rview-world-count'); if (pc) pc.innerText = isThis && unread ? unread : '';
+}
+function shiftWorldWeek(n) {
+    const thisWeek = wWeekKeyOf(Date.now()), next = wShiftWeek(wkWeek || thisWeek, n);
+    if (next > thisWeek) return;
+    wkWeek = next; wkShowAll = false; wkError = ''; wkData = wkLoadCache(wkWeek); drawWorld();
+    if (!wkData || Date.now() - (wkData.loadedAt || 0) > 20 * 60e3) loadWorld(false);
+}
+function markWorldRead(id, onlyMark) {
+    const r = wkRead();
+    if (r[id] && !onlyMark) delete r[id]; else r[id] = Date.now();
+    saveData(); setTimeout(drawWorld, onlyMark ? 400 : 0);
+}
+// Open Gemini (or the AI picked in the reader's Ask settings) with a deep "teach me the concepts" prompt.
+function worldExplainPrompt(s) {
+    const also = s.also.length ? `\nAlso analysed by: ${s.also.map(a => `${a.srcName} — "${a.title}"`).join('; ')}` : '';
+    return `I want to understand this analysis article in depth.
+
+Title: ${s.lead.title}
+Source: ${s.lead.srcName}
+Link: ${s.lead.link}
+Intro: ${s.lead.intro || '(none)'}${also}
+
+Please (read the article at the link if you can):
+1. List every key term, concept, institution, treaty or theory I need to understand it.
+2. Explain each one in depth: what it is, how it works, its history and background, and exactly how it applies in this story. Use simple English and a concrete example for each.
+3. Explain the bigger picture: who the main actors are, what each one wants, the causes, and what is at stake.
+4. The India angle: how this affects India — its economy, foreign policy, security or tech sector.
+5. Different viewpoints: how the main sides or schools of thought see this.
+6. End with a short glossary and 3 questions to test my understanding.`;
+}
+function explainWorld(key) {
+    const s = window.__wkStories && window.__wkStories.get(key); if (!s) return;
+    const p = worldExplainPrompt(s), k = aiSite();
+    try { navigator.clipboard && navigator.clipboard.writeText(p).catch(() => { }); } catch (e) { }
+    window.open(AI_SITES[k === 'skill' ? 'gemini' : k].url(p), '_blank', 'noopener');
+    showToast(`Opening ${k === 'skill' ? 'Gemini' : AI_SITES[k].name}. The question is also copied — paste it if the box is empty.`, '🧠');
+}
+function saveWorldIdea(key) {
+    const s = window.__wkStories && window.__wkStories.get(key); if (!s) return;
+    openIdea({ quote: s.lead.title, label: `${s.lead.srcName} · ${new Date(s.lead.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`, link: s.lead.link });
+}
+Object.defineProperty(window, 'wkShowAll', { get: () => wkShowAll, set: v => { wkShowAll = v; } });
+Object.defineProperty(window, 'wkShowSources', { get: () => wkShowSources, set: v => { wkShowSources = v; } });
+Object.assign(window, { renderWorld, loadWorld, drawWorld, shiftWorldWeek, markWorldRead, explainWorld, saveWorldIdea });

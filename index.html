@@ -516,11 +516,12 @@
 
     <!-- ===================== READ ===================== -->
     <section id="tab-read" class="tab-content">
-        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran, your books, a reading tracker and notes</div></div></div>
+        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran, your books, a reading tracker, the week’s analysis and notes</div></div></div>
         <div class="horizontal-pill-slider" id="read-view-pills">
             <button class="filter-pill active" data-rview="quran" onclick="setReadView('quran')">Quran</button>
             <button class="filter-pill" data-rview="library" onclick="setReadView('library')">Books <span class="c" id="rview-books-count"></span></button>
             <button class="filter-pill" data-rview="tracker" onclick="setReadView('tracker')">Tracker <span class="c" id="rview-tracker-count"></span></button>
+            <button class="filter-pill" data-rview="world" onclick="setReadView('world')">This week <span class="c" id="rview-world-count"></span></button>
             <button class="filter-pill" data-rview="notes" onclick="setReadView('notes')">Notes &amp; bookmarks <span class="c" id="rview-notes-count"></span></button>
         </div>
 
@@ -571,6 +572,10 @@
 
         <div class="read-view" data-rview="tracker">
             <div id="tracker-body"></div>
+        </div>
+
+        <div class="read-view" data-rview="world">
+            <div id="world-body"></div>
         </div>
 
         <div class="read-view" data-rview="notes">

@@ -320,6 +320,8 @@ import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, Google
 import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 import * as Core from "./lib/core.js";
+import { EDITORIAL_SOURCES, SUMMARY_LINKS } from "./lib/editorials-config.js";
+import { dateKeyInTz as edDateKey } from "./lib/editorials.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyBPw0XqzplPvH6KxbcJxwYNdyjfdPDntNo",
@@ -6575,6 +6577,7 @@ function switchTab(tabName, element, fromPopState = false) {
     else if (tabName === 'budget') { if (navEl) navEl.classList.add('active-budget'); renderBudget(); }
     else if (tabName === 'backlog') { if (navEl) navEl.classList.add('active-backlog'); renderBacklog(); }
     else if (tabName === 'read') { if (navEl) navEl.classList.add('active'); renderRead(); }
+    else if (tabName === 'editorials') { if (navEl) navEl.classList.add('active'); renderEditorials(); }
     else { if (navEl) navEl.classList.add('active'); }
     
     // Update active highlight in the drawer
@@ -6595,6 +6598,161 @@ function switchTab(tabName, element, fromPopState = false) {
 }
 window.switchTab = switchTab;
 window.fullSwitchTab = switchTab;
+
+// ==========================================
+// EDITORIALS (The Hindu editorial/op-ed + Madhyamam) — headlines, short RSS intros and links only.
+// Data comes from /api/editorials (fetched server-side each morning, cached in Firestore by date).
+// Feeds and summary-site links live in lib/editorials-config.js.
+// ==========================================
+let edDate = null;
+let edIsAdmin = false;
+const ED_CACHE_PREFIX = 'hisab_ed_';
+
+function edToday() { return edDateKey(Date.now()); }
+function edShiftKey(key, days) {
+    const d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+}
+function edFmtTime(iso, withDate = true) {
+    if (!iso) return '';
+    const opts = withDate ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' };
+    try { return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...opts }).format(new Date(iso)); } catch (e) { return ''; }
+}
+function edFmtDay(key) {
+    try { return new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(key + 'T00:00:00Z')); } catch (e) { return key; }
+}
+async function edAuthHeaders() {
+    try { return currentUser ? { Authorization: 'Bearer ' + await currentUser.getIdToken() } : {}; } catch (e) { return {}; }
+}
+function edSaveCache(data) {
+    try {
+        localStorage.setItem(ED_CACHE_PREFIX + data.date, JSON.stringify(data));
+        const keys = Object.keys(localStorage).filter(k => k.startsWith(ED_CACHE_PREFIX)).sort();
+        keys.slice(0, Math.max(0, keys.length - 7)).forEach(k => localStorage.removeItem(k)); // keep the last 7 days on this device
+    } catch (e) { }
+}
+function edReadCache(date) {
+    try { return JSON.parse(localStorage.getItem(ED_CACHE_PREFIX + date) || 'null'); } catch (e) { return null; }
+}
+
+function renderEditorials() { loadEditorials(edDate || edToday()); }
+
+async function loadEditorials(date) {
+    const today = edToday();
+    date = (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) ? (date > today ? today : date) : today;
+    edDate = date;
+    const input = document.getElementById('ed-date');
+    if (input) { input.max = today; input.value = date; }
+    const next = document.getElementById('ed-next-day'); if (next) next.disabled = date >= today;
+    const todayBtn = document.getElementById('ed-today-btn'); if (todayBtn) todayBtn.classList.toggle('active', date === today);
+
+    const cached = edReadCache(date);
+    if (cached) drawEditorials(cached, { stale: true });
+    else drawEditorials(null, { loading: true });
+
+    try {
+        const r = await fetch(`/api/editorials?date=${date}`, { headers: await edAuthHeaders() });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Could not load');
+        if (edDate !== date) return; // user moved on
+        edSaveCache(j);
+        drawEditorials(j);
+    } catch (e) {
+        if (edDate !== date) return;
+        drawEditorials(cached, { error: navigator.onLine ? (e.message || 'Could not load') : "You're offline" });
+    }
+}
+
+function shiftEditorialsDate(days) { loadEditorials(edShiftKey(edDate || edToday(), days)); }
+
+async function refreshEditorials() {
+    const btn = document.getElementById('ed-refresh-btn');
+    if (btn) { btn.disabled = true; btn.classList.add('is-loading'); }
+    try {
+        const r = await fetch('/api/editorials', { method: 'POST', headers: await edAuthHeaders() });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Refresh failed');
+        const failed = Object.entries(j.sources || {}).filter(([, v]) => !v.ok);
+        showToast(failed.length ? `Updated, but ${failed.length} feed(s) failed — kept the last saved copy` : 'Editorials updated', failed.length ? '⚠️' : '📰');
+        await loadEditorials(edDate || edToday());
+    } catch (e) {
+        showToast(e.message || 'Refresh failed', '⚠️');
+    } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('is-loading'); }
+    }
+}
+
+function drawEditorials(data, { loading = false, stale = false, error = '' } = {}) {
+    const box = document.getElementById('ed-sections');
+    const statusEl = document.getElementById('ed-status');
+    if (!box) return;
+    if (data && typeof data.isAdmin === 'boolean') edIsAdmin = data.isAdmin;
+    const rb = document.getElementById('ed-refresh-btn'); if (rb) rb.style.display = edIsAdmin ? '' : 'none';
+
+    const date = edDate;
+    const bits = [edFmtDay(date)];
+    if (loading) bits.push('Loading…');
+    else if (data && data.lastRun) bits.push('Last updated: ' + edFmtTime(data.lastRun));
+    if (error) bits.push(error + (data ? ' — showing the saved copy' : ''));
+    else if (stale) bits.push('Checking for updates…');
+    if (statusEl) statusEl.textContent = bits.join(' · ');
+
+    const items = (data && data.items) || {};
+    const status = (data && data.status) || {};
+    const anyItems = EDITORIAL_SOURCES.some(s => (items[s.id] || []).length);
+    let html = '';
+    if (data && !anyItems && (EDITORIAL_SOURCES.some(s => (s.rss || []).length))) {
+        const latest = data.latestDate && data.latestDate !== date
+            ? ` <button class="btn-secondary" style="margin:8px auto 0;" onclick="loadEditorials('${escapeHTML(data.latestDate)}')">Show ${escapeHTML(edFmtDay(data.latestDate))}</button>` : '';
+        html += `<div class="empty-state" style="margin-bottom:16px;"><svg class="icon"><use href="#i-news"/></svg><div>${date === edToday() ? "Today's editorials haven't been fetched yet (they're collected around 6:30 AM)." : 'Nothing was saved for this date.'}</div>${latest}</div>`;
+    }
+
+    for (const src of EDITORIAL_SOURCES) {
+        const list = items[src.id] || [];
+        const st = status[src.id] || {};
+        const hasFeed = (src.rss || []).length > 0;
+        const lang = src.lang ? ` lang="${escapeHTML(src.lang)}"` : '';
+        const siteLink = `<a class="ed-site-link" href="${escapeHTML(src.pageLink)}" target="_blank" rel="noopener noreferrer">${escapeHTML(src.pageLinkLabel || 'Open on site')} ↗</a>`;
+        let body = '';
+        if (!hasFeed) {
+            body = `<a class="ed-btn ed-btn-primary ed-open-site" href="${escapeHTML(src.pageLink)}" target="_blank" rel="noopener noreferrer"${lang}>${escapeHTML(src.pageLinkLabel || 'Open editorial page')} ↗</a>`;
+        } else if (!list.length) {
+            body = `<div class="muted ed-none">${loading ? 'Loading…' : 'No items for this date.'}</div>`;
+        } else {
+            body = '<ul class="ed-list">' + list.map(it => edItemHTML(it, src, lang)).join('') + '</ul>';
+        }
+        const warn = hasFeed && st.lastError
+            ? `<div class="ed-warn">Couldn't update this feed${st.lastSuccess ? ` — last updated: ${escapeHTML(edFmtTime(st.lastSuccess))}` : ''}</div>` : '';
+        html += `<div class="card ed-card"><div class="card-head"><h3>${escapeHTML(src.name)}${list.length ? ` <span class="ed-count">${list.length}</span>` : ''}</h3>${hasFeed ? siteLink : ''}</div>${warn}${body}</div>`;
+    }
+    box.innerHTML = html;
+}
+
+function edItemHTML(it, src, lang) {
+    const when = it.pubDate ? edFmtTime(it.pubDate) : '';
+    const summary = src.summaries && SUMMARY_LINKS.length ? `
+        <details class="ed-summary">
+            <summary class="ed-btn">Free Summary <svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></summary>
+            <div class="ed-menu" role="menu">${SUMMARY_LINKS.map(l => `<a role="menuitem" href="${escapeHTML(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(l.name)} ↗</a>`).join('')}</div>
+        </details>` : '';
+    return `<li class="ed-item"${lang}>
+        <a class="ed-title" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">${escapeHTML(it.title)}</a>
+        ${it.intro ? `<p class="ed-intro">${escapeHTML(it.intro)}</p>` : ''}
+        <div class="ed-meta">${when ? `<span class="ed-date">${escapeHTML(when)}</span>` : ''}
+            <div class="ed-actions">
+                <a class="ed-btn ed-btn-primary" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">Read Full Article ↗</a>${summary}
+            </div>
+        </div>
+    </li>`;
+}
+
+// Only one Free Summary menu open at a time; tap outside closes it.
+document.addEventListener('click', (e) => {
+    document.querySelectorAll('details.ed-summary[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.ed-menu a')) d.open = false; });
+});
+window.loadEditorials = loadEditorials;
+window.shiftEditorialsDate = shiftEditorialsDate;
+window.refreshEditorials = refreshEditorials;
 
 function refreshNotifButtons() {
     const btn = document.getElementById('btn-notifications');

@@ -6926,7 +6926,7 @@ window.openPomodoroTimer = openPomodoroTimer; window.closePomodoroTimer = closeP
 window.renderJournal = renderJournal; window.journalNavigateDay = journalNavigateDay; window.journalAutoSave = journalAutoSave;
 window.openShareModal = openShareModal; window.generateShareCard = generateShareCard; window.downloadShareCard = downloadShareCard;
 window.saveWeeklyGoal = saveWeeklyGoal; window.updateWeeklyGoalBanner = updateWeeklyGoalBanner; window.checkWeeklyGoalPrompt = checkWeeklyGoalPrompt;
-window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.hijriMoonSighted = hijriMoonSighted; window.hijriNotSighted = hijriNotSighted; window.saveHijriMonthStart = saveHijriMonthStart; window.clearHijriMonthStart = clearHijriMonthStart; window.hjMonthPicked = hjMonthPicked; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
+window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.openSwalathSheet = openSwalathSheet; window.swSheetGeneral = swSheetGeneral; window.swSheetDhikr = swSheetDhikr; window.swSheetOther = swSheetOther; window.hijriMoonSighted = hijriMoonSighted; window.hijriNotSighted = hijriNotSighted; window.saveHijriMonthStart = saveHijriMonthStart; window.clearHijriMonthStart = clearHijriMonthStart; window.hjMonthPicked = hjMonthPicked; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
 window.promptPWAInstall = promptPWAInstall;
 window.triggerHaptic = triggerHaptic;
 window.sendAppNotification = sendAppNotification;
@@ -7093,6 +7093,68 @@ if ('serviceWorker' in navigator) {
     const msg = { action: q.get('na'), taskId: q.get('task') || null, billId: q.get('bill') || null, kind: q.get('kind') || null };
     history.replaceState({ tab: 'dashboard' }, '', location.pathname + '#dashboard');
     setTimeout(() => handleNotifAction(msg), 900);
+})();
+
+// ---------- Home-screen shortcuts (long-press the Hisab icon) ----------
+// manifest.json shortcuts open /?do=expense | swalath | task (Compact uses #compact).
+function openSwalathSheet() {
+    let m = document.getElementById('swalath-sheet');
+    if (!m) {
+        m = document.createElement('div');
+        m.id = 'swalath-sheet'; m.className = 'modal-overlay';
+        m.onclick = e => { if (e.target === m) closeModal('swalath-sheet'); };
+        m.innerHTML = '<div class="modal-content" style="max-width:420px;"><div class="modal-head"><h2>Log Swalath</h2><button class="btn-icon" onclick="closeModal(\'swalath-sheet\')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div><div id="swalath-sheet-body"></div></div>';
+        document.body.appendChild(m);
+    }
+    renderSwalathSheet();
+    openModal('swalath-sheet');
+}
+function renderSwalathSheet() {
+    const box = document.getElementById('swalath-sheet-body'); if (!box) return;
+    const todayKey = toDateKey(Date.now());
+    const done = (dailyDeenMap()[todayKey] || {}).swalath || 0;
+    const goal = Number(((extraData || {}).goals || {}).swalath) || 0;
+    const chips = (fn) => [100, 313, 1000].map(n => `<button class="btn-sm btn-soft" onclick="${fn}(${n})">+${n}</button>`).join('');
+    const commits = (deenData.dhikr || []).map((d, i) => ({ d, i })).filter(x => x.d && !x.d.completed && SWALATH_RE.test(x.d.name || ''));
+    box.innerHTML = `
+        <div class="sw-today"><b>${done.toLocaleString('en-IN')}</b>${goal ? ` / ${goal.toLocaleString('en-IN')}` : ''} today${goal && done >= goal ? ' ✓' : ''}</div>
+        <div class="sw-row"><span class="sw-l">Swalath</span><div class="ql-chips">${chips('swSheetGeneral')}</div></div>
+        ${commits.map(({ d, i }) => `<div class="sw-row"><span class="sw-l" dir="auto">${escapeHTML(d.intention || d.name)}<small>${(d.current || 0).toLocaleString('en-IN')} / ${(d.target || 0).toLocaleString('en-IN')}</small></span><div class="ql-chips">${[100, 313, 1000].map(n => `<button class="btn-sm btn-soft" onclick="swSheetDhikr(${i}, ${n})">+${n}</button>`).join('')}</div></div>`).join('')}
+        <div class="inline-form" style="margin-top:12px;"><input type="number" id="sw-sheet-n" inputmode="numeric" min="1" placeholder="Other amount" onkeydown="if(event.key==='Enter') swSheetOther()"><button onclick="swSheetOther()">Log</button></div>`;
+}
+function swSheetGeneral(n) { quickDeen('swalath', n); closeModal('swalath-sheet'); }
+function swSheetDhikr(i, n) {
+    const d = (deenData.dhikr || [])[i]; if (!d) return;
+    logDhikrAmount(i, n);
+    showToast(`+${n} for ${d.intention || d.name}`, '📿');
+    closeModal('swalath-sheet');
+}
+function swSheetOther() {
+    const n = parseInt(document.getElementById('sw-sheet-n')?.value, 10);
+    if (!(n > 0)) { showToast('Type how many', '⚠️'); return; }
+    swSheetGeneral(n);
+}
+function runShortcut(what) {
+    if (what === 'expense') { switchTab('budget'); openExpenseModal(); }
+    else if (what === 'swalath') { switchTab('deen'); openSwalathSheet(); }
+    else if (what === 'task') {
+        switchTab('tasks');
+        setTimeout(() => { const el = document.getElementById('qa-tasks'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 150);
+    }
+}
+(function handleShortcutLaunch() {
+    const q = new URLSearchParams(location.search);
+    const what = q.get('do');
+    if (!what) return;
+    history.replaceState({ tab: what === 'expense' ? 'budget' : what === 'swalath' ? 'deen' : 'tasks' }, '', location.pathname + (what === 'expense' ? '#budget' : what === 'swalath' ? '#deen' : '#tasks'));
+    // Wait until the app has drawn (and, when signed in, the cloud copy has arrived) so the sheet shows real numbers.
+    let tries = 0;
+    const go = () => {
+        tries++;
+        if (currentUser && !hasInitialCloudSync && tries < 20) { setTimeout(go, 300); return; }
+        runShortcut(what);
+    };
+    setTimeout(go, 700);
 })();
 
 // ---------- Quick add ----------

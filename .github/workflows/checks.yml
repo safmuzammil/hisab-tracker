@@ -1,0 +1,34 @@
+name: Checks
+# Runs on every push. Changes go to the "checks" branch first; main (what Vercel publishes) is
+# only moved once this passes there.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Syntax
+        run: |
+          for f in app.js lib/*.js api/*.js sw.js; do node --check "$f" 2>/dev/null || node --input-type=module --check < "$f"; done
+      - name: Logic tests
+        run: npm test
+      - name: Install Chrome for the browser test
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps chromium
+      - name: Browser test (the app used like a person would)
+        run: node test/e2e/app.e2e.mjs

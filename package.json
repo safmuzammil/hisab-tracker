@@ -9,6 +9,8 @@
     "firebase-admin": "^12.7.0"
   },
   "scripts": {
-    "test:world": "node test/world.test.mjs && node test/world-api.test.mjs"
+    "test:world": "node test/world.test.mjs && node test/world-api.test.mjs",
+    "test": "node test/core.test.mjs && node test/handlers.test.mjs && npm run -s test:world",
+    "test:e2e": "node test/e2e/app.e2e.mjs"
   }
 }

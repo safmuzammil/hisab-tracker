@@ -23,7 +23,13 @@ export default async function handler(req, res) {
     const isCron = !!secret && (given === secret || req.query.key === secret);
     if (!isCron) {
         if (!given) return res.status(401).json({ ok: false, error: 'Sign in to load this week’s reads.' });
-        try { await getAuth().verifyIdToken(given); } catch (e) { return res.status(401).json({ ok: false, error: 'Your sign-in expired. Reload the app.' }); }
+        try { await getAuth().verifyIdToken(given); } catch (e) {
+            const code = e.code || e.errorInfo?.code || '';
+            console.error('world: verifyIdToken failed', code, e.message);
+            const error = code === 'auth/id-token-expired' ? 'Your sign-in expired. Reload the app.'
+                : `Couldn’t check your sign-in (${code || e.message || 'unknown error'}).`;
+            return res.status(401).json({ ok: false, error, code });
+        }
     }
     try {
         const now = Date.now(), thisWeek = W.weekKeyOf(now);

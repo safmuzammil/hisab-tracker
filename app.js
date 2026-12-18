@@ -12299,8 +12299,10 @@ async function loadWorld(force) {
     wkLoading = true; wkError = ''; drawWorld();
     const week = wkWeek;
     try {
-        const tok = await currentUser.getIdToken();
-        const r = await fetch(`/api/world?week=${encodeURIComponent(week)}${force ? '&refresh=1' : ''}`, { headers: { Authorization: 'Bearer ' + tok } });
+        const url = `/api/world?week=${encodeURIComponent(week)}${force ? '&refresh=1' : ''}`;
+        let r = await fetch(url, { headers: { Authorization: 'Bearer ' + await currentUser.getIdToken() } });
+        // A cached token can be rejected (phone asleep, clock drift): get a brand-new one and try once more.
+        if (r.status === 401) r = await fetch(url, { headers: { Authorization: 'Bearer ' + await currentUser.getIdToken(true) } });
         const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
         if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
         j.loadedAt = Date.now();

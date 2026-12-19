@@ -1399,29 +1399,202 @@ async function syncDataToFirebaseOnce() {
     }
 }
 
-function saveData() { stampChanges(); if (currentUser) localStorage.setItem('hisab_unsynced', '1'); lastModifiedLocal = Date.now(); localStorage.setItem('hisab_last_modified', lastModifiedLocal.toString()); saveDataLocallyOnly(); syncDataToFirebase(); }
+function saveData() { stampChanges(); if (currentUser) localStorage.setItem('hisab_unsynced', '1'); lastModifiedLocal = Date.now(); localStorage.setItem('hisab_last_modified', lastModifiedLocal.toString()); saveDataLocallyOnly(); syncDataToFirebase(); scheduleSealCheck(); }
 
 // ==========================================
 // VISUAL EFFECTS ENGINE
 // ==========================================
+// Achievements are struck in lamp gold as an eight-pointed seal (khatam);
+// setbacks are an ink star that splits. No emoji, no confetti storms.
+const KHATAM_D = 'M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z';
+window._tap = { x: window.innerWidth / 2, y: window.innerHeight / 2, t: 0 };
+document.addEventListener('pointerdown', e => { window._tap = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { capture: true, passive: true });
+const recentTap = (ms = 5000) => Date.now() - (window._tap.t || 0) < ms;
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sealIcon = (cls = '') => `<svg class="seal-ic ${cls}" viewBox="0 0 104 104" aria-hidden="true"><path d="${KHATAM_D}"/></svg>`;
+
+function sealBurst(kind = 'gain', x, y) {
+    if (reduceMotion()) return;
+    if (x == null || y == null) {
+        if (recentTap(2500)) ({ x, y } = window._tap);
+        else { x = window.innerWidth / 2; y = window.innerHeight * 0.4; }
+    }
+    const el = document.createElement('div');
+    el.className = 'seal-burst ' + kind;
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+    el.innerHTML = kind === 'gain'
+        ? `<svg class="sb-star" viewBox="0 0 104 104"><path d="${KHATAM_D}"/></svg>` + Array.from({ length: 8 }, (_, i) => `<i style="--a:${i * 45}deg"></i>`).join('')
+        : `<svg class="sb-half l" viewBox="0 0 104 104"><path d="${KHATAM_D}"/></svg><svg class="sb-half r" viewBox="0 0 104 104"><path d="${KHATAM_D}"/></svg>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1100);
+}
+
 function triggerSadEffect(event) {
-    if (!event) return;
-    const btn = event.target.closest('button');
-    if (btn) { btn.classList.add('shake-angry'); setTimeout(() => btn.classList.remove('shake-angry'), 400); }
-    const emojis = ['😡', '😞', '📉', '💸'];
-    const icon = emojis[Math.floor(Math.random() * emojis.length)];
-    const floatEl = document.createElement('div'); floatEl.className = 'floating-emoji'; floatEl.innerText = icon; floatEl.style.left = (event.clientX - 20) + 'px'; floatEl.style.top = (event.clientY - 20) + 'px'; document.body.appendChild(floatEl);
-    if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
-    setTimeout(() => floatEl.remove(), 1200);
+    const btn = event && event.target && event.target.closest ? event.target.closest('.agenda-item, .task-card, .habit-card, .card, button') : null;
+    if (btn && !reduceMotion()) { btn.classList.add('setback-sway'); setTimeout(() => btn.classList.remove('setback-sway'), 450); }
+    sealBurst('loss', event?.clientX || undefined, event?.clientY || undefined);
+    if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
 }
 
 function triggerHappyEffect(event) {
-    if (!event) return;
-    const emojis = ['🌟', '✨', '🎉', '🏆'];
-    const icon = emojis[Math.floor(Math.random() * emojis.length)];
-    const floatEl = document.createElement('div'); floatEl.className = 'floating-emoji'; floatEl.innerText = icon; floatEl.style.left = (event.clientX - 20) + 'px'; floatEl.style.top = (event.clientY - 20) + 'px'; document.body.appendChild(floatEl);
-    if (typeof confetti === 'function') confetti({ particleCount: 40, spread: 60, origin: { y: 0.7 } });
-    setTimeout(() => floatEl.remove(), 1200);
+    sealBurst('gain', event?.clientX || undefined, event?.clientY || undefined);
+}
+
+// ---------- Streak runs ----------
+function dayRun(itemId, actionType) {
+    const set = new Set(activityHistory.filter(h => h.taskId === itemId && h.actionType === actionType)
+        .map(h => h.fulfilledDateKey || h.habitDateKey || toDateKey(h.timestamp)));
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (!set.has(toDateKey(d))) d.setDate(d.getDate() - 1); // today still open: count up to yesterday
+    let n = 0;
+    while (n < 2000 && set.has(toDateKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+}
+function cleanRun(habit) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    let start = parseInt(habit.createdAt || habit.id) || today;
+    start = new Date(new Date(start).getFullYear(), new Date(start).getMonth(), new Date(start).getDate()).getTime();
+    activityHistory.forEach(h => {
+        if (h.taskId !== habit.id || h.actionType !== 'bad') return;
+        const k = h.habitDateKey || toDateKey(h.timestamp);
+        const b = getDayBounds(k);
+        const after = (b && b.start != null ? b.start : new Date(h.timestamp).setHours(0, 0, 0, 0)) + 86400000;
+        if (after > start) start = after;
+    });
+    return Math.max(0, Math.round((today - start) / 86400000));
+}
+
+// ---------- Seals (milestones) ----------
+const STREAK_STEPS = [7, 21, 40, 100, 365];
+const CLEAN_STEPS = [7, 40, 100, 365];
+const SWALATH_STEPS = [1000, 10000, 100000, 1000000];
+
+function sealCandidates() {
+    const earned = [], next = [];
+    const consider = (kind, item, run, steps) => {
+        steps.forEach(n => { if (run >= n) earned.push({ id: `${kind}:${item.id}:${n}`, kind, n, title: item.title }); });
+        const nx = steps.find(n => run < n);
+        if (nx && run > 0) next.push({ kind, n: nx, run, title: item.title });
+    };
+    (tasks || []).filter(t => t.type === 'daily' && !t.archived).forEach(t => consider('task', t, dayRun(t.id, 'complete'), STREAK_STEPS));
+    (goodHabits || []).forEach(h => consider('good', h, dayRun(h.id, 'good'), STREAK_STEPS));
+    (badHabits || []).forEach(h => consider('clean', h, cleanRun(h), CLEAN_STEPS));
+    const khatm = deenData?.quranStats?.totalKhatm || 0;
+    for (let n = 1; n <= khatm; n++) earned.push({ id: `khatm:${n}`, kind: 'khatm', n, title: 'Quran' });
+    const sw = deenData?.swalathStats?.total || 0;
+    SWALATH_STEPS.forEach(n => { if (sw >= n) earned.push({ id: `swalath:${n}`, kind: 'swalath', n, title: 'Swalath' }); });
+    next.sort((a, b) => (a.n - a.run) - (b.n - b.run) || b.run - a.run);
+    return { earned, next };
+}
+
+function loadSeals() { try { return JSON.parse(localStorage.getItem('hisab_seals') || 'null'); } catch (e) { return null; } }
+function sealCopy(s) {
+    const fmt = n => n >= 1000 ? (n / 1000).toLocaleString() + 'k' : String(n);
+    switch (s.kind) {
+        case 'clean': return { num: s.n, unit: 'clean days', head: s.title, line: `${s.n} days without a slip.` };
+        case 'khatm': return { num: s.n, unit: s.n === 1 ? 'khatm' : 'khatms', head: 'Quran', line: s.n === 1 ? 'Your first full recitation is complete.' : `Full recitation number ${s.n} is complete.` };
+        case 'swalath': return { num: fmt(s.n), unit: 'swalath', head: 'Swalath', line: `Your lifetime count passed ${s.n.toLocaleString()}.` };
+        default: return { num: s.n, unit: 'days', head: s.title, line: `${s.n} days in a row, without a gap.` };
+    }
+}
+
+let _sealTimer = null;
+function scheduleSealCheck() { clearTimeout(_sealTimer); _sealTimer = setTimeout(checkSeals, 350); }
+function checkSeals() {
+    const { earned } = sealCandidates();
+    let store = loadSeals();
+    const first = !store;
+    store = store || {};
+    const fresh = earned.filter(s => !store[s.id]);
+    fresh.forEach(s => { store[s.id] = { ...s, t: Date.now() }; });
+    if (fresh.length || first) localStorage.setItem('hisab_seals', JSON.stringify(store));
+    // Only celebrate what the person just did; seals that arrive with a sync are filed quietly.
+    if (!first && fresh.length && fresh.length <= 3 && recentTap()) {
+        fresh.sort((a, b) => b.n - a.n);
+        showSealMoment(fresh[0], fresh.length - 1);
+    }
+    if (fresh.length) renderSealStrip();
+}
+
+function showSealMoment(seal, more = 0) {
+    document.querySelector('.seal-moment')?.remove();
+    const c = sealCopy(seal);
+    const wrap = document.createElement('div');
+    wrap.className = 'seal-moment';
+    wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'seal-moment-title');
+    wrap.innerHTML = `
+        <div class="seal-card">
+            <div class="seal-medal">
+                <svg viewBox="0 0 104 104" aria-hidden="true">
+                    <path class="sm-bloom" d="${KHATAM_D}"/>
+                    <path class="sm-line" d="${KHATAM_D}" pathLength="100"/>
+                    <circle class="sm-ring" cx="52" cy="52" r="29" pathLength="100"/>
+                </svg>
+                ${Array.from({ length: 8 }, (_, i) => `<i style="--a:${i * 45 + 22.5}deg"></i>`).join('')}
+                <div class="sm-num"><b>${escapeHTML(String(c.num))}</b><span>${escapeHTML(c.unit)}</span></div>
+            </div>
+            <h3 id="seal-moment-title">${escapeHTML(c.head)}</h3>
+            <p>${escapeHTML(c.line)}</p>
+            ${more > 0 ? `<p class="sm-more">${more} more seal${more > 1 ? 's' : ''} earned with this.</p>` : ''}
+            <button class="btn" type="button">Keep going</button>
+        </div>`;
+    const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 220); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('button')) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(wrap);
+    wrap.querySelector('button').focus({ preventScroll: true });
+    if (navigator.vibrate) navigator.vibrate([15, 40, 15, 40, 60]);
+}
+window.showSealMoment = showSealMoment;
+window.showSealById = id => { const s = (loadSeals() || {})[id]; if (s) showSealMoment(s); };
+
+function renderSealStrip() {
+    const host = document.getElementById('dash-seals');
+    if (!host) return;
+    const store = loadSeals() || {};
+    const earned = Object.values(store).sort((a, b) => (b.t || 0) - (a.t || 0));
+    const { next } = sealCandidates();
+    const wk = Date.now() - 7 * 86400000;
+    const setbacks = activityHistory.filter(h => h.timestamp >= wk && (h.actionType === 'missed' || h.actionType === 'bad'));
+    const owed = setbacks.reduce((s, h) => s + (h.donationAdded || 0) + (h.coveredBySurplus || 0), 0);
+    if (!earned.length && !next.length && !setbacks.length) { host.innerHTML = ''; host.hidden = true; return; }
+    host.hidden = false;
+    const medals = earned.slice(0, 5).map(s => {
+        const c = sealCopy(s);
+        const label = `${c.head}: ${c.num} ${c.unit}`;
+        return `<button class="seal-chip" type="button" title="${escapeHTML(label)}" aria-label="${escapeHTML(label)}" data-seal="${escapeHTML(s.id)}" onclick="showSealById(this.dataset.seal)">${sealIcon()}<b>${escapeHTML(String(c.num))}</b></button>`;
+    }).join('');
+    let nextHtml = '';
+    if (next.length) {
+        const n = next[0], left = n.n - n.run;
+        const what = n.kind === 'clean' ? `a ${n.n}-day clean seal for ${n.title}` : `a ${n.n}-day seal for ${n.title}`;
+        nextHtml = `<div class="seal-next"><span class="seal-progress" style="--p:${Math.round(n.run / n.n * 100)}">${sealIcon('track')}${sealIcon('fill')}</span><span>${left} ${left === 1 ? 'day' : 'days'} to ${escapeHTML(what)}</span></div>`;
+    } else if (!earned.length) {
+        nextHtml = `<div class="seal-next"><span class="seal-progress" style="--p:0">${sealIcon('track')}</span><span>Keep any daily task 7 days in a row to earn your first seal</span></div>`;
+    }
+    const setbackHtml = setbacks.length
+        ? `<button class="seal-setbacks" type="button" onclick="openHistory('all')">${sealIcon('cracked')}<span>${setbacks.length} ${setbacks.length === 1 ? 'setback' : 'setbacks'} this week${owed ? `, ₹${owed.toLocaleString()} to charity` : ''}</span></button>`
+        : '';
+    host.innerHTML = `${medals ? `<div class="seal-row" aria-label="Seals earned">${medals}</div>` : ''}${nextHtml}${setbackHtml}`;
+}
+window.renderSealStrip = renderSealStrip;
+
+function maybeSealDay(pct, totalGoals, todayKey) {
+    if (!(pct >= 100 && totalGoals > 0)) return;
+    if (localStorage.getItem('hisab_day_sealed') === todayKey) return;
+    localStorage.setItem('hisab_day_sealed', todayKey);
+    if (!recentTap()) return;
+    const star = document.querySelector('.hero-star');
+    if (star && !reduceMotion()) {
+        star.classList.remove('sealing'); void star.offsetWidth; star.classList.add('sealing');
+        setTimeout(() => star.classList.remove('sealing'), 1400);
+        const r = star.getBoundingClientRect();
+        setTimeout(() => sealBurst('gain', r.left + r.width / 2, r.top + r.height / 2), 250);
+    }
+    showToast('Day sealed. Every goal is done.', sealIcon(), 'gain');
 }
 
 // ==========================================
@@ -1472,7 +1645,7 @@ function payDonation() {
     showToast(`Recorded ₹${amount.toLocaleString()} paid — may Allah accept it`, '🤲');
     saveData(); 
     if (document.getElementById('tab-dashboard').classList.contains('active')) updateDashboard();
-    if (typeof confetti === 'function') confetti({ particleCount: 100, spread: 80, origin: { y: 0.5 }, colors: ['#f6e58d', 'var(--green)', '#ffffff'] });
+    sealBurst('gain');
 }
 
 function deductFromSurplus() {
@@ -1483,7 +1656,7 @@ function deductFromSurplus() {
     charityData.paid = (charityData.paid || 0) + toCover;
     saveData();
     if (document.getElementById('tab-dashboard')?.classList.contains('active')) updateDashboard();
-    if (typeof confetti === 'function') confetti({ particleCount: 70, spread: 70, origin: { y: 0.5 }, colors: ['var(--green)', '#ffffff'] });
+    sealBurst('gain');
     showToast('Deducted ₹' + toCover.toLocaleString() + ' penalty using Surplus Wallet!', '✨');
 }
 
@@ -1783,7 +1956,7 @@ function logProgress(id, explicitAmount = null) {
     });
 
     triggerHaptic([20, 40, 20]);
-    if (typeof confetti === 'function') confetti({ particleCount: 60, spread: 70, origin: { y: 0.8 }, colors: ['var(--brand)', 'var(--green)', '#f6e58d'] });
+    sealBurst('gain');
     task.lastCompletedDay = todayStr;
     if (task.isMaxOnceDaily) task.missedCount = 0;
     
@@ -1806,6 +1979,7 @@ function markMissed(id, event) {
     const task = tasks.find(t => t.id === id); if (!task) return;
     showConfirmSheet(`Mark <b>${escapeHTML(task.title)}</b> as missed for today?${task.donationPenalty > 0 ? ` A ₹${task.donationPenalty} penalty will be added.` : ''}`, { title: 'Mark as missed', icon: '⚠️', okText: 'Mark missed', danger: true }).then(ok => {
     if (ok) {
+        const runBefore = task.type === 'daily' ? dayRun(task.id, 'complete') : 0;
         triggerSadEffect(event);
         let addedPenalty = 0; let coveredSurplus = 0;
         if (task.donationPenalty > 0) { 
@@ -1821,6 +1995,8 @@ function markMissed(id, event) {
         task.currentTarget = Math.max(0, (task.currentTarget || 0) - (task.baseTarget || 1));
         if (task.currentTarget <= 0) task.isCompleted = true;
         saveData(); render();
+        const fine = (task.donationPenalty || 0) > 0 ? ` ₹${task.donationPenalty} added to the charity wallet.` : '';
+        showToast(runBefore >= 2 ? `Your ${runBefore}-day run on ${task.title} ended.${fine}` : `Missed ${task.title}.${fine}`, sealIcon('cracked'), 'loss');
     }
     });
 }
@@ -2059,7 +2235,7 @@ function fulfillMissedTaskDay(taskId, dateKey, fromInspector = false) {
 
     applyDeenAutomation(task.title, amountDone);
 
-    if (typeof confetti === 'function') confetti({ particleCount: 55, spread: 65, origin: { y: 0.75 } });
+    sealBurst('gain');
 
     saveData();
     render();
@@ -2465,8 +2641,9 @@ function quickCompleteTask(id, event) {
     const inputEl = document.getElementById(`input-${id}`);
     if (inputEl) inputEl.value = amount;
     logProgress(id, amount);
-    if (remaining > 0) showToast(`Done: ${task.title}`, '✅');
-    else showToast(`Extra logged: ${task.title}`, '➕');
+    const run = task.type === 'daily' ? dayRun(task.id, 'complete') : 0;
+    if (remaining > 0) showToast(run >= 2 ? `${task.title} done. Day ${run} in a row.` : `${task.title} done.`, sealIcon(), 'gain');
+    else showToast(`Extra logged for ${task.title}.`, sealIcon(), 'gain');
 }
 window.quickCompleteTask = quickCompleteTask;
 
@@ -2545,6 +2722,11 @@ function logGoodHabit(id, event, customDateKey = null) {
     let newLog = { id: Date.now().toString(), taskId: habit.id, category: 'habits', timestamp: logTime, habitDateKey: dateKeyUsed, title: `Logged Good (${dateKeyUsed}): ` + habit.title, actionType: 'good', amount: 1, pointsAdded, penaltyReduced, surplusAdded };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
+    if (event) {
+        const run = dayRun(habit.id, 'good');
+        const gain = pointsAdded ? ` +${pointsAdded} points.` : penaltyReduced ? ` ₹${penaltyReduced} off the charity penalty.` : surplusAdded ? ` ₹${surplusAdded} to surplus.` : '';
+        showToast(`${run >= 2 ? `${habit.title}, day ${run} in a row.` : `${habit.title} logged.`}${gain}`, sealIcon(), 'gain');
+    }
 
     saveData(); renderHabits(); if (document.getElementById('tab-dashboard').classList.contains('active')) updateDashboard();
 }
@@ -2730,6 +2912,7 @@ function cancelEditBadHabit() {
 
 function logBadHabit(id, event, customDateKey = null) {
     const habit = badHabits.find(h => h.id === id); if (!habit) return;
+    const cleanBefore = customDateKey ? 0 : cleanRun(habit);
     if (event) triggerSadEffect(event);
     let addedPenalty = 0; let coveredSurplus = 0;
     if (habit.donationPenalty > 0) { 
@@ -2744,6 +2927,10 @@ function logBadHabit(id, event, customDateKey = null) {
     let newLog = { id: Date.now().toString(), taskId: habit.id, category: 'habits', timestamp: logTime, habitDateKey: dateKeyUsed, title: `Logged Bad (${dateKeyUsed}): ` + habit.title, actionType: 'bad', amount: 1, donationAdded: addedPenalty, coveredBySurplus: coveredSurplus };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
+    if (event) {
+        const fine = habit.donationPenalty > 0 ? ` ₹${habit.donationPenalty} added to the charity wallet.` : '';
+        showToast(cleanBefore >= 2 ? `${cleanBefore} clean days ended. Day one starts again.${fine}` : `Slip logged for ${habit.title}.${fine}`, sealIcon('cracked'), 'loss');
+    }
 
     saveData(); renderHabits(); if (document.getElementById('tab-dashboard').classList.contains('active')) updateDashboard();
 }
@@ -2997,7 +3184,7 @@ function logSwalathDirect() {
     feedSwalathTasks();
 
     if (input) input.value = '100';
-    if (typeof confetti === 'function') confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 }, colors: ['var(--green)', 'var(--brand)'] });
+    sealBurst('gain');
     saveData();
     render();
 }
@@ -3028,7 +3215,7 @@ function logHizbAmount(amount, label) {
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
 
-    if (typeof confetti === 'function') confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 }, colors: ['var(--brand)', '#f6e58d'] });
+    sealBurst('gain');
     saveData();
     render();
 }
@@ -3543,6 +3730,8 @@ function updateDashboard() {
     const ring = document.getElementById('dash-hero-ring');
     if (ring) { ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100)); ring.closest('.hero-ring')?.classList.toggle('complete', pct >= 100); }
     const heroBar = document.getElementById('dash-hero-bar'); if (heroBar) heroBar.style.width = `${pct}%`;
+    maybeSealDay(pct, totalGoals, todayKey);
+    renderSealStrip();
     const greetDate = document.getElementById('dash-greeting-date');
     if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</span><button type="button" class="hijri" onclick="openHijriFromToday()" title="Correct for your local moon sighting">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</button>`;
     const hr = now.getHours();
@@ -3561,13 +3750,13 @@ function updateDashboard() {
 
     // Habit streaks
     let maxGoodStreak = 0, maxCleanStreak = 0;
-    (goodHabits || []).forEach(h => { const { currentStreak } = computeHabitStreak(h.id, 'good'); if (currentStreak > maxGoodStreak) maxGoodStreak = currentStreak; });
+    (goodHabits || []).forEach(h => { const r = dayRun(h.id, 'good'); if (r > maxGoodStreak) maxGoodStreak = r; });
     (badHabits || []).forEach(h => { const { currentStreak } = computeHabitStreak(h.id, 'bad'); if (currentStreak > maxCleanStreak) maxCleanStreak = currentStreak; });
     let bestTaskStreak = 0;
-    tasks.filter(t => t.type === 'daily').forEach(t => { const s = computeItemStreak(t.id, 'tasks').currentStreak; if (s > bestTaskStreak) bestTaskStreak = s; });
+    tasks.filter(t => t.type === 'daily').forEach(t => { const s = dayRun(t.id, 'complete'); if (s > bestTaskStreak) bestTaskStreak = s; });
     const bestStreak = Math.max(maxGoodStreak, bestTaskStreak);
     setText('tile-habits-sub', (maxGoodStreak > 0 || maxCleanStreak > 0) ? `${maxGoodStreak}d streak · ${maxCleanStreak}d clean` : `${(goodHabits || []).length + (badHabits || []).length} habits tracked`);
-    setText('dash-streak-pill', bestStreak > 0 ? `🔥 ${bestStreak}-day streak` : 'Start a streak today');
+    setText('dash-streak-pill', bestStreak > 0 ? `${bestStreak}-day streak` : 'Start a streak today');
 
     const khatmCount = deenData.quranStats?.totalKhatm || 0;
     setText('tile-deen-sub', khatmCount > 0 ? `${khatmCount} khatm · prayers` : 'Prayers & Quran');
@@ -5721,7 +5910,7 @@ function toggleBacklogStatus(id) {
         
         saveData(); renderBacklog();
         if (document.getElementById('tab-dashboard')?.classList.contains('active')) updateDashboard();
-        if (item.completed && typeof confetti === 'function') confetti({ particleCount: 30, spread: 50, origin: { y: 0.8 } });
+        if (item.completed) sealBurst('gain');
     }
 }
 
@@ -5985,7 +6174,7 @@ function togglePomodoroTimer() {
                     if ("Notification" in window && Notification.permission === "granted") {
                         new Notification("🍅 Pomodoro Complete!", { body: "Great work! Time for a 5-minute break.", icon: "icons/icon-192.png" });
                     }
-                    if (typeof confetti === 'function') confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+                    sealBurst('gain');
                     pomodoroPhase = 'break';
                     pomodoroSecondsLeft = POMODORO_BREAK;
                     const phaseEl = document.getElementById('pomodoro-phase-label');
@@ -6849,9 +7038,10 @@ window.deductFromSurplus = deductFromSurplus; window.openModal = openModal; wind
 // ==========================================
 // TOAST NOTIFICATION HELPER
 // ==========================================
-function showToast(msg, icon = '✨') {
+function showToast(msg, icon = '✨', tone = '') {
     const toast = document.getElementById('app-toast');
     if (!toast) return;
+    toast.dataset.tone = tone;
     toast.innerHTML = `<span>${icon}</span><span>${escapeHTML(msg)}</span>`;
     toast.style.transform = 'translateX(-50%) translateY(0)';
     clearTimeout(window._toastTimeout);

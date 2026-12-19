@@ -44,7 +44,9 @@ assert.equal(rPs.items[0].lane, 'econ'); assert.equal(rPs.items[1].lane, 'world'
 const rConv = run(conv, 'conv'); assert.equal(rConv.items.length, 1, 'off-topic GLP-1 and India-centred world piece dropped'); assert.equal(rConv.skipped.india, 1); assert.equal(rConv.skipped.offTopic, 1);
 const rAje = run(aje, 'aje'); assert.equal(rAje.items.length, 1, 'only analysis kept from Al Jazeera'); assert.equal(rAje.skipped.notAnalysis, 2);
 const rCfr = run(cfr, 'cfr'); assert.equal(rCfr.items.length, 2, 'podcast dropped'); assert.equal(rCfr.items[0].lane, 'tech');
-const rRow = run(row, 'row'); assert.equal(rRow.items.length, 1, 'India allowed in tech'); assert.equal(rRow.items[0].lane, 'tech');
+assert.ok(!S('row') && !S('iex'), 'news-reporting sources removed');
+const rowItem = { id: 'rowx', src: 'row', title: 'Apple’s iPhone makers are fighting over talent in India', link: 'https://restofworld.org/x', at: now, lane: 'tech', intro: '' };
+all.push(rowItem); // saved earlier from a source that has since been removed
 const rMint = run(mint, 'mint'); assert.equal(rMint.items.length, 1, 'Indian domestic politics not taken from Indian sources'); assert.equal(rMint.items[0].lane, 'econ');
 
 // Grouping + significance
@@ -52,7 +54,7 @@ const dg = W.buildDigest(all);
 console.log(dg.stories.map(s => `${s.sig ? '★' : ' '} ${s.score.toFixed(2)} [${s.lane}] ${s.lead.srcName}: ${s.lead.title}${s.also.length ? '  + ' + s.also.map(a => a.srcName).join(', ') : ''}`).join('\n'));
 const ru = dg.stories.find(s => /Russian/i.test(s.lead.title) || s.also.some(a => /Russian/.test(a.title)));
 assert.equal(ru.sources, 3, 'Russia/Global South story grouped across 3 sources'); assert.ok(ru.sig);
-const glp = dg.stories.find(s => /Apple/.test(s.lead.title)); assert.ok(!glp.sig, 'single minor piece is not significant');
+assert.ok(!dg.stories.some(s => /Apple/.test(s.lead.title)), 'pieces from removed sources are not shown');
 const rbi = dg.stories.find(s => /RBI/.test(s.lead.title)); assert.ok(!rbi.sig);
 // Gemini rating overrides
 const dg2 = W.buildDigest(all, { [rbi.key]: { s: 8, why: 'Rate cuts change loan EMIs.' }, [ru.key]: { s: 5 } });
@@ -64,3 +66,26 @@ assert.equal(W.shiftWeek('2026-12-14', -1), '2026-12-07'); assert.ok(W.isWeekKey
 // Merge
 const merged = W.mergeItems(all.slice(0, 3), all.slice(2), now); assert.equal(merged.length, all.length);
 console.log('world tests OK');
+
+// Articles only: news reports, features and explainers are dropped
+const aje2 = W.parseFeed(rss([
+    ['The people who keep Gaza’s hospitals running', 'https://www.aljazeera.com/features/2026/12/16/gaza-hospitals', 'A feature.'],
+    ['Opinion: Europe must stop outsourcing its security', 'https://www.aljazeera.com/opinions/2026/12/16/europe-security', 'Europe’s defence and NATO after the war in Ukraine.'],
+]));
+const rAje2 = W.itemsFromFeed(aje2, S('aje'), now); assert.equal(rAje2.items.length, 1, 'features dropped, opinion kept');
+const newsy = W.parseFeed(rss([
+    ['Live: Ukraine ceasefire talks', 'https://www.project-syndicate.org/commentary/live-1', 'Russia Ukraine war ceasefire.'],
+    ['What we know about the China tariff deal', 'https://www.project-syndicate.org/commentary/wwk-2', 'China tariffs trade deal.'],
+    ['Explainer: the EU sanctions package', 'https://www.project-syndicate.org/commentary/exp-3', 'EU sanctions on Russia.'],
+]));
+assert.equal(W.itemsFromFeed(newsy, S('ps'), now).items.length, 0, 'news-style headlines dropped');
+const cfr2 = W.parseFeed(rss([['What Is the G20?', 'https://www.cfr.org/backgrounders/what-g20', 'G20 summit and the world economy.']]));
+assert.equal(W.itemsFromFeed(cfr2, S('cfr'), now).items.length, 0, 'CFR backgrounders dropped');
+
+// Only very important: at most MAX_PER_LANE per lane
+const { MAX_PER_LANE } = await import('../lib/world-config.js');
+const many = Array.from({ length: 8 }, (_, i) => ({ id: 'm' + i, src: 'ps', title: ['Sudan war: the ceasefire collapse', 'Yemen blockade and the nuclear crisis', 'Congo coup brings sanctions and a crisis', 'Haiti elections after the attacks and a coup', 'Myanmar invasion threat and the treaty talks collapse', 'Sahel summit deal on airstrikes', 'Libya default crisis and a blockade', 'Somalia escalation, airstrikes and a ceasefire'][i], link: 'https://www.project-syndicate.org/m' + i, at: now - i * 3600e3, lane: 'world', intro: '' }));
+const dg3 = W.buildDigest(many);
+assert.equal(dg3.stories.filter(s => s.sig && s.lane === 'world').length, MAX_PER_LANE, 'capped per lane');
+assert.equal(dg3.total, 8, 'the rest stay under Show all');
+console.log('world: articles-only and importance cap OK');

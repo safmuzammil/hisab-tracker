@@ -6721,7 +6721,7 @@ function drawEditorials(data, { loading = false, stale = false, error = '' } = {
     const status = (data && data.status) || {};
     const anyItems = EDITORIAL_SOURCES.some(s => (items[s.id] || []).length);
     let html = '';
-    if (data && !anyItems && (EDITORIAL_SOURCES.some(s => (s.rss || []).length))) {
+    if (data && !anyItems && (EDITORIAL_SOURCES.some(s => (s.rss || []).length || s.listPage))) {
         const latest = data.latestDate && data.latestDate !== date
             ? ` <button class="btn-secondary" style="margin:8px auto 0;" onclick="loadEditorials('${escapeHTML(data.latestDate)}')">Show ${escapeHTML(edFmtDay(data.latestDate))}</button>` : '';
         html += `<div class="empty-state" style="margin-bottom:16px;"><svg class="icon"><use href="#i-news"/></svg><div>${date === edToday() ? "No editorials for today yet. The Hindu usually posts them around midnight." : 'Nothing was saved for this date.'}</div>${latest}</div>`;
@@ -6730,7 +6730,7 @@ function drawEditorials(data, { loading = false, stale = false, error = '' } = {
     for (const src of EDITORIAL_SOURCES) {
         const list = items[src.id] || [];
         const st = status[src.id] || {};
-        const hasFeed = (src.rss || []).length > 0;
+        const hasFeed = (src.rss || []).length > 0 || !!src.listPage;
         const lang = src.lang ? ` lang="${escapeHTML(src.lang)}"` : '';
         const siteLink = `<a class="ed-site-link" href="${escapeHTML(src.pageLink)}" target="_blank" rel="noopener noreferrer">${escapeHTML(src.pageLinkLabel || 'Open on site')} ↗</a>`;
         let body = '';
@@ -6760,7 +6760,9 @@ function edItemHTML(it, src, lang) {
         ${it.intro ? `<p class="ed-intro">${escapeHTML(it.intro)}</p>` : ''}
         <div class="ed-meta">${when ? `<span class="ed-date">${escapeHTML(when)}</span>` : ''}
             <div class="ed-actions">
-                <a class="ed-btn ed-btn-primary" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">Read Full Article ↗</a>${summary}
+                ${src.reader && edIsAdmin
+                    ? `<button type="button" class="ed-btn ed-btn-primary" onclick="openEdReader(this.dataset.link)" data-link="${escapeHTML(it.link)}">Read here</button><a class="ed-btn" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">Open on site ↗</a>`
+                    : `<a class="ed-btn ed-btn-primary" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">Read Full Article ↗</a>`}${summary}
             </div>
         </div>
     </li>`;
@@ -6770,6 +6772,40 @@ function edItemHTML(it, src, lang) {
 document.addEventListener('click', (e) => {
     document.querySelectorAll('details.ed-summary[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.ed-menu a')) d.open = false; });
 });
+// "Read here": the full article in Hisab's reader. Fetched on request from the server; never saved.
+let edReaderReq = 0;
+async function openEdReader(link) {
+    const el = document.getElementById('ed-reader'); if (!el || !link) return;
+    const req = ++edReaderReq;
+    const body = document.getElementById('ed-reader-body');
+    document.getElementById('ed-reader-title').textContent = '';
+    document.getElementById('ed-reader-meta').textContent = 'Loading…';
+    const site = document.getElementById('ed-reader-site'); site.href = link;
+    body.innerHTML = '<div class="wk-skel"></div><div class="wk-skel"></div>';
+    el.hidden = false; document.body.classList.add('modal-open');
+    document.getElementById('ed-reader-close')?.focus({ preventScroll: true });
+    try {
+        const r = await fetch('/api/editorials?read=' + encodeURIComponent(link), { headers: await edAuthHeaders() });
+        const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+        if (req !== edReaderReq) return;
+        if (!j.ok) throw new Error(j.error || 'Couldn’t load the article');
+        document.getElementById('ed-reader-title').textContent = j.title;
+        document.getElementById('ed-reader-meta').textContent = [j.source, j.pubDate ? edFmtTime(j.pubDate) : ''].filter(Boolean).join(' · ');
+        body.innerHTML = (j.paragraphs || []).map(p => `<p>${escapeHTML(p)}</p>`).join('');
+        body.scrollTop = 0; el.querySelector('.ed-reader-scroll').scrollTop = 0;
+    } catch (e) {
+        if (req !== edReaderReq) return;
+        document.getElementById('ed-reader-meta').textContent = '';
+        body.innerHTML = `<div class="empty-state">${escapeHTML(e.message || 'Couldn’t load the article')}<br><a href="${escapeHTML(link)}" target="_blank" rel="noopener noreferrer">Open it on the site ↗</a></div>`;
+    }
+}
+function closeEdReader() {
+    const el = document.getElementById('ed-reader'); if (!el || el.hidden) return;
+    edReaderReq++; el.hidden = true; document.body.classList.remove('modal-open');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeEdReader(); });
+window.openEdReader = openEdReader;
+window.closeEdReader = closeEdReader;
 window.loadEditorials = loadEditorials;
 window.shiftEditorialsDate = shiftEditorialsDate;
 window.refreshEditorials = refreshEditorials;

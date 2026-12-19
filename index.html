@@ -32,7 +32,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=El+Messiri:wght@500;600;700&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=El+Messiri:wght@500;600;700&family=Noto+Serif+Malayalam:wght@400;600&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -604,6 +604,19 @@
         </div>
         <div class="field-hint" id="ed-status" style="margin:0 0 12px;"></div>
         <div id="ed-sections"></div>
+        <div id="ed-reader" class="ed-reader" role="dialog" aria-modal="true" aria-labelledby="ed-reader-title" hidden>
+            <div class="ed-reader-bar">
+                <button class="btn-icon" id="ed-reader-close" onclick="closeEdReader()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+                <a class="ed-btn" id="ed-reader-site" href="#" target="_blank" rel="noopener noreferrer">Open on site ↗</a>
+            </div>
+            <div class="ed-reader-scroll">
+                <article class="ed-reader-article" lang="ml">
+                    <h1 id="ed-reader-title"></h1>
+                    <div class="ed-reader-meta" id="ed-reader-meta"></div>
+                    <div class="ed-reader-body" id="ed-reader-body"></div>
+                </article>
+            </div>
+        </div>
     </section>
 
     <!-- ===================== BUDGET ===================== -->

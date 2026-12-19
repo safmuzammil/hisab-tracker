@@ -26,3 +26,24 @@ assert.deepEqual(Object.keys(groupByDate([{ pubDate: '2026-12-18T23:57:13+05:30'
 assert.equal(summaryUrl('https://x.test/a-{d}-{month}-{yyyy}/', '2026-12-08'), 'https://x.test/a-8-december-2026/');
 assert.equal(summaryUrl('https://x.test/list/', '2026-12-08'), 'https://x.test/list/');
 console.log('editorials: edition dates and summary links OK');
+
+// Madhyamam (no feed): links from the section page, article details from JSON-LD, paragraphs for the reader
+const E = await import('../lib/editorials.js');
+const { EDITORIAL_SOURCES } = await import('../lib/editorials-config.js');
+const mad = EDITORIAL_SOURCES.find(s => s.id === 'madhyamam-editorial');
+const list = `<a href="/opinion/editorial/first-piece-1583274">A</a><a href="https://www.madhyamam.com/opinion/editorial/first-piece-1583274">dup</a>
+<a href="/opinion/editorial">section</a><a href="/news/kerala/other-1583000">news</a><a href="https://evil.example/opinion/editorial/x-1234567">x</a>
+<a href="/opinion/editorial/second-piece-1582938">B</a>`;
+assert.deepEqual(E.listPageLinks(list, mad), ['https://www.madhyamam.com/opinion/editorial/first-piece-1583274', 'https://www.madhyamam.com/opinion/editorial/second-piece-1582938']);
+const body = 'ഒന്നാം ഖണ്ഡിക ഇവിടെ തുടങ്ങുന്നു, ഇത് ലേഖനത്തിന്റെ ആദ്യ ഭാഗമാണ്. രണ്ടാം ഖണ്ഡിക ഇവിടെ, ഇതും ലേഖനത്തിന്റെ ഭാഗമാണ്.';
+const art = `<script type="application/ld+json">{"@type":"NewsMediaOrganization","name":"Madhyamam"}</script>
+<script type="application/ld+json">${JSON.stringify({ '@type': 'NewsArticle', headline: 'തലക്കെട്ട് | Madhyamam', datePublished: '2026-12-19T06:15:51+05:30', description: 'ചുരുക്കം', articleBody: body })}</script>
+<script>// reset all <p> tags
+</script><nav><p>Menu item</p></nav>
+<div class="story"><blockquote>രണ്ടാം ഖണ്ഡിക ഇവിടെ</blockquote><p>ഒന്നാം ഖണ്ഡിക ഇവിടെ തുടങ്ങുന്നു, ഇത് ലേഖനത്തിന്റെ ആദ്യ ഭാഗമാണ്.</p><div></div><p>രണ്ടാം ഖണ്ഡിക ഇവിടെ, ഇതും ലേഖനത്തിന്റെ ഭാഗമാണ്.</p></div>`;
+const item = E.itemFromArticle(art, 'https://www.madhyamam.com/opinion/editorial/first-piece-1583274', mad);
+assert.deepEqual([item.title, item.pubDate, item.intro, item.source], ['തലക്കെട്ട്', '2026-12-19T00:45:51.000Z', 'ചുരുക്കം', 'madhyamam-editorial']);
+assert.ok(!('body' in item), 'full text is never part of a stored item');
+const paras = E.articleParagraphs(art, E.articleMeta(art).body);
+assert.equal(paras.length, 2, 'scripts, menus and the pull quote are left out: ' + JSON.stringify(paras));
+console.log('editorials: Madhyamam list, article details and reader paragraphs OK');

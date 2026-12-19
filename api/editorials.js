@@ -3,6 +3,7 @@
 //   GET  /api/editorials?date=YYYY-MM-DD        → cached items for that day (anyone). Send the Firebase ID token
 //                                                  as "Authorization: Bearer <token>" to also get isAdmin.
 //   POST /api/editorials                         → refresh now. Admins only (Firebase ID token whose email is in ADMIN_EMAILS).
+//   GET  /api/editorials?read=<article url>      → the article's paragraphs for Hisab's reader. Admins only; never stored.
 //   GET  /api/editorials?cron=1                  → daily refresh from a scheduler, with "Authorization: Bearer <CRON_SECRET>"
 //                                                  (Vercel Cron sends this header automatically) or ?key=<CRON_SECRET>.
 //
@@ -12,7 +13,7 @@
 import { getAuth } from 'firebase-admin/auth';
 import { admin } from './_firebase.js';
 import { EDITORIAL_SOURCES } from '../lib/editorials-config.js';
-import { parseFeed, decodeBody, groupByDate, mergeItems, dateKeyInTz, isDateKey } from '../lib/editorials.js';
+import { parseFeed, decodeBody, groupByDate, mergeItems, dateKeyInTz, isDateKey, listPageLinks, itemFromArticle, articleMeta, articleParagraphs } from '../lib/editorials.js';
 
 export const config = { maxDuration: 60 };
 const FETCH_TIMEOUT_MS = 12000;
@@ -36,6 +37,18 @@ export default async function handler(req, res) {
         }
 
         const isAdmin = await checkAdmin(bearer);
+
+        // Read one article inside Hisab (sources with reader: true). Fetched on request, not stored.
+        if (req.method === 'GET' && req.query.read) {
+            if (!isAdmin) return res.status(403).json({ ok: false, error: 'Reading inside Hisab is only for the app owner. Sign in, and add your email to ADMIN_EMAILS on Vercel.' });
+            const src = readerSourceFor(req.query.read);
+            if (!src) return res.status(400).json({ ok: false, error: 'That article can’t be opened here' });
+            const html = await fetchFeed(src.url);
+            const meta = articleMeta(html);
+            if (!meta) return res.status(502).json({ ok: false, error: 'Couldn’t read this article. Open it on the site instead.' });
+            res.setHeader('Cache-Control', 'private, no-store');
+            return res.status(200).json({ ok: true, title: meta.title, pubDate: meta.pubDate, link: src.url, source: src.src.name, paragraphs: articleParagraphs(html, meta.body) });
+        }
 
         // Manual refresh
         if (req.method === 'POST') {
@@ -131,8 +144,33 @@ export async function fetchFeed(url) {
     } finally { clearTimeout(timer); }
 }
 
+// Only article pages of a reader source, on its own host.
+function readerSourceFor(raw) {
+    let u; try { u = new URL(String(raw)); } catch { return null; }
+    for (const src of EDITORIAL_SOURCES) {
+        if (!src.reader || u.protocol !== 'https:') continue;
+        const host = u.hostname.toLowerCase();
+        if (!(src.allowedHosts || []).some(h => host === h || host.endsWith('.' + h))) continue;
+        if (!u.pathname.includes(src.listPattern) || !/-\d{5,}\/?$/.test(u.pathname)) continue;
+        return { src, url: u.origin + u.pathname };
+    }
+    return null;
+}
+
+// A source without a feed: read the newest article links from its page, then each article's headline/date/summary.
+export async function fetchListSource(src) {
+    const links = listPageLinks(await fetchFeed(src.listPage), src).slice(0, src.maxNew || 6);
+    if (!links.length) throw new Error(`${src.listPage}: no articles found on the page`);
+    const items = (await Promise.all(links.map(async link => {
+        try { return itemFromArticle(await fetchFeed(link), link, src); } catch { return null; }
+    }))).filter(Boolean);
+    if (!items.length) throw new Error(`${src.listPage}: couldn't read any article`);
+    return { items, url: src.listPage };
+}
+
 // Fetch one source, trying its feed URLs in order.
 export async function fetchSource(src) {
+    if (!(src.rss || []).length && src.listPage) return fetchListSource(src);
     let lastErr = 'no RSS feed configured';
     for (const url of src.rss || []) {
         try {
@@ -152,7 +190,7 @@ export async function refreshAll(db, now = Date.now()) {
     const metaSnap = await metaRef.get();
     const prevSources = (metaSnap.exists && metaSnap.data().sources) || {};
 
-    const results = await Promise.all(EDITORIAL_SOURCES.filter(s => (s.rss || []).length).map(async src => {
+    const results = await Promise.all(EDITORIAL_SOURCES.filter(s => (s.rss || []).length || s.listPage).map(async src => {
         try { const r = await fetchSource(src); return { src, ok: true, ...r }; }
         catch (e) { return { src, ok: false, error: e.message }; }
     }));

@@ -1808,3 +1808,14 @@ body { font-variant-numeric: tabular-nums; }
 .hero-date button.hijri:focus-visible { box-shadow: var(--ring); }
 .hj-fix { display: flex; gap: 6px; flex-shrink: 0; }
 .hj-fix .btn-icon { width: 44px; height: 40px; min-height: 40px; margin: 0; font-weight: 700; font-size: 14px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+/* Editorials: in-app reader for full articles (Madhyamam) */
+.ed-reader { position: fixed; inset: 0; z-index: 160; background: var(--bg); display: flex; flex-direction: column; }
+.ed-reader[hidden] { display: none; }
+.ed-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); border-bottom: 1px solid var(--border); background: var(--surface); }
+.ed-reader-bar .btn-icon { margin: 0; }
+.ed-reader-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ed-reader-article { max-width: 38em; margin: 0 auto; padding: 24px 20px calc(48px + env(safe-area-inset-bottom)); }
+.ed-reader-article h1 { font-family: "Noto Serif Malayalam", var(--display); font-size: 26px; font-weight: 600; line-height: 1.45; margin: 0 0 8px; }
+.ed-reader-meta { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+.ed-reader-body p { font-family: "Noto Serif Malayalam", Georgia, serif; font-size: 18px; line-height: 1.9; margin: 0 0 1.1em; color: var(--text); }
+@media (max-width: 640px) { .ed-reader-article h1 { font-size: 22px; } .ed-reader-body p { font-size: 17px; } }

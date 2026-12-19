@@ -10,12 +10,12 @@
 //            editorialsMeta/status  = { lastRun, sources: { <sourceId>: { lastSuccess, lastAttempt, lastError, count } } }
 // Only the Admin SDK touches these collections; firestore.rules keeps them closed to clients.
 import { getAuth } from 'firebase-admin/auth';
-import { FieldPath } from 'firebase-admin/firestore';
 import { admin } from './_firebase.js';
 import { EDITORIAL_SOURCES } from '../lib/editorials-config.js';
 import { parseFeed, decodeBody, groupByDate, mergeItems, dateKeyInTz, isDateKey } from '../lib/editorials.js';
 
-const FETCH_TIMEOUT_MS = 15000;
+export const config = { maxDuration: 60 };
+const FETCH_TIMEOUT_MS = 12000;
 const UA = 'Mozilla/5.0 (compatible; HisabEditorials/1.0; RSS reader; +https://hisab-tracker.vercel.app)';
 
 export default async function handler(req, res) {
@@ -52,14 +52,28 @@ export default async function handler(req, res) {
             db.collection('editorials').doc(date).get(),
             db.collection('editorialsMeta').doc('status').get(),
         ]);
-        const day = daySnap.exists ? daySnap.data() : null;
+        let day = daySnap.exists ? daySnap.data() : null;
+        let meta = metaSnap.exists ? metaSnap.data() : {};
+        // Self-heal: if today's items are missing or stale and no refresh ran recently, fetch the feeds now,
+        // so the page works even when the daily scheduler hasn't run.
+        if (date === dateKeyInTz() && needsRefresh(day, meta)) {
+            try {
+                await refreshAll(db);
+                const [d2, m2] = await Promise.all([
+                    db.collection('editorials').doc(date).get(),
+                    db.collection('editorialsMeta').doc('status').get(),
+                ]);
+                day = d2.exists ? d2.data() : null;
+                meta = m2.exists ? m2.data() : {};
+            } catch (e) { console.error('editorials: auto-refresh failed', e.message); }
+        }
+        // No items for this day: point to the most recent earlier day that has some.
+        // (A "newest first by document id" query is refused by Firestore, so look back day by day.)
         let latestDate = null;
         if (!day) {
-            const prev = await db.collection('editorials').where(FieldPath.documentId(), '<=', date)
-                .orderBy(FieldPath.documentId(), 'desc').limit(1).get();
-            latestDate = prev.empty ? null : prev.docs[0].id;
+            try { latestDate = await latestDayBefore(db, date); }
+            catch (e) { console.error('editorials: look-back failed', e.message); }
         }
-        const meta = metaSnap.exists ? metaSnap.data() : {};
         return res.status(200).json({
             ok: true, date, isAdmin,
             items: day ? day.items || {} : {},
@@ -72,6 +86,25 @@ export default async function handler(req, res) {
         console.error('editorials error:', e);
         return res.status(500).json({ ok: false, error: e.message || 'Server error' });
     }
+}
+
+const LOOK_BACK_DAYS = 14;
+const STALE_MS = 6 * 3600e3;          // today's items older than this are refreshed on read
+const MIN_GAP_MS = 20 * 60e3;         // but never more often than this
+export function needsRefresh(day, meta, now = Date.now()) {
+    const lastRun = Date.parse(meta && meta.lastRun) || 0;
+    if (now - lastRun < MIN_GAP_MS) return false;
+    const updated = Date.parse(day && day.updatedAt) || 0;
+    return now - updated > STALE_MS;
+}
+export function previousDateKeys(date, n = LOOK_BACK_DAYS) {
+    const t = Date.parse(date + 'T00:00:00Z');
+    return Array.from({ length: n }, (_, i) => new Date(t - (i + 1) * 864e5).toISOString().slice(0, 10));
+}
+async function latestDayBefore(db, date) {
+    const snaps = await db.getAll(...previousDateKeys(date).map(d => db.collection('editorials').doc(d)));
+    const hit = snaps.find(s => s.exists && Object.values(s.data().items || {}).some(l => (l || []).length));
+    return hit ? hit.id : null;
 }
 
 async function checkAdmin(idToken) {

@@ -1,49 +1,55 @@
 /* =========================================================
-   HISAB — Design System v2
-   One clean token set, light + dark. All legacy variable
-   names used by app.js are mapped at the bottom of :root.
+   HISAB v3 — "Khatam"
+   Hisab is a daily reckoning (muhasaba) of deeds, time and money.
+   Paper and ink: cool green-grey paper, deep green ink, one emerald,
+   lamp gold for what is complete, lapis for the Quran.
+   Display: El Messiri (drawn as an Arabic/Latin pair). UI: Hanken Grotesk.
    ========================================================= */
-
 :root {
   /* Brand */
-  --brand: #0d9488;
-  --brand-strong: #0f766e;
-  --brand-soft: #e6f6f4;
-  --brand-ink: #0b4f4a;
+  --brand: #116149;
+  --brand-strong: #0b4d39;
+  --brand-soft: #e0eee6;
+  --brand-ink: #0b4433;
   --on-accent: #ffffff;
+  --gold: #9a6b12;
+  --gold-soft: #f5ead2;
+  --gold-fill: #d9a441;
 
   /* Surfaces */
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #f3f4f6;
-  --surface-3: #e9ecf0;
-  --border: #e3e6eb;
-  --border-strong: #cfd5dd;
+  --bg: #edf1ec;
+  --surface: #fbfcfa;
+  --surface-2: #f1f4f0;
+  --surface-3: #e3e9e3;
+  --border: #d9e1da;
+  --border-strong: #c2cdc4;
 
   /* Text */
-  --text: #0f172a;
-  --text-2: #334155;
-  --muted: #64748b;
-  --faint: #94a3b8;
+  --text: #17231e;
+  --text-2: #33443c;
+  --muted: #5d6e66;
+  --faint: #8c9b93;
 
   /* Semantic */
-  --green: #16a34a;   --green-soft: #e8f6ee;
-  --red: #dc2626;     --red-soft: #fdecec;
-  --amber: #d97706;   --amber-soft: #fdf3e2;
-  --indigo: #4f46e5;  --indigo-soft: #eeeefe;
-  --rose: #e11d48;    --rose-soft: #fdeaf0;
-  --orange: #ea580c;  --orange-soft: #fdeee4;
-  --sky: #0284c7;     --sky-soft: #e5f3fb;
+  --green: #1d7a3e;   --green-soft: #e3f1e6;
+  --red: #b3261e;     --red-soft: #f8e7e4;
+  --amber: #9a6b12;   --amber-soft: #f5ead2;
+  --indigo: #2f4c99;  --indigo-soft: #e6ebf7;
+  --rose: #b0304f;    --rose-soft: #f7e6ea;
+  --orange: #b4561a;  --orange-soft: #f8ebe0;
+  --sky: #1f6b8f;     --sky-soft: #e2eff5;
 
-  /* Shape & depth */
-  --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
-  --shadow-md: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .06);
-  --shadow-lg: 0 10px 40px rgba(15, 23, 42, .16);
-  --ring: 0 0 0 3px rgba(13, 148, 136, .22);
+  /* Shape & depth: border-led, almost no shadow */
+  --r-xs: 6px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 22px;
+  --shadow-sm: 0 1px 0 rgba(23, 35, 30, .04);
+  --shadow-md: 0 1px 0 rgba(23, 35, 30, .04), 0 6px 18px rgba(23, 35, 30, .06);
+  --shadow-lg: 0 14px 44px rgba(23, 35, 30, .18);
+  --ring: 0 0 0 3px rgba(17, 97, 73, .25);
 
-  --font: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "El Messiri", "Hanken Grotesk", Georgia, serif;
+  /* Figures use the UI face with tabular numerals, not a monospace. */
+  --mono: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
 
   --sidebar-w: 248px;
   --header-h: 60px;
@@ -70,37 +76,41 @@
   color-scheme: light;
 }
 
+/* Dark: the hour of Isha. Deep green night, not black. */
 [data-theme="dark"] {
-  --brand: #2dd4bf;
-  --brand-strong: #5eead4;
-  --brand-soft: rgba(45, 212, 191, .12);
-  --brand-ink: #99f6e4;
-  --on-accent: #042f2b;
+  --brand: #6fcfa3;
+  --brand-strong: #93ddb9;
+  --brand-soft: rgba(111, 207, 163, .13);
+  --brand-ink: #b5ead0;
+  --on-accent: #06261b;
+  --gold: #e2b65c;
+  --gold-soft: rgba(226, 182, 92, .14);
+  --gold-fill: #e2b65c;
 
-  --bg: #0b0f14;
-  --surface: #121821;
-  --surface-2: #19212c;
-  --surface-3: #222c39;
-  --border: #232d3a;
-  --border-strong: #324052;
+  --bg: #0d1613;
+  --surface: #13201b;
+  --surface-2: #192923;
+  --surface-3: #22352e;
+  --border: #23362f;
+  --border-strong: #31483f;
 
-  --text: #e8edf3;
-  --text-2: #c3ccd8;
-  --muted: #8a97a8;
-  --faint: #5d6b7c;
+  --text: #e5eee9;
+  --text-2: #c1d0c8;
+  --muted: #8ea299;
+  --faint: #5f746b;
 
-  --green: #34d399;  --green-soft: rgba(52, 211, 153, .12);
-  --red: #f87171;    --red-soft: rgba(248, 113, 113, .12);
-  --amber: #fbbf24;  --amber-soft: rgba(251, 191, 36, .12);
-  --indigo: #818cf8; --indigo-soft: rgba(129, 140, 248, .13);
-  --rose: #fb7185;   --rose-soft: rgba(251, 113, 133, .12);
-  --orange: #fb923c; --orange-soft: rgba(251, 146, 60, .12);
-  --sky: #38bdf8;    --sky-soft: rgba(56, 189, 248, .12);
+  --green: #6fcf8f;  --green-soft: rgba(111, 207, 143, .13);
+  --red: #f08a7e;    --red-soft: rgba(240, 138, 126, .13);
+  --amber: #e2b65c;  --amber-soft: rgba(226, 182, 92, .14);
+  --indigo: #9db1f2; --indigo-soft: rgba(157, 177, 242, .14);
+  --rose: #f08aa2;   --rose-soft: rgba(240, 138, 162, .13);
+  --orange: #efa06a; --orange-soft: rgba(239, 160, 106, .13);
+  --sky: #7cc4e6;    --sky-soft: rgba(124, 196, 230, .13);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
-  --shadow-md: 0 1px 2px rgba(0, 0, 0, .25), 0 6px 20px rgba(0, 0, 0, .25);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, .5);
-  --ring: 0 0 0 3px rgba(45, 212, 191, .25);
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, .25);
+  --shadow-md: 0 1px 0 rgba(0, 0, 0, .25), 0 8px 22px rgba(0, 0, 0, .3);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, .55);
+  --ring: 0 0 0 3px rgba(111, 207, 163, .28);
   color-scheme: dark;
 }
 
@@ -131,7 +141,7 @@ img { max-width: 100%; }
 .icon { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .icon-sm { width: 16px; height: 16px; }
 .icon-lg { width: 24px; height: 24px; }
-.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -1133,7 +1143,7 @@ button.tx-row:hover { background: var(--surface-2); filter: none; }
 
 /* ---------- Kindle-style reader ---------- */
 .reader { position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column; background: var(--r-bg); color: var(--r-fg);
-  --r-bg: #ffffff; --r-fg: #1b1b1b; --r-muted: #6f6f6f; --r-line: #e7e7e7; --r-bar: rgba(255,255,255,.96); --r-accent: #0f8a7e; }
+  --r-bg: #ffffff; --r-fg: #1b1b1b; --r-muted: #6f6f6f; --r-line: #e7e7e7; --r-bar: rgba(255,255,255,.96); --r-accent: #116149; }
 .reader[data-rtheme="sepia"] { --r-bg: #f8f1e3; --r-fg: #4b3a2a; --r-muted: #8b7358; --r-line: #e6d9bf; --r-bar: rgba(248,241,227,.97); --r-accent: #9a5b1e; }
 .reader[data-rtheme="green"] { --r-bg: #d9ecdb; --r-fg: #1d3523; --r-muted: #4f6e55; --r-line: #bcd8c0; --r-bar: rgba(217,236,219,.97); --r-accent: #2f6b3a; }
 .reader[data-rtheme="black"] { --r-bg: #000000; --r-fg: #d4d4d4; --r-muted: #8a8a8a; --r-line: #262626; --r-bar: rgba(18,18,18,.97); --r-accent: #4fd1c5; }
@@ -1194,7 +1204,7 @@ html:has(body.reader-open) { overflow: hidden; }
 /* typography */
 .reader[data-font="literata"] .book-text { font-family: Literata, Georgia, serif; }
 .reader[data-font="georgia"] .book-text { font-family: Georgia, 'Times New Roman', serif; }
-.reader[data-font="sans"] .book-text { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+.reader[data-font="sans"] .book-text { font-family: 'Hanken Grotesk', system-ui, sans-serif; }
 .book-text { font-size: var(--b-size, 19px); line-height: var(--r-lh, 1.6); color: var(--r-fg); hyphens: auto; -webkit-hyphens: auto; text-align: justify; }
 .book-text p { margin: 0 0 .9em; text-indent: 1.4em; orphans: 2; widows: 2; }
 .book-text p:first-of-type, .book-text h3 + p { text-indent: 0; }
@@ -1719,3 +1729,76 @@ label.btn-like-2 { justify-content: center; min-height: 44px; padding: 10px 16px
   .ed-menu { right: 0; left: auto; min-width: 0; width: min(260px, calc(100vw - 48px)); }
   .ed-meta { flex-direction: column; align-items: flex-start; }
 }
+
+/* =========================================================
+   v3 "Khatam" component layer
+   ========================================================= */
+
+/* Type: El Messiri for names of places and the figures that matter. */
+.page-head h2, .hero-greet, .brand-title, .drawer-brand .t, .modal h2,
+.big-figure, .wallet-figures .big, .milestone .v, .report-rate, .pomodoro-time {
+  font-family: var(--display); letter-spacing: 0;
+}
+.page-head h2 { font-size: 30px; font-weight: 700; line-height: 1.15; }
+.brand-title { font-weight: 700; font-size: 19px; }
+.drawer-brand .t { font-weight: 700; font-size: 19px; }
+.big-figure, .wallet-figures .big, .milestone .v { font-weight: 700; }
+body { font-variant-numeric: tabular-nums; }
+
+/* Labels: sentence case, no tracking. Weight and colour carry the hierarchy. */
+.drawer-section, .section-title h3, .wallet-figures .l, .task-group-head h3, .tray-label,
+.ci-head, .zk-sub, .mr-sec, #swalath-commitments .sc-head, .book-sec h4, .wk-lane h4, .pomodoro-head {
+  text-transform: none; letter-spacing: 0;
+}
+.drawer-section { font-size: 12.5px; font-weight: 600; color: var(--muted); padding-top: 18px; }
+.section-title h3, .task-group-head h3 { font-size: 14px; font-weight: 700; color: var(--text-2); }
+.task-chip { text-transform: capitalize; letter-spacing: 0; font-size: 11.5px; font-weight: 650; }
+
+/* Surfaces: drawn with a rule, not a shadow. */
+.card, .bento-stat-card { box-shadow: none; }
+.filter-pill.active, .hist-filter-btn.active { background: var(--brand); color: var(--on-accent); border-color: var(--brand); }
+.drawer-item.active { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 3px 0 0 var(--brand); border-radius: 4px 10px 10px 4px; }
+.nav-hub-fab { border-radius: 18px; box-shadow: 0 6px 16px color-mix(in srgb, var(--brand) 35%, transparent); }
+
+/* ---------- Today: the khatam ----------
+   The day's goals trace an eight-pointed star; when every goal is done,
+   the star fills with lamp gold. The only ornament in the app. */
+.hero { border-radius: var(--r-xl); box-shadow: none; column-gap: 26px; padding: 22px 24px; }
+.hero-star { width: 116px; height: 116px; }
+.hero-star svg { width: 116px; height: 116px; transform: none; overflow: visible; }
+.hero-star .bloom { fill: transparent; transition: fill .5s ease; }
+.hero-star .track { stroke: var(--surface-3); }
+[data-theme="dark"] .hero-star .track { stroke: var(--border-strong); }
+.hero-star .fill { stroke: var(--brand); transition: stroke-dashoffset .8s cubic-bezier(.2, .8, .2, 1), stroke .5s ease; }
+.hero-star .pct { font-family: var(--display); font-size: 26px; font-weight: 700; letter-spacing: 0; color: var(--brand-ink); }
+.hero-star .lbl { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: 0; }
+.hero-star.complete .bloom { fill: var(--gold-fill); }
+.hero-star.complete .fill { stroke: var(--gold); }
+.hero-star.complete .pct, .hero-star.complete .lbl { color: #2b1d02; }
+[data-theme="dark"] .hero-star.complete .fill { stroke: #f3d38c; }
+
+.hero-date { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 600; color: var(--text-2); display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 0; }
+.hero-date .hijri { color: var(--gold); font-weight: 600; }
+.hero-greet { font-size: 34px; font-weight: 700; line-height: 1.1; margin: 4px 0 8px; }
+.hero-sub { color: var(--muted); }
+.goal-pill { border-radius: 999px; }
+.goal-pill.ok { background: var(--brand-soft); color: var(--brand-ink); }
+
+@media (max-width: 1023px) {
+  .page-head h2 { font-size: 27px; }
+}
+@media (max-width: 640px) {
+  .hero { padding: 18px; column-gap: 16px; }
+  .hero-star, .hero-star svg { width: 92px; height: 92px; }
+  .hero-star .pct { font-size: 21px; }
+  .hero-greet { font-size: 27px; }
+  .hero-date { font-size: 13px; flex-direction: column; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-star .fill, .hero-star .bloom { transition: none; }
+  .tab-content { animation: none; }
+}
+.hero-star.complete .pct { font-size: 22px; }
+@media (max-width: 640px) { .hero-star.complete .pct { font-size: 18px; } }
+.ed-menu-note { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 4px; }

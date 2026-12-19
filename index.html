@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Hisab — Tasks, Habits & Life Tracker</title>
     <meta name="description" content="Hisab: personal task reminders, habits, deen, budget and journal in one place.">
-    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#edf1ec" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0d1613" media="(prefers-color-scheme: dark)">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -32,7 +32,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=El+Messiri:wght@500;600;700&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -222,8 +222,8 @@
     <!-- ===================== TODAY / DASHBOARD ===================== -->
     <section id="tab-dashboard" class="tab-content active">
         <div class="hero">
-            <div class="hero-ring">
-                <svg viewBox="0 0 104 104"><circle class="track" cx="52" cy="52" r="44" fill="none" stroke-width="10"/><circle id="dash-hero-ring" class="fill" cx="52" cy="52" r="44" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
+            <div class="hero-ring hero-star">
+                <svg viewBox="0 0 104 104" aria-hidden="true"><path class="bloom" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z"/><path class="track" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z" fill="none" stroke-width="7" stroke-linejoin="round"/><path id="dash-hero-ring" class="fill" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z" pathLength="276.5" fill="none" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
                 <div class="center"><div class="pct" id="dash-hero-pct">0%</div><div class="lbl">today</div></div>
             </div>
             <div class="hero-head">

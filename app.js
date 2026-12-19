@@ -320,7 +320,7 @@ import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, Google
 import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 import * as Core from "./lib/core.js";
-import { EDITORIAL_SOURCES, SUMMARY_LINKS } from "./lib/editorials-config.js";
+import { EDITORIAL_SOURCES, SUMMARY_LINKS, summaryUrl } from "./lib/editorials-config.js";
 import { dateKeyInTz as edDateKey } from "./lib/editorials.js";
 
 const firebaseConfig = {
@@ -3541,9 +3541,10 @@ function updateDashboard() {
     setText('dash-hero-stats', `${doneGoals} of ${totalGoals} goals done`);
     setText('dash-hero-pct', `${pct}%`);
     const ring = document.getElementById('dash-hero-ring');
-    if (ring) ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100));
+    if (ring) { ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100)); ring.closest('.hero-ring')?.classList.toggle('complete', pct >= 100); }
     const heroBar = document.getElementById('dash-hero-bar'); if (heroBar) heroBar.style.width = `${pct}%`;
-    setText('dash-greeting-date', now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()));
+    const greetDate = document.getElementById('dash-greeting-date');
+    if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</span><span class="hijri">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</span>`;
     const hr = now.getHours();
     const firstName = (currentUser && currentUser.displayName ? currentUser.displayName.split(' ')[0] : '');
     setText('dash-greeting', `${hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'}${firstName ? ', ' + firstName : ''}`);
@@ -6704,7 +6705,7 @@ function drawEditorials(data, { loading = false, stale = false, error = '' } = {
     if (data && !anyItems && (EDITORIAL_SOURCES.some(s => (s.rss || []).length))) {
         const latest = data.latestDate && data.latestDate !== date
             ? ` <button class="btn-secondary" style="margin:8px auto 0;" onclick="loadEditorials('${escapeHTML(data.latestDate)}')">Show ${escapeHTML(edFmtDay(data.latestDate))}</button>` : '';
-        html += `<div class="empty-state" style="margin-bottom:16px;"><svg class="icon"><use href="#i-news"/></svg><div>${date === edToday() ? "Today's editorials haven't been fetched yet (they're collected around 6:30 AM)." : 'Nothing was saved for this date.'}</div>${latest}</div>`;
+        html += `<div class="empty-state" style="margin-bottom:16px;"><svg class="icon"><use href="#i-news"/></svg><div>${date === edToday() ? "No editorials for today yet. The Hindu usually posts them around midnight." : 'Nothing was saved for this date.'}</div>${latest}</div>`;
     }
 
     for (const src of EDITORIAL_SOURCES) {
@@ -6733,7 +6734,7 @@ function edItemHTML(it, src, lang) {
     const summary = src.summaries && SUMMARY_LINKS.length ? `
         <details class="ed-summary">
             <summary class="ed-btn">Free Summary <svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></summary>
-            <div class="ed-menu" role="menu">${SUMMARY_LINKS.map(l => `<a role="menuitem" href="${escapeHTML(l.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(l.name)} ↗</a>`).join('')}</div>
+            <div class="ed-menu" role="menu">${SUMMARY_LINKS.map(l => `<a role="menuitem" href="${escapeHTML(summaryUrl(l.url, edDate || edToday()))}" target="_blank" rel="noopener noreferrer">${escapeHTML(l.name)} ↗</a>`).join('')}<div class="ed-menu-note">Dated summaries usually appear by mid-morning.</div></div>
         </details>` : '';
     return `<li class="ed-item"${lang}>
         <a class="ed-title" href="${escapeHTML(it.link)}" target="_blank" rel="noopener noreferrer">${escapeHTML(it.title)}</a>
@@ -8930,7 +8931,7 @@ function renderReaderSettings() {
     el.innerHTML = `
         <div class="rs-themes">${[['white', 'White'], ['sepia', 'Sepia'], ['green', 'Green'], ['black', 'Black']].map(([t, l]) => `<button class="rs-theme t-${t} ${readerTheme() === t ? 'on' : ''}" onclick="setReaderOpt('theme', '${t}')"><span>Aa</span><small>${l}</small></button>`).join('')}</div>
         <div class="rs-row"><span>Size</span><div class="rs-size"><button onclick="readerFont(-1)" aria-label="Smaller">A</button><b>${quran ? v.qsize : v.size}</b><button onclick="readerFont(1)" aria-label="Bigger" style="font-size:20px;">A</button></div></div>
-        ${quran ? '' : `<div class="rs-row"><span>Font</span>${seg('font', [['literata', '<span style="font-family:Literata,serif">Literata</span>'], ['georgia', '<span style="font-family:Georgia,serif">Georgia</span>'], ['sans', '<span style="font-family:Plus Jakarta Sans,sans-serif">Sans</span>']], v.font)}</div>`}
+        ${quran ? '' : `<div class="rs-row"><span>Font</span>${seg('font', [['literata', '<span style="font-family:Literata,serif">Literata</span>'], ['georgia', '<span style="font-family:Georgia,serif">Georgia</span>'], ['sans', '<span style="font-family:Hanken Grotesk,sans-serif">Sans</span>']], v.font)}</div>`}
         <div class="rs-row"><span>Arabic font</span>${seg('arFont', [['amiri', '<span style="font-family:Amiri,serif">أميري</span>'], ['naskh', '<span style="font-family:Noto Naskh Arabic,serif">نسخ</span>']], v.arFont)}</div>
         <div class="rs-row"><span>Spacing</span>${seg('lh', [['1.4', '≡'], ['1.6', '☰'], ['1.9', '⫶']], v.lh)}</div>
         <div class="rs-row"><span>Margins</span>${seg('margin', [['s', '▯ Narrow'], ['m', '▭ Normal'], ['l', '▢ Wide']], v.margin)}</div>

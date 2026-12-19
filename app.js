@@ -3544,7 +3544,7 @@ function updateDashboard() {
     if (ring) { ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100)); ring.closest('.hero-ring')?.classList.toggle('complete', pct >= 100); }
     const heroBar = document.getElementById('dash-hero-bar'); if (heroBar) heroBar.style.width = `${pct}%`;
     const greetDate = document.getElementById('dash-greeting-date');
-    if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</span><span class="hijri">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</span>`;
+    if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</span><button type="button" class="hijri" onclick="openHijriFromToday()" title="Correct for your local moon sighting">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</button>`;
     const hr = now.getHours();
     const firstName = (currentUser && currentUser.displayName ? currentUser.displayName.split(' ')[0] : '');
     setText('dash-greeting', `${hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'}${firstName ? ', ' + firstName : ''}`);
@@ -6354,6 +6354,23 @@ function hijriNotSighted() {
     const n = Core.hijriNextMonth(t.y, t.m);
     setHijriMonthStartFor(n.y, n.m, Core.addDaysKey(Core.hijriMonthStart(t.y, t.m, hijriAdj()), 30));
 }
+// "Today is the Nth": move the current month's 1st by a day, for a local sighting that differs from the calendar.
+function hijriShiftToday(delta) {
+    const today = toDateKey(Date.now());
+    const t = Core.hijriParts(today, hijriAdj());
+    const start = Core.hijriMonthStart(t.y, t.m, hijriAdj());
+    const newStart = Core.addDaysKey(start, -delta);
+    if (newStart > Core.addDaysKey(today, 1)) { showToast('That would put today before the month began', '⚠️'); return; }
+    if (newStart < Core.addDaysKey(today, -29)) { showToast('A month has at most 30 days', '⚠️'); return; }
+    setHijriMonthStartFor(t.y, t.m, newStart);
+}
+function openHijriFromToday() {
+    openNotifSettings();
+    setTimeout(() => {
+        const el = document.getElementById('hijri-settings');
+        if (el) { el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.querySelector('.hj-fix button')?.focus({ preventScroll: true }); }
+    }, 120);
+}
 function saveHijriMonthStart() {
     const sel = document.getElementById('hj-month')?.value || '';
     const key = document.getElementById('hj-date')?.value || '';
@@ -6397,7 +6414,9 @@ function renderHijriSettings() {
     el.innerHTML = `
         <div style="font-weight:650; font-size:14px;">Hijri calendar</div>
         <div class="muted" style="font-size:12.5px; margin-bottom:10px;">Arabic months start when the hilal is sighted. Set the 1st of a month here and every Hijri date in Hisab follows it — dates, reports and zakat years. Months you don't set use the calculated calendar.</div>
-        <div class="hj-today"><div><div class="hj-big">${t.d} ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} ${t.y}</div><div class="muted" style="font-size:12.5px;">Today · ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} began ${escapeHTML(niceDay(curStart))} (${curSighted ? 'sighted' : 'calculated'})</div></div></div>
+        <div class="hj-today"><div><div class="hj-big">${t.d} ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} ${t.y}</div><div class="muted" style="font-size:12.5px;">Today · ${escapeHTML(Core.HIJRI_MONTHS[t.m - 1])} began ${escapeHTML(niceDay(curStart))} (${curSighted ? 'sighted' : 'calculated'})</div></div>
+            <div class="hj-fix" role="group" aria-label="Correct today's Hijri date"><button class="btn-icon" onclick="hijriShiftToday(-1)" aria-label="Today is one day earlier">−1</button><button class="btn-icon" onclick="hijriShiftToday(1)" aria-label="Today is one day later">+1</button></div></div>
+        <div class="field-hint" style="margin:-4px 0 10px;">Different where you are? Use −1 or +1 to match your local sighting, even days after the month began.</div>
         ${nextSet ? `<div class="field-hint" style="margin:8px 0 10px;">${escapeHTML(hijriMonthName(n.y, n.m))} begins ${escapeHTML(niceDay(nextSet))} (set).</div>` : `
         <div class="hj-quick ${endNear ? 'hj-near' : ''}">
             <div class="muted" style="font-size:12.5px; margin-bottom:6px;">${endNear ? 'End of the month — what did the moon committee announce?' : 'At the end of the month:'}</div>
@@ -7085,7 +7104,7 @@ window.openPomodoroTimer = openPomodoroTimer; window.closePomodoroTimer = closeP
 window.renderJournal = renderJournal; window.journalNavigateDay = journalNavigateDay; window.journalAutoSave = journalAutoSave;
 window.openShareModal = openShareModal; window.generateShareCard = generateShareCard; window.downloadShareCard = downloadShareCard;
 window.saveWeeklyGoal = saveWeeklyGoal; window.updateWeeklyGoalBanner = updateWeeklyGoalBanner; window.checkWeeklyGoalPrompt = checkWeeklyGoalPrompt;
-window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.openSwalathSheet = openSwalathSheet; window.swSheetGeneral = swSheetGeneral; window.swSheetDhikr = swSheetDhikr; window.swSheetOther = swSheetOther; window.hijriMoonSighted = hijriMoonSighted; window.hijriNotSighted = hijriNotSighted; window.saveHijriMonthStart = saveHijriMonthStart; window.clearHijriMonthStart = clearHijriMonthStart; window.hjMonthPicked = hjMonthPicked; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
+window.openNotifSettings = openNotifSettings; window.saveEveningNotifTime = saveEveningNotifTime; window.saveDaySummarySettings = saveDaySummarySettings; window.openSwalathSheet = openSwalathSheet; window.swSheetGeneral = swSheetGeneral; window.swSheetDhikr = swSheetDhikr; window.swSheetOther = swSheetOther; window.hijriMoonSighted = hijriMoonSighted; window.hijriNotSighted = hijriNotSighted; window.hijriShiftToday = hijriShiftToday; window.openHijriFromToday = openHijriFromToday; window.saveHijriMonthStart = saveHijriMonthStart; window.clearHijriMonthStart = clearHijriMonthStart; window.hjMonthPicked = hjMonthPicked; window.previewDaySummary = previewDaySummary; window.syncSummaryRows = syncSummaryRows; window.updateNavBadges = updateNavBadges;
 window.promptPWAInstall = promptPWAInstall;
 window.triggerHaptic = triggerHaptic;
 window.sendAppNotification = sendAppNotification;

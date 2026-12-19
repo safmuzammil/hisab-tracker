@@ -126,6 +126,23 @@ await check('Hijri: moon sighted / not sighted set the next month', async () => 
     noErrors(errors); await ctx.close();
 });
 
+await check('Hijri: tap the date on Today and correct it by ±1 day for a local sighting', async () => {
+    const { ctx, page, errors } = await openApp({ at: new Date(2026, 11, 19, 10, 0) });
+    const hero = () => page.innerText('#dash-greeting-date');
+    assert.match(await hero(), /10 Rajab 1448/i);
+    await page.click('#dash-greeting-date button.hijri'); await page.clock.runFor(400);
+    assert.ok(await page.isVisible('#hijri-settings .hj-fix'), 'Hijri box did not open');
+    await page.click('#hijri-settings .hj-fix button:nth-child(2)'); await page.clock.runFor(300);
+    assert.match(await hero(), /11 Rajab 1448/i);
+    await page.click('#hijri-settings .hj-fix button:nth-child(1)'); await page.clock.runFor(300);
+    await page.click('#hijri-settings .hj-fix button:nth-child(1)'); await page.clock.runFor(300);
+    assert.match(await hero(), /9 Rajab 1448/i);
+    assert.match(await page.innerText('#hijri-settings'), /Rajab began .*\(sighted\)/);
+    await page.clock.runFor(DAY);
+    assert.match(await hero(), /10 Rajab 1448/i, 'the next day did not follow the correction');
+    noErrors(errors); await ctx.close();
+});
+
 await check('morning summary arrives once at its time', async () => {
     const { ctx, page, errors } = await openApp({ at: new Date(2026, 11, 12, 6, 58) });
     await page.evaluate(() => { window.__notifs = []; window.Notification = class { static permission = 'granted'; static requestPermission() { return Promise.resolve('granted'); } constructor(t, o) { window.__notifs.push([t, o && o.body]); } }; });

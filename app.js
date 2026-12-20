@@ -6918,6 +6918,8 @@ function drawEditorials(data, { loading = false, stale = false, error = '' } = {
 
     for (const src of EDITORIAL_SOURCES) {
         const list = items[src.id] || [];
+        // Weekly sections (e.g. the Sunday profile) only show on their own day, unless items were saved.
+        if ((src.onlyDays || []).length && !list.length && !src.onlyDays.includes(new Date((date || edToday()) + 'T00:00:00Z').getUTCDay())) continue;
         const st = status[src.id] || {};
         const hasFeed = (src.rss || []).length > 0 || !!src.listPage;
         const lang = src.lang ? ` lang="${escapeHTML(src.lang)}"` : '';

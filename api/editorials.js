@@ -11,9 +11,9 @@
 //            editorialsMeta/status  = { lastRun, sources: { <sourceId>: { lastSuccess, lastAttempt, lastError, count } } }
 // Only the Admin SDK touches these collections; firestore.rules keeps them closed to clients.
 import { getAuth } from 'firebase-admin/auth';
-import { admin } from './_firebase.js';
+import { admin, firestoreDiag } from './_firebase.js';
 import { EDITORIAL_SOURCES } from '../lib/editorials-config.js';
-import { parseFeed, decodeBody, groupByDate, mergeItems, dateKeyInTz, isDateKey, listPageLinks, itemFromArticle, articleMeta, articleParagraphs } from '../lib/editorials.js';
+import { parseFeed, decodeBody, groupByDate, mergeItems, dateKeyInTz, isDateKey, listPageLinks, itemFromArticle, linkFits, onSourceDay, articleMeta, articleParagraphs } from '../lib/editorials.js';
 
 export const config = { maxDuration: 60 };
 const FETCH_TIMEOUT_MS = 12000;
@@ -89,7 +89,7 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({
             ok: true, date, isAdmin,
-            items: day ? day.items || {} : {},
+            items: day ? cleanItems(day.items) : {},
             updatedAt: day ? day.updatedAt || null : null,
             latestDate,
             lastRun: meta.lastRun || null,
@@ -97,8 +97,20 @@ export default async function handler(req, res) {
         });
     } catch (e) {
         console.error('editorials error:', e);
-        return res.status(500).json({ ok: false, error: e.message || 'Server error' });
+        const diag = e && e.code === 5 ? await firestoreDiag(db) : undefined;
+        if (diag) console.error('editorials: Firestore NOT_FOUND diagnosis', JSON.stringify(diag));
+        return res.status(500).json({ ok: false, error: diag ? notFoundHelp(diag) : (e.message || 'Server error'), diag });
     }
+}
+
+// Drop stored items that no longer fit their section (e.g. a video copy saved before linkPattern existed).
+export function cleanItems(items) {
+    const out = {};
+    for (const [sid, list] of Object.entries(items || {})) {
+        const src = EDITORIAL_SOURCES.find(s => s.id === sid);
+        out[sid] = (list || []).filter(it => it && linkFits(it.link, src) && (!src || !src.titleMatch || String(it.title).includes(src.titleMatch)));
+    }
+    return out;
 }
 
 const LOOK_BACK_DAYS = 14;
@@ -107,6 +119,9 @@ const MIN_GAP_MS = 20 * 60e3;         // but never more often than this
 export function needsRefresh(day, meta, now = Date.now()) {
     const lastRun = Date.parse(meta && meta.lastRun) || 0;
     if (now - lastRun < MIN_GAP_MS) return false;
+    // A source added since the last run (e.g. Madhyamam) is fetched right away.
+    const known = (meta && meta.sources) || {};
+    if (EDITORIAL_SOURCES.some(s => ((s.rss || []).length || s.listPage) && !known[s.id])) return true;
     const updated = Date.parse(day && day.updatedAt) || 0;
     return now - updated > STALE_MS;
 }
@@ -118,6 +133,15 @@ async function latestDayBefore(db, date) {
     const snaps = await db.getAll(...previousDateKeys(date).map(d => db.collection('editorials').doc(d)));
     const hit = snaps.find(s => s.exists && Object.values(s.data().items || {}).some(l => (l || []).length));
     return hit ? hit.id : null;
+}
+
+// Plain-English reason for a Firestore NOT_FOUND, from the diagnosis.
+export function notFoundHelp(d) {
+    const msg = (d.rest && d.rest.message) || '';
+    if (d.envOverrides && d.envOverrides.length) return `The server's database isn't reachable: remove ${d.envOverrides.join(', ')} from Vercel's environment variables. (${msg})`;
+    if (/does not exist/i.test(msg)) return `The server is using project "${d.projectId}", which has no Firestore database "${d.databaseId}". Use a service account key from the project the app uses. (${msg})`;
+    if (d.rest && d.rest.status === 200) return `The server can read project "${d.projectId}" over REST but not over gRPC. (${msg})`;
+    return `The server's database isn't reachable (project "${d.projectId}", database "${d.databaseId}"). ${msg}`;
 }
 
 async function checkAdmin(idToken) {
@@ -200,6 +224,7 @@ export async function refreshAll(db, now = Date.now()) {
     for (const r of results) {
         if (!r.ok) continue;
         for (const [k, list] of Object.entries(groupByDate(r.items, today))) {
+            if (!onSourceDay(k, r.src)) continue;
             ((perDate[k] ||= {})[r.src.id] ||= []).push(...list);
         }
     }
@@ -209,7 +234,7 @@ export async function refreshAll(db, now = Date.now()) {
     const batch = db.batch();
     snaps.forEach((snap, i) => {
         const d = dates[i];
-        const items = { ...((snap.exists && snap.data().items) || {}) };
+        const items = cleanItems(snap.exists && snap.data().items);
         for (const [sid, list] of Object.entries(perDate[d])) items[sid] = mergeItems(items[sid], list);
         batch.set(snap.ref, { date: d, items, updatedAt: nowIso });
     });

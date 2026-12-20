@@ -174,6 +174,31 @@ await check('manifest shortcuts point to working pages and icons', async () => {
     for (const s of m.shortcuts) for (const i of s.icons || []) assert.ok(existsSync(path.join(ROOT, i.src)), 'missing icon ' + i.src);
 });
 
+await check('Editorials: the Sunday profile shows on Sundays only, Madhyamam headlines open their link', async () => {
+    const it = (title, link, pubDate) => ({ title, link, pubDate, intro: '' });
+    const days = {
+        '2026-12-20': { 'hindu-editorial': [it('Ed A', 'https://www.thehindu.com/opinion/editorial/a/article1.ece', '2026-12-19T18:00:00Z')],
+            'hindu-profile': [it('Mark Carney | The search', 'https://www.thehindu.com/news/international/mark-carney/article2.ece', '2026-12-19T17:15:00Z')],
+            'madhyamam-editorial': [it('ഇന്ത്യ-ഇ.യു വ്യാപാരകരാർ', 'https://news.google.com/rss/articles/X', '2026-12-20T00:30:00Z')] },
+        '2026-12-21': { 'hindu-editorial': [it('Ed B', 'https://www.thehindu.com/opinion/editorial/b/article3.ece', '2026-12-20T18:00:00Z')] },
+    };
+    for (const [day, at] of [['2026-12-20', new Date(2026, 11, 20, 10, 0)], ['2026-12-21', new Date(2026, 11, 21, 10, 0)]]) {
+        const { ctx, page, errors } = await openApp({ at, hash: '#editorials' });
+        await ctx.route('**/api/editorials**', r => r.fulfill({ json: { ok: true, date: day, isAdmin: false, items: days[day], updatedAt: at.toISOString(), latestDate: null, lastRun: at.toISOString(), status: {} } }));
+        await page.evaluate(() => switchTab('editorials'));
+        await page.clock.runFor(2000);
+        const heads = await page.$$eval('#ed-sections .ed-card h3', hs => hs.map(h => h.textContent));
+        const hasProfile = heads.some(h => h.includes('Sunday Profile'));
+        assert.equal(hasProfile, day === '2026-12-20', `${day}: ${heads.join(' / ')}`);
+        if (day === '2026-12-20') {
+            const href = await page.$eval('#ed-sections li[lang="ml"] a.ed-title', a => a.href);
+            assert.ok(href.startsWith('https://news.google.com/'), href);
+            assert.equal(await page.$$eval('#ed-sections li[lang="ml"] button', b => b.length), 0, 'no in-app reader for Madhyamam');
+        }
+        noErrors(errors); await ctx.close();
+    }
+});
+
 await browser.close();
 console.log(`e2e: ${passed} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

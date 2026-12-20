@@ -46,8 +46,14 @@ export async function getOrMake(db, date, today, now = Date.now()) {
     const old = (await ref.get()).data() || null;
     // A puzzle made before the Gemini key existed is remade once the key is there (today only).
     // Also remade (today only) when the way puzzles are made changed (CW_VERSION).
-    const keyUpgrade = !!old && date === today && !old.aiOn && !!process.env.GEMINI_API_KEY && !old.upgraded;
-    const upgrade = keyUpgrade || (!!old && date === today && (old.v || 1) < C.CW_VERSION);
+    // While the key is set but Gemini keeps failing (e.g. a key from a billed project with no credit), it is
+    // tried again every 15 minutes; the puzzle is only replaced when Gemini actually wrote the clues.
+    const keySet = !!process.env.GEMINI_API_KEY;
+    const versionUp = !!old && date === today && (old.v || 1) < C.CW_VERSION;
+    const keyFirst = !!old && date === today && !old.aiOn && keySet && !old.upgraded;
+    const keyRetry = !!old && date === today && !old.aiOn && keySet && !!old.upgraded && now - (old.aiTry || old.createdAt || 0) > 15 * 60e3;
+    const keyUpgrade = keyFirst || keyRetry;
+    const upgrade = keyUpgrade || versionUp;
     if (old && !upgrade) return old;
     if (!old && date !== today) return null;
     // A remake that failed is not tried again for 10 minutes (each try reads the feeds and asks Gemini).
@@ -62,7 +68,16 @@ export async function getOrMake(db, date, today, now = Date.now()) {
         try { await ref.set(kept); } catch (e2) { }
         return kept;
     }
-    if (upgrade) { if (keyUpgrade) made.upgraded = true; await ref.set(made); return made; }
+    if (upgrade) {
+        if (keyUpgrade) made.upgraded = true;
+        // A retry that still has no Gemini clues keeps the puzzle you may be halfway through.
+        if (keyRetry && !versionUp && made.made !== 'gemini') {
+            const kept = { ...old, aiTry: now, aiError: made.aiError };
+            await ref.set(kept); return kept;
+        }
+        made.aiTry = now;
+        await ref.set(made); return made;
+    }
     try { await ref.create(made); return made; }
     catch (e) { const again = (await ref.get()).data(); return again || made; } // someone else made it first
 }
@@ -133,6 +148,7 @@ async function geminiEntries(items, date) {
         catch (e) { lastErr = `model ${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`; continue; }
         if (r.status === 404 || r.status === 400) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160); lastErr = `model ${m}: HTTP ${r.status}${t ? ' ' + t : ''}`; continue; }
         if (r.status === 401 || r.status === 403) throw new Error(`Gemini refused the key (HTTP ${r.status}); check GEMINI_API_KEY on Vercel`);
+        if (r.status === 402) throw new Error('Gemini HTTP 402: the key belongs to a Google project on paid Prepay billing with no credit left. Make a new key in AI Studio under a new project without billing (free tier) and put it in Vercel');
         if (!r.ok) throw new Error(`Gemini HTTP ${r.status}${r.status === 429 ? ' (free limit reached for now)' : ''}`);
         const j = await r.json();
         const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';

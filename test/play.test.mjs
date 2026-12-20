@@ -70,6 +70,7 @@ globalThis.fetch = async (url, opt) => {
     if (u.includes('generativelanguage.googleapis.com')) {
         gemini++;
         if (geminiMode === '429') return new Response('{}', { status: 429 });
+        if (geminiMode === '402') return new Response('{}', { status: 402 });
         const prompt = JSON.parse(opt.body).contents[0].parts[0].text;
         assert.ok(!/Kerala cabinet/.test(prompt), 'Kerala news is not sent');
         assert.ok(!/bus collides|LIVE|\| The search/.test(prompt), 'accidents, live blogs and profiles are not sent');
@@ -127,6 +128,18 @@ assert.equal(b.puzzle.entries.filter(e => e.answer === 'ISRAEL').length, 1);
 assert.ok(b.puzzle.entries.find(e => e.answer === 'INSURANCE')?.link.includes('indianexpress.com/article/india/x1'), 'clue links to its story');
 const c = await getOrMake(db, today, today, now + 1000);
 assert.equal(gemini, 1, 'stored puzzle is reused'); assert.deepEqual(c, b);
+
+// Key set but Gemini refuses (402: billed project with no credit): retried every 15 minutes, puzzle kept until it works.
+store.set(today, { ...store.get(today), aiOn: false, made: 'headlines', upgraded: true, aiTry: now, aiError: 'Gemini HTTP 402' });
+const before = JSON.stringify(store.get(today).puzzle);
+geminiMode = '402';
+const r1 = await getOrMake(db, today, today, now + 5 * 60e3);
+assert.equal(r1.aiTry, now, 'no retry within 15 minutes');
+const r2 = await getOrMake(db, today, today, now + 20 * 60e3);
+assert.equal(JSON.stringify(r2.puzzle), before, 'failed retry keeps the puzzle'); assert.equal(r2.aiTry, now + 20 * 60e3); assert.match(r2.aiError, /402/);
+geminiMode = 'ok';
+const r3 = await getOrMake(db, today, today, now + 40 * 60e3);
+assert.equal(r3.made, 'gemini', 'fixed key → Gemini clues');
 
 // Gemini over its free limit: headline clues, and the error is kept.
 geminiMode = '429';

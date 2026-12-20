@@ -34,7 +34,7 @@ export default async function handler(req, res) {
         if (date < C.shiftDay(today, -7)) return res.status(400).json({ ok: false, error: 'Only the last 7 days are kept.' });
         const doc = await getOrMake(db, date, today, now);
         if (!doc) return res.status(404).json({ ok: false, date, today, error: 'There was no crossword that day.' });
-        return res.status(200).json({ ok: true, today, aiOn: !!process.env.GEMINI_API_KEY, ...doc });
+        return res.status(200).json({ ok: true, today, ...doc, keySet: !!process.env.GEMINI_API_KEY });
     } catch (e) {
         console.error('crossword:', e);
         return res.status(500).json({ ok: false, error: e.message });
@@ -50,8 +50,18 @@ export async function getOrMake(db, date, today, now = Date.now()) {
     const upgrade = keyUpgrade || (!!old && date === today && (old.v || 1) < C.CW_VERSION);
     if (old && !upgrade) return old;
     if (!old && date !== today) return null;
-    const made = await makePuzzle(db, date, now);
-    if (!made) return old;
+    // A remake that failed is not tried again for 10 minutes (each try reads the feeds and asks Gemini).
+    if (old && old.remakeTry && now - old.remakeTry < 10 * 60e3) return old;
+    let made;
+    try { made = await makePuzzle(db, date, now); }
+    catch (e) {
+        const why = e.message || String(e);
+        console.error('crossword: remake failed:', why);
+        if (!old) throw e;
+        const kept = { ...old, remakeTry: now, remakeError: why };
+        try { await ref.set(kept); } catch (e2) { }
+        return kept;
+    }
     if (upgrade) { if (keyUpgrade) made.upgraded = true; await ref.set(made); return made; }
     try { await ref.create(made); return made; }
     catch (e) { const again = (await ref.get()).data(); return again || made; } // someone else made it first
@@ -76,9 +86,9 @@ export async function makePuzzle(db, date, now = Date.now()) {
         return [];
     }));
     const all = C.rankNews(C.dedupeNews(lists.flat()));
-    const india = all.filter(x => x.scope === 'india').slice(0, 22), world = all.filter(x => x.scope === 'world').slice(0, 22);
+    const india = all.filter(x => x.scope === 'india').slice(0, 16), world = all.filter(x => x.scope === 'world').slice(0, 16);
     const items = [...india, ...world];
-    if (items.length < 6) { console.error('crossword: too little news', feeds); return null; }
+    if (items.length < 6) throw new Error(`only ${items.length} news stories could be read (` + Object.entries(feeds).map(([k, f]) => `${k}: ${f.ok ? f.n : f.error}`).join(', ') + ')');
 
     let entries = [], aiError = '';
     const aiOn = !!process.env.GEMINI_API_KEY;
@@ -93,7 +103,7 @@ export async function makePuzzle(db, date, now = Date.now()) {
         entries.push(...fb.filter(e => e.scope === scope).slice(0, Math.max(0, 8 - have)));
     }
     const puzzle = C.buildPuzzle(entries, date);
-    if (!puzzle || puzzle.entries.length < 4) { console.error('crossword: could not lay out', entries.length); return null; }
+    if (!puzzle || puzzle.entries.length < 4) throw new Error(`couldn’t fit the answers into a grid (${entries.length} answers)`);
     const out = { v: C.CW_VERSION, date, puzzle, made: aiOn && !aiError ? 'gemini' : 'headlines', aiOn: aiOn && !aiError, aiError, feeds, createdAt: now };
 
     // Sunday: a recap crossword from Monday–Saturday.
@@ -108,12 +118,21 @@ export async function makePuzzle(db, date, now = Date.now()) {
 
 async function geminiEntries(items, date) {
     const key = process.env.GEMINI_API_KEY;
-    const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean))];
-    const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: C.geminiCrosswordPrompt(items, date) }] }], generationConfig: { temperature: 0.4, responseMimeType: 'application/json' } });
+    const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
+    const prompt = C.geminiCrosswordPrompt(items, date);
+    const deadline = Date.now() + 38000; // the whole function has 60 s; feeds take some of it
     let lastErr = '';
     for (const m of models) {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(40000) });
-        if (r.status === 404 || r.status === 400) { lastErr = `model ${m}: HTTP ${r.status}`; continue; }
+        const left = deadline - Date.now();
+        if (left < 5000) { lastErr = lastErr || 'out of time'; break; }
+        const generationConfig = { temperature: 0.4, responseMimeType: 'application/json' };
+        if (m === 'gemini-2.5-flash') generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig });
+        let r;
+        try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(Math.min(30000, left)) }); }
+        catch (e) { lastErr = `model ${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`; continue; }
+        if (r.status === 404 || r.status === 400) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160); lastErr = `model ${m}: HTTP ${r.status}${t ? ' ' + t : ''}`; continue; }
+        if (r.status === 401 || r.status === 403) throw new Error(`Gemini refused the key (HTTP ${r.status}); check GEMINI_API_KEY on Vercel`);
         if (!r.ok) throw new Error(`Gemini HTTP ${r.status}${r.status === 429 ? ' (free limit reached for now)' : ''}`);
         const j = await r.json();
         const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
@@ -121,5 +140,5 @@ async function geminiEntries(items, date) {
         if (entries.length < 4) throw new Error('Gemini gave too few usable clues');
         return entries;
     }
-    throw new Error('No Gemini model available (' + lastErr + ')');
+    throw new Error('Gemini didn’t answer (' + lastErr + ')');
 }

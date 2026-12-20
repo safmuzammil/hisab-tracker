@@ -327,7 +327,7 @@ import * as CW from "./lib/crossword.js";
 // Play tab state (declared early: switchTab can run before the Play section below is evaluated).
 const PLAY_KEYS_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 let playView = localStorage.getItem('hisab_play_view') || 'crossword';
-let cwData = null, cwMode = 'daily', cwSel = null, cwLoading = false, cwError = '';
+let cwData = null, cwMode = 'daily', cwSel = null, cwLoading = false, cwError = '', cwFetchError = '', cwFetchedAt = 0;
 let sdSel = -1, sdNotes = false;
 let playTimer = null;
 let sdCache = null;
@@ -13309,6 +13309,7 @@ function renderPlay() {
     const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
     if (playView === 'sudoku') renderSudoku();
     else if (playView === 'review') renderPlayReview();
+    else if (cwData && currentUser && Date.now() - cwFetchedAt > 120e3) loadCrossword();
     else renderCrossword();
     startPlayTimer();
 }
@@ -13468,9 +13469,20 @@ function cwCells(e) { return Array.from({ length: e.answer.length }, (_, k) => e
 function cwEntrySolved(e, st) { return cwCells(e).every(([r, c], k) => st.fill[r + ',' + c] === e.answer[k]); }
 function cwEntryAt(r, c, dir) { const p = cwPuzzle(); return p.entries.findIndex(e => e.dir === dir && cwCells(e).some(([a, b]) => a === r && b === c)); }
 
+function cwStatusLine() {
+    const d = cwData || {}, out = [];
+    if (d.made === 'gemini') out.push('Gemini key working.');
+    else if (d.keySet === false) out.push('Gemini key not found on the server: add GEMINI_API_KEY for Production in Vercel and redeploy.');
+    else if (d.keySet) out.push('Gemini key found, but Gemini didn’t write these clues' + (d.aiError ? ' (' + d.aiError + ')' : '') + '.');
+    if (d.remakeError) out.push('Couldn’t remake today’s puzzle: ' + d.remakeError + '.');
+    if (cwFetchError) out.push('Couldn’t refresh: ' + cwFetchError + '.');
+    if (cwFetchedAt) out.push('Checked ' + new Date(cwFetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.');
+    return out.join(' ');
+}
+
 async function loadCrossword(force = false) {
     const d = playToday(), ck = 'hisab_cw_' + d;
-    if (!force && cwData && cwData.date === d) return renderCrossword();
+    if (!force && cwData && cwData.date === d && Date.now() - cwFetchedAt < 120e3) return renderCrossword();
     try { const cached = JSON.parse(localStorage.getItem(ck) || 'null'); if (cached && cached.puzzle) { cwData = cached; if (!force) renderCrossword(); } } catch (e) { }
     if (!currentUser) { if (!cwData) { cwError = 'signin'; renderCrossword(); } return; }
     if (cwLoading) return;
@@ -13480,12 +13492,12 @@ async function loadCrossword(force = false) {
         if (r.status === 401) r = await fetch('/api/crossword?date=' + d, { headers: { Authorization: 'Bearer ' + await currentUser.getIdToken(true) } });
         const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
         if (!j.ok) throw new Error(j.error || 'HTTP ' + r.status);
-        cwData = j;
+        cwData = j; cwFetchError = ''; cwFetchedAt = Date.now();
         try {
             localStorage.setItem(ck, JSON.stringify(j));
             Object.keys(localStorage).filter(k => k.startsWith('hisab_cw_') && k !== ck).forEach(k => localStorage.removeItem(k));
         } catch (e) { }
-    } catch (e) { if (!cwData) cwError = e.message || 'Couldn’t load the crossword.'; }
+    } catch (e) { cwFetchError = e.message || 'Couldn’t load the crossword.'; if (!cwData) cwError = cwFetchError; }
     cwLoading = false;
     if (playActive() && playView === 'crossword') renderCrossword();
 }
@@ -13555,7 +13567,8 @@ function renderCrossword() {
             <div><h4>Across</h4><ol>${across.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
             <div><h4>Down</h4><ol>${down.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
         </div>
-        <div class="field-hint">${cwData.made === 'gemini' ? 'Clues written by Gemini from' : 'Each clue is a headline with the answer blanked out, from'} today’s news: The Hindu, Indian Express, BBC News and Al Jazeera. Answers you reveal go to Review.${cwData.made === 'gemini' ? '' : cwData.aiOn ? ` Gemini couldn’t write today’s clues${cwData.aiError ? ' (' + escapeHTML(cwData.aiError) + ')' : ''}; it tries again tomorrow.` : ' Add a free Gemini key on the server (GEMINI_API_KEY) for proper crossword clues with explanations.'}</div>`;
+        <div class="field-hint">${cwData.made === 'gemini' ? 'Clues written by Gemini from' : 'Each clue is a headline with the answer blanked out, from'} today’s news: The Hindu, Indian Express, BBC News and Al Jazeera. Answers you reveal go to Review.</div>
+        <div class="field-hint cw-status">${escapeHTML(cwStatusLine())}</div>`;
     host.querySelector('#cw-grid').onclick = e => { const b = e.target.closest('[data-r]'); if (b) cwTap(+b.dataset.r, +b.dataset.c); };
     host.querySelectorAll('.cw-clue').forEach(li => li.onclick = ev => { if (ev.target.closest('a')) return; const i = +li.dataset.e, en = p.entries[i]; const firstEmpty = cwCells(en).find(([r, c]) => !st.fill[r + ',' + c]) || cwCells(en)[0]; cwSel = { mode: cwMode, e: i, r: firstEmpty[0], c: firstEmpty[1] }; renderCrossword(); document.getElementById('cw-grid')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     host.querySelectorAll('.cw-kb [data-k]').forEach(b => b.onclick = () => cwType(b.dataset.k));

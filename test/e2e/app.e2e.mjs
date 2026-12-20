@@ -246,6 +246,14 @@ const AYAHS = [7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 
 const addTask = (page, id, title, base = 1) => page.evaluate(([id, title, base]) => { __t.getTasks().push({ id, title, type: 'daily', baseTarget: base, totalYearlyTarget: 300 * base, currentTarget: 300 * base, createdAt: Date.now() - 30 * 86400000 }); __t.render(); }, [id, title, base]);
 const isDone = (page, id) => page.evaluate(id => __t.getTaskStatus(__t.getTasks().find(t => t.id === id)).isDone, id);
 
+await check('Daily Hizb from Deen shows as a daily task (Swalath already has one)', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    const ts = await page.evaluate(() => __t.getTasks().filter(t => /hizb|swalath/i.test(t.title)).map(t => t.id + ':' + t.type + ':' + t.baseTarget));
+    assert.deepEqual(ts.sort(), ['deen-hizb:daily:1', 't9:daily:100']);
+    assert.match(await page.innerText('#tab-tasks'), /\bHizb\b/);
+    noErrors(errors); await ctx.close();
+});
+
 await check('Prayer tasks and the prayer tracker tick each other', async () => {
     const { ctx, page, errors } = await openApp({ hash: '#tasks' });
     await addTask(page, 't30', 'Fajr in jamaah'); await addTask(page, 't31', 'Isha');

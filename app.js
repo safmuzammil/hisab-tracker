@@ -8135,6 +8135,7 @@ function goalRingHTML(label, color, done, goal, streak, unit) {
 function saveDeenGoals() {
     const g = id => Math.max(0, parseFloat(document.getElementById(id)?.value) || 0);
     extraData.goals = { hizb: g('goal-hizb'), swalath: g('goal-swalath'), dhikr: g('goal-dhikr') };
+    syncGoalTasks();
     touchExtra(); saveData(); showToast('Daily goals saved', '🎯'); renderDeenExtras();
 }
 function toggleGoalEdit() { document.getElementById('goal-edit')?.classList.toggle('open'); }
@@ -11810,7 +11811,33 @@ function feedsTask(kind, t, h) {
     if (kind === 'dhikr') return isDhikrLog(h) && !SWALATH_RE.test(h.title || '') && taskDhikrMatches(t, false).some(x => x.d.id === h.dhikrId || dhikrKey(x.d.name) === dhikrKey(String(h.title).replace(/^Dhikr:\s*/i, '')));
     return false;
 }
-function feedSwalathTasks() { return ['swalath', 'hizb', 'qada', 'dhikr'].reduce((n, k) => n + feedDeenTasks(k), 0); }
+function feedSwalathTasks() { return ensureDeenGoalTasks() + ['swalath', 'hizb', 'qada', 'dhikr'].reduce((n, k) => n + feedDeenTasks(k), 0); }
+// Your daily Hizb and Swalath (the Deen tab's daily goals) also live in Tasks as daily tasks, unless you already
+// have one or deleted it. Fixed ids, so two devices never make two of them.
+const DEEN_GOAL_TASKS = [['deen-hizb', 'hizb', 'Hizb', 'hizb', 1], ['deen-swalath', 'swalath', 'Swalath', 'swalath', 100]];
+function ensureDeenGoalTasks() {
+    let n = 0; const g = (extraData && extraData.goals) || {};
+    const all = tasks.concat(archivedTasks || []);
+    for (const [id, kind, title, goalKey, def] of DEEN_GOAL_TASKS) {
+        if (isDeleted(id) || all.some(t => t && (t.id === id || deenTaskKind(t) === kind))) continue;
+        const base = Number(g[goalKey]) || def, now = Date.now(), total = getPeriodsLeft('daily', now) * base;
+        tasks.push({ id, createdAt: now, title, type: 'daily', subtasks: [], tags: [], baseTarget: base, totalYearlyTarget: total, currentTarget: total, donationPenalty: 0, isMaxOnceDaily: false, missedCount: 0, sortOrder: tasks.length, penaltyCheckDate: new Date().toDateString(), lastEvaluatedDateKey: toDateKey(new Date(now - 86400000)), isCompleted: false, legacyMigrated: true, fromDeenGoal: kind });
+        n++;
+    }
+    return n;
+}
+// Changing a daily goal in Deen changes the daily amount of its task.
+function syncGoalTasks() {
+    const g = (extraData && extraData.goals) || {};
+    for (const [id, , , goalKey] of DEEN_GOAL_TASKS) {
+        const t = tasks.find(x => x.id === id); const base = Number(g[goalKey]) || 0;
+        if (!t || !base || t.baseTarget === base) continue;
+        const left = getPeriodsLeft('daily', Date.now());
+        t.currentTarget = Math.max(0, (t.currentTarget || 0) + (base - t.baseTarget) * left);
+        t.totalYearlyTarget = Math.max(0, (t.totalYearlyTarget || 0) + (base - t.baseTarget) * left);
+        t.baseTarget = base;
+    }
+}
 function feedDeenTasks(kind) {
     const list = tasks.filter(t => deenTaskKind(t) === kind); if (!list.length) return 0;
     const todayKey = toDateKey(Date.now());

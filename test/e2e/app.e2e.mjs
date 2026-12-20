@@ -396,6 +396,34 @@ await check('Play: the news crossword loads, takes typing, files revealed answer
     noErrors(errors); await ctx.close();
 });
 
+await check('Play: True or False runs 60 seconds; points, levels, shield, stats and badges add up', async () => {
+    const at = new Date(2026, 11, 22, 10, 0); // Tuesday
+    const C = await import('../../lib/crossword.js');
+    const ents = [['Repo rate', 'india'], ['Ukraine', 'world'], ['Gaganyaan', 'india'], ['Netanyahu', 'world'], ['Tariffs', 'world'], ['Assam', 'india']].map(([a, s]) => ({ answer: C.normAnswer(a), enumr: C.enumOf(a), clue: 'Clue ' + a, scope: s, topic: s === 'india' ? 'Economy' : 'International Relations', link: 'https://www.thehindu.com/x.ece' }));
+    const puzzle = C.buildPuzzle(ents, '2026-12-22');
+    const tf = Array.from({ length: 12 }, (_, k) => ({ s: 'Statement number ' + k, a: k % 2 === 0, why: 'Fact ' + k, topic: k < 6 ? 'Economy' : 'Polity', scope: k < 6 ? 'india' : 'world', link: 'https://www.bbc.com/news/' + k }));
+    const { ctx, page, errors } = await openApp({ at, hash: '#dashboard' });
+    await ctx.route('**/api/crossword**', r => r.fulfill({ json: { ok: true, date: '2026-12-22', today: '2026-12-22', made: 'gemini', keySet: true, puzzle, tf, tfMade: 'gemini' } }));
+    // History: crossword on Sun 20 and Mon 21? Only Sun 20 and Sat 19 → Monday missed, shield keeps the streak.
+    await page.evaluate(() => { const p = __t.rd().play = {}; p['c:2026-12-19'] = { done: 1, n: 10, rev: 0, t: 300 }; p['c:2026-12-20'] = { done: 1, n: 10, rev: 2, t: 600 }; p['s:2026-12-21'] = { done: 1, lvl: 'Medium', t: 500, h: 0 }; });
+    await page.evaluate(() => { __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }); switchTab('play'); setPlayView('tf'); }); await page.clock.runFor(1500);
+    const mind = await page.innerText('#play-streaks');
+    assert.match(mind, /Seeker/); assert.match(mind, /285 points/, mind); // 145 + 80 (crosswords) + 60 (Sudoku under par)
+    await page.$eval('.tf-start', b => b.click()); await page.clock.runFor(300);
+    for (let k = 0; k < 5; k++) { await page.keyboard.press(k === 3 ? "ArrowRight" : (k % 2 === 0 ? "t" : "f")); await page.clock.runFor(100); } // all 5 right
+    await page.clock.runFor(61000);
+    const rec = await page.evaluate(() => __t.rd().play['t:2026-12-22']);
+    assert.ok(rec && rec.done && rec.c === 5 && rec.n === 12 && rec.pts === 50, JSON.stringify(rec));
+    assert.match(await page.innerText('#tf-body'), /5 of 12 right/);
+    await page.evaluate(() => setPlayView('stats')); await page.clock.runFor(300);
+    const stats = await page.innerText('#stats-body');
+    assert.match(stats, /This week vs last week/); assert.match(stats, /Fastest Medium Sudoku/); assert.match(stats, /Economy/);
+    assert.ok(await page.$('.badge.got'), 'some badges earned'); assert.ok(await page.$('.badge.locked'), 'locked badges shown');
+    const streak = await page.evaluate(() => [...document.querySelectorAll('.mind-chip b')].map(b => b.textContent));
+    assert.equal(streak[0], '2', 'crossword streak kept by the shield over Monday: ' + streak);
+    noErrors(errors); await ctx.close();
+});
+
 await browser.close();
 console.log(`e2e: ${passed} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

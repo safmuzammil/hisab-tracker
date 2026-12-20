@@ -41,6 +41,21 @@ export default async function handler(req, res) {
     }
 }
 
+// Puzzles made before True or False existed (or whose statements came from headlines while a key is set)
+// get the day's statements added without touching the crossword. Retried at most every 15 minutes.
+async function withTrueFalse(ref, doc, date, today, now) {
+    const want = date === today && (!doc.tf || (doc.tfMade !== 'gemini' && !!process.env.GEMINI_API_KEY)) && now - (doc.tfAt || 0) > 15 * 60e3;
+    if (!want) return doc;
+    try {
+        const { items } = await readNews(now);
+        const t = await makeTrueFalse(items, date);
+        if (doc.tf && t.tfMade !== 'gemini') { const kept = { ...doc, tfAt: now, tfError: t.tfError }; await ref.set(kept); return kept; }
+        const out = { ...doc, ...t, tfAt: now };
+        await ref.set(out); return out;
+    } catch (e) {
+        const kept = { ...doc, tfAt: now, tfError: e.message }; try { await ref.set(kept); } catch (e2) { } return kept;
+    }
+}
 export async function getOrMake(db, date, today, now = Date.now()) {
     const ref = db.collection('crossword').doc(date);
     const old = (await ref.get()).data() || null;
@@ -54,7 +69,7 @@ export async function getOrMake(db, date, today, now = Date.now()) {
     const keyRetry = !!old && date === today && !old.aiOn && keySet && !!old.upgraded && now - (old.aiTry || old.createdAt || 0) > 15 * 60e3;
     const keyUpgrade = keyFirst || keyRetry;
     const upgrade = keyUpgrade || versionUp;
-    if (old && !upgrade) return old;
+    if (old && !upgrade) return withTrueFalse(ref, old, date, today, now);
     if (!old && date !== today) return null;
     // A remake that failed is not tried again for 10 minutes (each try reads the feeds and asks Gemini).
     if (old && old.remakeTry && now - old.remakeTry < 10 * 60e3) return old;
@@ -88,7 +103,7 @@ async function fetchText(url) {
     return r.text();
 }
 
-export async function makePuzzle(db, date, now = Date.now()) {
+export async function readNews(now = Date.now()) {
     const feeds = {};
     const lists = await Promise.all(C.CW_SOURCES.map(async src => {
         for (const url of src.rss) {
@@ -104,12 +119,19 @@ export async function makePuzzle(db, date, now = Date.now()) {
     const india = all.filter(x => x.scope === 'india').slice(0, 16), world = all.filter(x => x.scope === 'world').slice(0, 16);
     const items = [...india, ...world];
     if (items.length < 6) throw new Error(`only ${items.length} news stories could be read (` + Object.entries(feeds).map(([k, f]) => `${k}: ${f.ok ? f.n : f.error}`).join(', ') + ')');
+    return { items, feeds };
+}
 
+export async function makePuzzle(db, date, now = Date.now()) {
+    const { items, feeds } = await readNews(now);
     let entries = [], aiError = '';
     const aiOn = !!process.env.GEMINI_API_KEY;
-    if (aiOn) {
-        try { entries = await geminiEntries(items, date); } catch (e) { aiError = e.message; }
-    }
+    // Crossword clues and the True or False statements are asked for at the same time.
+    const [cw, tfOut] = await Promise.all([
+        aiOn ? geminiEntries(items, date).then(e => ({ e }), err => ({ err })) : Promise.resolve({ e: [] }),
+        makeTrueFalse(items, date),
+    ]);
+    if (cw.err) aiError = cw.err.message; else entries = cw.e;
     const used = new Set(entries.map(e => e.answer));
     const fb = C.fallbackEntries(items).filter(e => !used.has(e.answer));
     // Top up a thin Gemini answer (or replace a missing one) with headline clues, keeping India/world balanced.
@@ -119,7 +141,7 @@ export async function makePuzzle(db, date, now = Date.now()) {
     }
     const puzzle = C.buildPuzzle(entries, date);
     if (!puzzle || puzzle.entries.length < 4) throw new Error(`couldn’t fit the answers into a grid (${entries.length} answers)`);
-    const out = { v: C.CW_VERSION, date, puzzle, made: aiOn && !aiError ? 'gemini' : 'headlines', aiOn: aiOn && !aiError, aiError, feeds, createdAt: now };
+    const out = { v: C.CW_VERSION, date, puzzle, made: aiOn && !aiError ? 'gemini' : 'headlines', aiOn: aiOn && !aiError, aiError, feeds, createdAt: now, ...tfOut, tfAt: now };
 
     // Sunday: a recap crossword from Monday–Saturday.
     if (new Date(date + 'T12:00:00Z').getUTCDay() === 0) {
@@ -131,11 +153,11 @@ export async function makePuzzle(db, date, now = Date.now()) {
     return out;
 }
 
-async function geminiEntries(items, date) {
+// Ask Gemini for JSON; tries the models in turn within the time budget. Returns the reply text.
+async function geminiText(prompt, budgetMs = 38000) {
     const key = process.env.GEMINI_API_KEY;
     const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
-    const prompt = C.geminiCrosswordPrompt(items, date);
-    const deadline = Date.now() + 38000; // the whole function has 60 s; feeds take some of it
+    const deadline = Date.now() + budgetMs; // the whole function has 60 s; feeds take some of it
     let lastErr = '';
     for (const m of models) {
         const left = deadline - Date.now();
@@ -151,10 +173,23 @@ async function geminiEntries(items, date) {
         if (r.status === 402) throw new Error('Gemini HTTP 402: the key belongs to a Google project on paid Prepay billing with no credit left. Make a new key in AI Studio under a new project without billing (free tier) and put it in Vercel');
         if (!r.ok) throw new Error(`Gemini HTTP ${r.status}${r.status === 429 ? ' (free limit reached for now)' : ''}`);
         const j = await r.json();
-        const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
-        const entries = C.parseCrosswordReply(text, items);
-        if (entries.length < 4) throw new Error('Gemini gave too few usable clues');
-        return entries;
+        return (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
     }
     throw new Error('Gemini didn’t answer (' + lastErr + ')');
+}
+async function geminiEntries(items, date) {
+    const entries = C.parseCrosswordReply(await geminiText(C.geminiCrosswordPrompt(items, date)), items);
+    if (entries.length < 4) throw new Error('Gemini gave too few usable clues');
+    return entries;
+}
+// The day's True or False: Gemini's statements, topped up from headlines when needed.
+async function makeTrueFalse(items, date) {
+    let tf = [], tfError = '';
+    if (process.env.GEMINI_API_KEY) {
+        try { tf = C.parseTrueFalseReply(await geminiText(C.geminiTrueFalsePrompt(items, date), 30000), items); if (tf.length < 6) throw new Error('Gemini gave too few statements'); }
+        catch (e) { tfError = e.message; tf = []; }
+    }
+    const tfMade = tf.length ? 'gemini' : 'headlines';
+    if (tf.length < C.TF_COUNT) tf.push(...C.fallbackTrueFalse(items, date).slice(0, C.TF_COUNT - tf.length));
+    return { tf, tfMade, tfError };
 }

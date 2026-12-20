@@ -331,6 +331,7 @@ let cwData = null, cwMode = 'daily', cwSel = null, cwLoading = false, cwError = 
 let sdSel = -1, sdNotes = false;
 let playTimer = null;
 let sdCache = null;
+let cwGlow = new Set();
 
 const firebaseConfig = {
     apiKey: "AIzaSyBPw0XqzplPvH6KxbcJxwYNdyjfdPDntNo",
@@ -13286,18 +13287,12 @@ Object.assign(window, { renderWorld, loadWorld, drawWorld, shiftWorldWeek, markW
 
 function playToday() { return CW.dateKeyInTz(Date.now()); }
 function playRec() { const R = rd(); if (!R.play || typeof R.play !== 'object' || Array.isArray(R.play)) R.play = {}; return R.play; }
-function playStreak(prefix) {
-    const rec = playRec(); let d = playToday(), n = 0;
-    if (!rec[prefix + ':' + d]?.done) d = CW.shiftDay(d, -1);
-    while (n < 2000 && rec[prefix + ':' + d]?.done) { n++; d = CW.shiftDay(d, -1); }
-    return n;
-}
 function playFmtTime(s) { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}:${String(s % 60).padStart(2, '0')}`; }
-function playLeftToday() { const rec = playRec(), d = playToday(); return (rec['s:' + d]?.done ? 0 : 1) + (rec['c:' + d]?.done ? 0 : 1); }
+function playLeftToday() { const rec = playRec(), d = playToday(); return ['s', 'c', 't'].filter(g => !rec[g + ':' + d]?.done).length; }
 function playReviewItems() { return Object.entries(playRec()).filter(([k, v]) => k.startsWith('m:') && v && !v.gone).map(([k, v]) => ({ key: k, ...v })).sort((a, b) => (b.at || 0) - (a.at || 0)); }
 
 function setPlayView(v) {
-    if (!['crossword', 'sudoku', 'review'].includes(v)) v = 'crossword';
+    if (!['crossword', 'sudoku', 'tf', 'stats', 'review'].includes(v)) v = 'crossword';
     playView = v; localStorage.setItem('hisab_play_view', v);
     document.querySelectorAll('#play-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.pview === v));
     document.querySelectorAll('.play-view').forEach(x => x.classList.toggle('active', x.dataset.pview === v));
@@ -13305,25 +13300,24 @@ function setPlayView(v) {
 }
 function playActive() { return document.getElementById('tab-play')?.classList.contains('active'); }
 function renderPlay() {
+    playCheckBadges(false);
     renderPlayStreaks();
     const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
+    document.getElementById('tab-play')?.setAttribute('data-pview', playView);
     if (playView === 'sudoku') renderSudoku();
     else if (playView === 'review') renderPlayReview();
+    else if (playView === 'stats') renderPlayStats();
+    else if (playView === 'tf') { if (currentUser && (!cwData || Date.now() - cwFetchedAt > 120e3) && !cwLoading) loadCrossword(); renderTrueFalse(); }
     else if (cwData && currentUser && Date.now() - cwFetchedAt > 120e3) loadCrossword();
     else renderCrossword();
     startPlayTimer();
 }
-function renderPlayStreaks() {
-    const host = document.getElementById('play-streaks'); if (!host) return;
-    const rec = playRec(), d = playToday();
-    const chip = (label, prefix) => { const n = playStreak(prefix), done = !!rec[prefix + ':' + d]?.done; return `<div class="play-streak ${done ? 'done' : ''}"><b>${n}</b><span>${label}<small>${n === 1 ? 'day' : 'days'} in a row${done ? ' · done today' : ''}</small></span></div>`; };
-    host.innerHTML = chip('Crossword', 'c') + chip('Sudoku', 's');
-}
 function updatePlayBadges() {
     const rec = playRec(), d = playToday();
-    const c = rec['c:' + d], s = rec['s:' + d];
-    const sub = `Crossword ${c?.done ? '✓' : 'to do'} · Sudoku ${s?.done ? '✓' : 'to do'}`;
-    const el = document.getElementById('tile-play-sub'); if (el) el.innerText = (c?.done && s?.done) ? 'Both done today ✓' : sub;
+    const c = rec['c:' + d], s = rec['s:' + d], t = rec['t:' + d];
+    const sub = `Crossword ${c?.done ? '✓' : 'to do'} · Sudoku ${s?.done ? '✓' : 'to do'} · True or False ${t?.done ? '✓' : 'to do'}`;
+    const lv = mindLevel(playTotalPts());
+    const el = document.getElementById('tile-play-sub'); if (el) el.innerText = (c?.done && s?.done && t?.done) ? `All three done today ✓ · ${lv.name}` : sub;
     const dc = document.getElementById('drawer-count-play'); if (dc) dc.innerText = playLeftToday() || '';
 }
 
@@ -13420,11 +13414,13 @@ function sdAct(a) {
 function sdFinish(st) {
     const p = sdPuzzle();
     st.done = true; sdSave(st);
-    playRec()['s:' + p.date] = { done: 1, lvl: p.level, t: st.t || 0, h: st.hints || 0, at: Date.now() };
+    const v = { done: 1, lvl: p.level, t: st.t || 0, h: st.hints || 0, at: Date.now() };
+    v.pts = playPts('s:' + p.date, v);
+    playRec()['s:' + p.date] = v;
     saveData();
     sealBurst('gain');
-    showToast(`Sudoku solved in ${playFmtTime(st.t)}`, '✓');
-    updatePlayBadges(); renderPlayStreaks();
+    showToast(`Sudoku solved in ${playFmtTime(st.t)} · +${v.pts} points`, '✓');
+    playAfterResult();
 }
 document.addEventListener('keydown', e => {
     if (!playActive() || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
@@ -13500,6 +13496,7 @@ async function loadCrossword(force = false) {
     } catch (e) { cwFetchError = e.message || 'Couldn’t load the crossword.'; if (!cwData) cwError = cwFetchError; }
     cwLoading = false;
     if (playActive() && playView === 'crossword') renderCrossword();
+    if (playActive() && playView === 'tf') renderTrueFalse();
 }
 
 function renderCrossword() {
@@ -13526,7 +13523,8 @@ function renderCrossword() {
         if (!g) { cells += '<i class="cw-block"></i>'; continue; }
         const k = r + ',' + c, v = st.fill[k] || '';
         const rev = g.entries.some(x => revSet.has(x)) && v === g.letter && st.revCells?.[k];
-        const cls = ['cw-cell', curCells.has(k) ? 'word' : '', cwSel.r === r && cwSel.c === c ? 'sel' : '', st.wrong[k] && v && v !== g.letter ? 'bad' : '', rev ? 'rev' : '', st.done ? 'done' : ''].filter(Boolean).join(' ');
+        const solvedCell = g.entries.some(x => cwEntrySolved(p.entries[x], st));
+        const cls = ['cw-cell', solvedCell ? 'solved' : '', cwGlow.has(k) ? 'glow' : '', curCells.has(k) ? 'word' : '', cwSel.r === r && cwSel.c === c ? 'sel' : '', st.wrong[k] && v && v !== g.letter ? 'bad' : '', rev ? 'rev' : '', st.done ? 'done' : ''].filter(Boolean).join(' ');
         cells += `<button type="button" class="${cls}" data-r="${r}" data-c="${c}" aria-label="${g.num ? g.num + ', ' : ''}row ${r + 1} column ${c + 1}${v ? ', ' + v : ''}">${g.num ? `<sup>${g.num}</sup>` : ''}<span>${escapeHTML(v)}</span></button>`;
     }
     const solvedN = p.entries.filter(e => cwEntrySolved(e, st)).length;
@@ -13625,7 +13623,7 @@ function cwType(ch) {
         const nk = Math.min(k + 1, cells.length - 1); // next cell of this word
         cwSel.r = cells[nk][0]; cwSel.c = cells[nk][1];
         triggerHaptic(5);
-        if (wasSolved && cells.every(([r, c]) => st.fill[r + ',' + c])) { cwSaveState(st); if (cwCheckDone(st)) return; if (cwAutoAdvance()) return; }
+        if (wasSolved && cells.every(([r, c]) => st.fill[r + ',' + c])) { cwGlow = new Set(cells.map(x => x.join(','))); setTimeout(() => { cwGlow = new Set(); }, 900); cwSaveState(st); if (cwCheckDone(st)) return; if (cwAutoAdvance()) return; }
     }
     cwSaveState(st); renderCrossword();
 }
@@ -13660,12 +13658,15 @@ function cwCheckDone(st) {
     if (!p.entries.every(e => cwEntrySolved(e, st))) return false;
     st.done = true; cwSaveState(st);
     const rec = playRec(), date = cwData.date;
-    rec[cwRecKey()] = { done: 1, n: p.entries.length, rev: st.rev.length, t: st.t || 0, at: Date.now() };
+    const tp = {}; p.entries.forEach((e, i) => { if (!e.topic) return; const o = tp[e.topic] || (tp[e.topic] = [0, 0]); o[1]++; if (!st.rev.includes(i)) o[0]++; });
+    const v = { done: 1, n: p.entries.length, rev: st.rev.length, t: st.t || 0, tp, at: Date.now() };
+    v.pts = playPts(cwRecKey(), v);
+    rec[cwRecKey()] = v;
     st.rev.forEach(i => { const e = p.entries[i]; if (!e) return; rec['m:' + date + ':' + e.answer] = { clue: e.clue, answer: e.answer, enumr: e.enumr || '', explain: e.explain || '', link: e.link || '', source: e.source || '', scope: e.scope || '', topic: e.topic || '', date: e.day || date, at: Date.now() }; });
     saveData();
-    if (!st.rev.length) { sealBurst('gain'); showToast('Crossword solved, no reveals!', '✓'); }
-    else showToast(`Crossword finished · ${st.rev.length} revealed`, '✓');
-    updatePlayBadges(); renderPlayStreaks(); renderCrossword();
+    if (!st.rev.length) { sealBurst('gain'); showToast(`Crossword solved, no reveals! +${v.pts} points`, '✓'); }
+    else showToast(`Crossword finished · ${st.rev.length} revealed · +${v.pts} points`, '✓');
+    playAfterResult(); renderCrossword();
     const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
     return true;
 }
@@ -13674,12 +13675,12 @@ function cwCheckDone(st) {
 function renderPlayReview() {
     const host = document.getElementById('review-body'); if (!host) return;
     const items = playReviewItems();
-    if (!items.length) { host.innerHTML = `<div class="card empty-play"><b>Nothing to review</b><p class="muted">When you reveal an answer in the crossword, its clue and story land here so you can go over them later.</p></div>`; return; }
+    if (!items.length) { host.innerHTML = `<div class="card empty-play"><b>Nothing to review</b><p class="muted">Answers you reveal in the crossword and True or False statements you get wrong land here, with their stories, so you can go over them later.</p></div>`; return; }
     host.innerHTML = `<div class="field-hint" style="margin:0 0 10px;">Answers you revealed. Try to recall each one, then tap to check. Mark it as learnt when you know it.</div>` + items.map(x => `
         <div class="card review-item" data-key="${escapeHTML(x.key)}">
             <div class="review-meta"><em class="${x.scope === 'india' ? 'in' : 'wo'}">${x.scope === 'india' ? 'India' : 'World'}</em>${x.topic ? ' · ' + escapeHTML(x.topic) : ''} · ${escapeHTML(edFmtDay(x.date))}</div>
-            <div class="review-clue">${escapeHTML(x.clue)} <span class="muted">(${escapeHTML(x.enumr || String(x.answer.length))})</span></div>
-            <details><summary>Show the answer</summary><div class="review-ans">${escapeHTML(x.answer)}</div>${x.explain && !/___/.test(x.clue) ? `<p>${escapeHTML(x.explain)}</p>` : ''}${x.link ? `<a href="${escapeHTML(x.link)}" target="_blank" rel="noopener noreferrer">Read the story${x.source ? ' · ' + escapeHTML(x.source) : ''} ↗</a>` : ''}</details>
+            <div class="review-clue">${x.kind === 'tf' ? 'True or false: ' : ''}${escapeHTML(x.clue)}${x.kind === 'tf' ? '' : ` <span class="muted">(${escapeHTML(x.enumr || String(x.answer.length))})</span>`}</div>
+            <details><summary>Show the answer</summary><div class="review-ans">${escapeHTML(x.kind === 'tf' ? (x.answer === 'TRUE' ? 'True' : 'False') : x.answer)}</div>${x.explain && !/___/.test(x.clue) ? `<p>${escapeHTML(x.explain)}</p>` : ''}${x.link ? `<a href="${escapeHTML(x.link)}" target="_blank" rel="noopener noreferrer">Read the story${x.source ? ' · ' + escapeHTML(x.source) : ''} ↗</a>` : ''}</details>
             <button type="button" class="btn-secondary review-done">Learnt it</button>
         </div>`).join('');
     host.querySelectorAll('.review-done').forEach(b => b.onclick = () => {
@@ -13693,8 +13694,290 @@ function renderPlayReview() {
 function playSealCandidates(consider, earned) {
     consider('play', { id: 'crossword', title: 'News crossword' }, playStreak('c'), STREAK_STEPS);
     consider('play', { id: 'sudoku', title: 'Daily Sudoku' }, playStreak('s'), STREAK_STEPS);
+    consider('play', { id: 'truefalse', title: 'True or False' }, playStreak('t'), STREAK_STEPS);
     const clean = Object.entries(playRec()).filter(([k, v]) => (k.startsWith('c:') || k.startsWith('r:')) && v?.done && !v.rev).length;
     [1, 10, 50, 100].forEach(n => { if (clean >= n) earned.push({ id: `cwclean:${n}`, kind: 'cwclean', n, title: 'News crossword' }); });
 }
 
 Object.assign(window, { setPlayView, renderPlay, loadCrossword, updatePlayBadges });
+// ==========================================
+// PLAY, round 2: Mind points and levels, daily Brain score, streak shields, personal bests,
+// topic mastery, badge wall, week vs last week, and the 60-second True or False.
+// Everything is worked out from readerData.play, so it syncs and is the same on every device.
+// ==========================================
+const SD_PTS = { Medium: 40, 'Medium+': 50, Hard: 60, 'Hard+': 70, Expert: 85, 'Expert+': 100, Master: 120 };
+const SD_PAR = { Medium: 12, 'Medium+': 14, Hard: 17, 'Hard+': 20, Expert: 24, 'Expert+': 28, Master: 32 }; // minutes
+const MIND_LEVELS = [{ name: 'Seeker', at: 0 }, { name: 'Thinker', at: 600 }, { name: 'Scholar', at: 2500 }, { name: 'Sage', at: 7000 }];
+const GAME_KEYS = { c: 'Crossword', s: 'Sudoku', t: 'True or False' };
+
+function playWeekOf(d) { const x = new Date(d + 'T12:00:00Z'); const dow = (x.getUTCDay() + 6) % 7; return CW.shiftDay(d, -dow); }
+// Streak with a shield: one missed day per Monday–Sunday week doesn't break it (never today).
+function playStreakInfo(prefix) {
+    const rec = playRec(), today = playToday(), yday = CW.shiftDay(today, -1);
+    const done = d => !!rec[prefix + ':' + d]?.done;
+    let d = done(today) ? today : yday, n = 0;
+    const shielded = new Set();
+    while (n < 2000) {
+        if (done(d)) { n++; d = CW.shiftDay(d, -1); continue; }
+        const wk = playWeekOf(d), prev = CW.shiftDay(d, -1);
+        if (!shielded.has(wk) && (n > 0 || d === yday) && done(prev)) { shielded.add(wk); d = prev; continue; }
+        break;
+    }
+    return { n, shieldUsed: shielded.has(playWeekOf(today)) };
+}
+function playStreak(prefix) { return playStreakInfo(prefix).n; }
+
+function playPts(key, v) {
+    if (!v || !v.done) return 0;
+    if (v.pts != null) return v.pts;
+    const k = key[0];
+    if (k === 's') { const base = SD_PTS[v.lvl] || 50; return Math.max(10, base - 10 * (v.h || 0)) + (v.t && !v.h && v.t < (SD_PAR[v.lvl] || 20) * 60 ? 20 : 0); }
+    if (k === 'c' || k === 'r') { const solved = Math.max(0, (v.n || 0) - (v.rev || 0)); const p = solved * 10 + (!v.rev ? 30 : 0) + (!v.rev && v.t && v.t < 8 * 60 ? 15 : 0); return k === 'r' ? Math.round(p / 2) : p; }
+    if (k === 't') return (v.c || 0) * 10 + (v.n && v.c === v.n ? 20 : 0);
+    return 0;
+}
+function playResults() { return Object.entries(playRec()).filter(([k, v]) => /^[scrt]:\d{4}-\d{2}-\d{2}$/.test(k) && v && v.done).map(([k, v]) => ({ key: k, g: k[0], date: k.slice(2), v, pts: playPts(k, v) })); }
+function playTotalPts() { return playResults().reduce((a, r) => a + r.pts, 0); }
+function playDayScore(d) { return playResults().filter(r => r.date === d).reduce((a, r) => a + r.pts, 0); }
+function mindLevel(pts) {
+    let i = 0; MIND_LEVELS.forEach((l, k) => { if (pts >= l.at) i = k; });
+    const cur = MIND_LEVELS[i], next = MIND_LEVELS[i + 1];
+    return { i, name: cur.name, next, pct: next ? Math.min(100, Math.round((pts - cur.at) / (next.at - cur.at) * 100)) : 100 };
+}
+
+function playTopicStats(days = 60) {
+    const from = CW.shiftDay(playToday(), -days), out = {};
+    for (const r of playResults()) if (r.date >= from && r.v.tp) for (const [t, [ok, n]] of Object.entries(r.v.tp)) { const o = out[t] || (out[t] = [0, 0]); o[0] += ok; o[1] += n; }
+    return Object.entries(out).map(([t, [ok, n]]) => ({ t, ok, n, pct: n ? Math.round(ok / n * 100) : 0 })).sort((a, b) => b.n - a.n);
+}
+
+function playBests() {
+    const rs = playResults(), out = [];
+    const sd = {}; rs.filter(r => r.g === 's' && !r.v.h && r.v.t).forEach(r => { if (!sd[r.v.lvl] || r.v.t < sd[r.v.lvl]) sd[r.v.lvl] = r.v.t; });
+    Object.keys(SD_PTS).forEach(l => { if (sd[l]) out.push([`Fastest ${l} Sudoku`, playFmtTime(sd[l])]); });
+    // longest run of crosswords with no reveals (in date order)
+    let run = 0, best = 0; rs.filter(r => r.g === 'c').sort((a, b) => a.date < b.date ? -1 : 1).forEach(r => { run = r.v.rev ? 0 : run + 1; best = Math.max(best, run); });
+    if (best) out.push(['Crosswords in a row with no reveals', String(best)]);
+    const tfBest = Math.max(0, ...rs.filter(r => r.g === 't').map(r => r.v.c || 0)); if (tfBest) out.push(['Best True or False score', tfBest + ' right']);
+    const days = {}; rs.forEach(r => { days[r.date] = (days[r.date] || 0) + r.pts; });
+    const bd = Object.entries(days).sort((a, b) => b[1] - a[1])[0]; if (bd) out.push(['Best Brain score', `${bd[1]} · ${edFmtDay(bd[0]).split(',').slice(0, 2).join(',')}`]);
+    return out;
+}
+
+// ---------- badges (earned ones are kept in readerData.play as 'b:ID') ----------
+function playBadgeDefs() {
+    const rs = playResults(), cnt = f => rs.filter(f).length;
+    const sdN = cnt(r => r.g === 's'), clean = cnt(r => (r.g === 'c' || r.g === 'r') && !r.v.rev);
+    const sdNoHint = cnt(r => r.g === 's' && !r.v.h), sdFast = cnt(r => r.g === 's' && !r.v.h && r.v.t && r.v.t < (SD_PAR[r.v.lvl] || 20) * 60);
+    const master = cnt(r => r.g === 's' && r.v.lvl === 'Master'), tfPerfect = cnt(r => r.g === 't' && r.v.n && r.v.c === r.v.n);
+    const pts = playTotalPts();
+    const days = {}; rs.forEach(r => { (days[r.date] = days[r.date] || new Set()).add(r.g === 'r' ? 'c' : r.g); });
+    const allThree = Object.values(days).filter(s => s.size >= 3).length;
+    const bestDay = Math.max(0, ...Object.keys(days).map(d => playDayScore(d)));
+    const topicTop = Math.max(0, ...playTopicStats(90).filter(x => x.n >= 20).map(x => x.pct));
+    const st = { c: playStreak('c'), s: playStreak('s'), t: playStreak('t') };
+    const B = (id, title, desc, cur, goal) => ({ id, title, desc, cur: Math.min(cur, goal), goal });
+    return [
+        B('first-sd', 'First grid', 'Solve your first Sudoku', sdN, 1),
+        B('first-cw', 'First clue', 'Finish your first news crossword', cnt(r => r.g === 'c'), 1),
+        B('first-tf', 'Quick thinker', 'Play your first True or False', cnt(r => r.g === 't'), 1),
+        B('cw-7', 'Week of news', '7-day crossword streak', st.c, 7),
+        B('cw-21', 'News habit', '21-day crossword streak', st.c, 21),
+        B('cw-40', 'Forty days', '40-day crossword streak', st.c, 40),
+        B('sd-7', 'Grid week', '7-day Sudoku streak', st.s, 7),
+        B('sd-21', 'Grid habit', '21-day Sudoku streak', st.s, 21),
+        B('tf-7', 'Sharp week', '7-day True or False streak', st.t, 7),
+        B('clean-1', 'Unaided', 'A crossword with no reveals', clean, 1),
+        B('clean-10', 'Well read', '10 crosswords with no reveals', clean, 10),
+        B('clean-50', 'Walking newspaper', '50 crosswords with no reveals', clean, 50),
+        B('sd-nohint-10', 'No hints needed', '10 Sudokus without a hint', sdNoHint, 10),
+        B('sd-fast-5', 'Quick hands', 'Beat par time on 5 Sudokus', sdFast, 5),
+        B('sd-master', 'Master grid', 'Solve a Sunday Master Sudoku', master, 1),
+        B('tf-perfect', 'Spotless', 'All right in True or False', tfPerfect, 1),
+        B('tf-perfect-10', 'Fact checker', '10 perfect True or False rounds', tfPerfect, 10),
+        B('all3-1', 'Full set', 'All three games in one day', allThree, 1),
+        B('all3-7', 'Seven full sets', 'All three games on 7 days', allThree, 7),
+        B('day-250', 'Bright day', 'A Brain score of 250 in a day', bestDay, 250),
+        B('topic-80', 'Specialist', '80% right in a topic (20+ answers)', topicTop, 80),
+        B('lvl-thinker', 'Thinker', 'Reach the Thinker level', pts, 600),
+        B('lvl-scholar', 'Scholar', 'Reach the Scholar level', pts, 2500),
+        B('lvl-sage', 'Sage', 'Reach the Sage level', pts, 7000),
+    ];
+}
+// Mark newly earned badges (kept for good, even if a streak later breaks) and announce them.
+function playCheckBadges(announce = true) {
+    const rec = playRec(), fresh = [];
+    for (const b of playBadgeDefs()) if (b.cur >= b.goal && !rec['b:' + b.id]) { rec['b:' + b.id] = { at: Date.now() }; fresh.push(b); }
+    if (fresh.length) {
+        saveData();
+        if (announce) setTimeout(() => showToast(fresh.length === 1 ? `Badge earned: ${fresh[0].title}` : `${fresh.length} badges earned: ${fresh.map(b => b.title).join(', ')}`, sealIcon()), 1200);
+    }
+    return fresh;
+}
+
+// ---------- the Mind card at the top of Play ----------
+function renderMindCard() {
+    const host = document.getElementById('play-streaks'); if (!host) return;
+    const pts = playTotalPts(), lv = mindLevel(pts), today = playToday(), rec = playRec();
+    const score = playDayScore(today);
+    const chip = p => {
+        const s = playStreakInfo(p), done = !!rec[p + ':' + today]?.done;
+        return `<div class="mind-chip ${done ? 'done' : ''}"><b>${s.n}</b><span>${GAME_KEYS[p]}<small>${done ? 'done today' : 'to play'}${s.shieldUsed ? ' · shield used' : ''}</small></span></div>`;
+    };
+    host.innerHTML = `
+        <div class="mind-card">
+            <div class="mind-emblem" aria-hidden="true">${sealIcon()}<b>${lv.i + 1}</b></div>
+            <div class="mind-main">
+                <div class="mind-top"><b>${lv.name}</b><span>${pts.toLocaleString()} points</span></div>
+                <div class="mind-bar"><i style="width:${lv.pct}%"></i></div>
+                <div class="mind-next">${lv.next ? `${(lv.next.at - pts).toLocaleString()} to ${lv.next.name}` : 'Highest level reached'} · Today’s Brain score <b>${score}</b></div>
+            </div>
+        </div>
+        <div class="mind-chips">${chip('c')}${chip('s')}${chip('t')}</div>
+        <div class="mind-shield">Streak shield: one missed day a week is forgiven automatically.</div>`;
+}
+function renderPlayStreaks() { renderMindCard(); }
+
+// ---------- Stats ----------
+function renderPlayStats() {
+    const host = document.getElementById('stats-body'); if (!host) return;
+    const today = playToday(), wk = playWeekOf(today), lastWk = CW.shiftDay(wk, -7);
+    const days = Array.from({ length: 7 }, (_, k) => CW.shiftDay(wk, k)), prev = days.map(d => CW.shiftDay(d, -7));
+    const cur = days.map(playDayScore), old = prev.map(playDayScore);
+    const sum = a => a.reduce((x, y) => x + y, 0), tc = sum(cur), to = sum(old);
+    const max = Math.max(60, ...cur, ...old);
+    const W = 320, H = 130, bw = 16, gap = W / 7;
+    const bars = days.map((d, k) => {
+        const x = k * gap + gap / 2, hc = cur[k] / max * (H - 24), ho = old[k] / max * (H - 24);
+        return `<rect class="wk-old" x="${x - bw / 2 - 5}" y="${H - 18 - ho}" width="${bw}" height="${Math.max(0, ho)}" rx="3"/>
+            <rect class="wk-cur ${d === today ? 'today' : ''}" x="${x - bw / 2 + 3}" y="${H - 18 - hc}" width="${bw}" height="${Math.max(0, hc)}" rx="3"><title>${cur[k]} points</title></rect>
+            <text x="${x}" y="${H - 4}" text-anchor="middle">${'MTWTFSS'[k]}</text>`;
+    }).join('');
+    const diff = to ? Math.round((tc - to) / to * 100) : null;
+    const bests = playBests(), topics = playTopicStats(), rec = playRec(), badges = playBadgeDefs();
+    const earned = badges.filter(b => rec['b:' + b.id]).length;
+    host.innerHTML = `
+        <div class="card play-card">
+            <div class="card-head"><h3>This week vs last week</h3></div>
+            <div class="wk-sum"><b>${tc}</b> points this week <span class="muted">· last week ${to}${diff != null ? ` · ${diff >= 0 ? '+' : ''}${diff}%` : ''}</span></div>
+            <svg class="wk-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Brain score each day this week, next to last week">${bars}</svg>
+            <div class="wk-legend"><span><i class="cur"></i>This week</span><span><i class="old"></i>Last week</span></div>
+        </div>
+        <div class="card play-card">
+            <div class="card-head"><h3>Personal bests</h3></div>
+            ${bests.length ? `<ul class="bests">${bests.map(([k, v]) => `<li><span>${escapeHTML(k)}</span><b>${escapeHTML(v)}</b></li>`).join('')}</ul>` : '<p class="muted">Solve a few puzzles and your records show up here.</p>'}
+        </div>
+        <div class="card play-card">
+            <div class="card-head"><h3>Topic mastery</h3><span class="muted" style="font-size:12px">last 60 days</span></div>
+            ${topics.length ? topics.map(x => `<div class="topic-row"><span>${escapeHTML(x.t)}</span><div class="topic-bar"><i style="width:${x.pct}%"></i></div><b>${x.pct}%</b><small>${x.ok}/${x.n}</small></div>`).join('') : '<p class="muted">Each crossword answer and True or False statement counts toward its topic (Polity, Economy, …). Topics show once Gemini writes the clues.</p>'}
+        </div>
+        <div class="card play-card">
+            <div class="card-head"><h3>Badges</h3><span class="muted" style="font-size:12px">${earned} of ${badges.length}</span></div>
+            <div class="badge-wall">${badges.map(b => { const got = !!rec['b:' + b.id]; return `<div class="badge ${got ? 'got' : 'locked'}" title="${escapeHTML(b.desc)}">${sealIcon(got ? '' : 'track')}<b>${escapeHTML(b.title)}</b><small>${escapeHTML(b.desc)}</small>${got ? '' : `<div class="badge-prog"><i style="width:${Math.round(b.cur / b.goal * 100)}%"></i></div><small class="muted">${b.cur} / ${b.goal}</small>`}</div>`; }).join('')}</div>
+        </div>
+        <div class="card play-card">
+            <div class="card-head"><h3>How points work</h3></div>
+            <ul class="pts-rules">
+                <li>Sudoku: 40 (Medium) up to 120 (Sunday Master), −10 for each hint, +20 for beating par time without hints.</li>
+                <li>Crossword: 10 for each answer you got yourself, +30 with no reveals, +15 more if that took under 8 minutes. Week recap counts half.</li>
+                <li>True or False: 10 for each right answer, +20 for all right.</li>
+                <li>Levels: Seeker → Thinker (600) → Scholar (2,500) → Sage (7,000).</li>
+            </ul>
+        </div>`;
+}
+
+// ---------- True or False (60 seconds) ----------
+const TF_SECONDS = 60;
+let tfTick = null;
+function tfStateKey() { return 'hisab_tf_' + playToday(); }
+function tfState() { try { return JSON.parse(localStorage.getItem(tfStateKey()) || 'null'); } catch (e) { return null; } }
+function tfSave(st) {
+    try { localStorage.setItem(tfStateKey(), JSON.stringify(st)); Object.keys(localStorage).filter(k => k.startsWith('hisab_tf_') && k !== tfStateKey()).forEach(k => localStorage.removeItem(k)); } catch (e) { }
+}
+function tfItems() { return (cwData && cwData.date === playToday() && Array.isArray(cwData.tf)) ? cwData.tf : null; }
+function renderTrueFalse() {
+    const host = document.getElementById('tf-body'); if (!host) return;
+    clearInterval(tfTick);
+    const items = tfItems(), rec = playRec()['t:' + playToday()];
+    if (!items) {
+        if (!cwData && !cwLoading && currentUser) loadCrossword();
+        host.innerHTML = `<div class="card empty-play"><b>${currentUser ? 'Getting today’s statements…' : 'Sign in to play True or False'}</b><p class="muted">${currentUser ? 'They’re made from the morning’s news with the crossword.' : 'The statements are written on the server from the day’s news.'}</p></div>`;
+        return;
+    }
+    let st = tfState();
+    if (rec && rec.done && (!st || !st.done)) st = { done: true, ans: rec.ans || [], start: 0, used: rec.t || 0 };
+    if (!st) {
+        host.innerHTML = `<div class="tf-intro">
+            <div class="tf-clock big">60</div>
+            <h3>True or False?</h3>
+            <p>${items.length} statements from today’s India and world news. You have 60 seconds: answer as many as you can. Wrong answers cost nothing, so trust your instinct.</p>
+            <button type="button" class="tf-start">Start</button>
+            <div class="field-hint">On a computer: ← or T for True, → or F for False.</div></div>`;
+        host.querySelector('.tf-start').onclick = () => { tfSave({ start: Date.now(), i: 0, ans: [] }); renderTrueFalse(); };
+        return;
+    }
+    if (st.done) return renderTfResults(host, items, st);
+    const left = Math.max(0, TF_SECONDS - (Date.now() - st.start) / 1000);
+    if (left <= 0 || st.i >= items.length) return tfFinish(st);
+    const it = items[st.i];
+    host.innerHTML = `
+        <div class="tf-top"><span>${st.i + 1} / ${items.length}</span><span class="tf-right">${st.ans.filter((a, k) => a === items[k].a).length} right</span><span class="tf-clock" id="tf-clock">${Math.ceil(left)}</span></div>
+        <div class="tf-time"><i id="tf-bar" style="width:${left / TF_SECONDS * 100}%"></i></div>
+        <div class="tf-card ${st.flash || ''}" id="tf-card"><small class="cw-tags"><em class="${it.scope === 'india' ? 'in' : 'wo'}">${it.scope === 'india' ? 'India' : 'World'}</em>${it.topic ? ' · ' + escapeHTML(it.topic) : ''}</small><p>${escapeHTML(it.s)}</p></div>
+        <div class="tf-btns"><button type="button" class="tf-true" data-a="1">True</button><button type="button" class="tf-false" data-a="0">False</button></div>`;
+    host.querySelectorAll('.tf-btns [data-a]').forEach(b => b.onclick = () => tfAnswer(b.dataset.a === '1'));
+    tfTick = setInterval(() => {
+        const s2 = tfState(); if (!s2 || s2.done || !playActive() || playView !== 'tf') return clearInterval(tfTick);
+        const l = Math.max(0, TF_SECONDS - (Date.now() - s2.start) / 1000);
+        const c = document.getElementById('tf-clock'), b = document.getElementById('tf-bar');
+        if (c) { c.innerText = Math.ceil(l); c.classList.toggle('low', l < 10); }
+        if (b) b.style.width = (l / TF_SECONDS * 100) + '%';
+        if (l <= 0) { clearInterval(tfTick); tfFinish(s2); }
+    }, 200);
+}
+function tfAnswer(a) {
+    const items = tfItems(), st = tfState(); if (!items || !st || st.done) return;
+    if ((Date.now() - st.start) / 1000 >= TF_SECONDS) return tfFinish(st);
+    const ok = items[st.i].a === a;
+    st.ans[st.i] = a; st.i++; st.flash = ok ? 'ok' : 'no';
+    triggerHaptic(ok ? 8 : [20, 40, 20]);
+    tfSave(st);
+    if (st.i >= items.length) return tfFinish(st);
+    renderTrueFalse();
+}
+function tfFinish(st) {
+    const items = tfItems(); if (!items) return;
+    st.done = true; st.used = Math.min(TF_SECONDS, Math.round((Date.now() - st.start) / 1000)); delete st.flash; tfSave(st);
+    const date = playToday(), rec = playRec();
+    if (!rec['t:' + date]?.done) {
+        const c = items.filter((x, k) => st.ans[k] === x.a).length;
+        const tp = {}; items.forEach((x, k) => { if (!x.topic || st.ans[k] == null) return; const o = tp[x.topic] || (tp[x.topic] = [0, 0]); o[1]++; if (st.ans[k] === x.a) o[0]++; });
+        const v = { done: 1, c, n: items.length, t: st.used, ans: st.ans.map(a => a == null ? null : a), tp, at: Date.now() };
+        v.pts = playPts('t:' + date, v);
+        rec['t:' + date] = v;
+        items.forEach((x, k) => { if (st.ans[k] != null && st.ans[k] !== x.a) rec['m:' + date + ':tf' + k] = { kind: 'tf', clue: x.s, answer: x.a ? 'TRUE' : 'FALSE', explain: x.why || '', link: x.link || '', source: x.source || '', scope: x.scope || '', topic: x.topic || '', date, at: Date.now() }; });
+        saveData();
+        if (c === items.length) sealBurst('gain');
+        showToast(`${c} of ${items.length} right · +${v.pts} points`, '✓');
+        playAfterResult();
+    }
+    renderTrueFalse();
+}
+function renderTfResults(host, items, st) {
+    const r = playRec()['t:' + playToday()] || {};
+    const c = items.filter((x, k) => st.ans[k] === x.a).length;
+    host.innerHTML = `<div class="play-done">${sealIcon()}<div><b>${c} of ${items.length} right${r.pts != null ? ` · +${r.pts} points` : ''}</b><span>${st.ans.filter(a => a != null).length} answered in ${st.used || r.t || 60} seconds. New statements tomorrow morning. Wrong ones are in Review.</span></div></div>
+        <ol class="tf-review">${items.map((x, k) => { const a = st.ans[k]; const cls = a == null ? 'skip' : a === x.a ? 'ok' : 'no'; return `<li class="${cls}"><div class="tf-rv-head"><b>${x.a ? 'True' : 'False'}</b><span>${a == null ? 'not answered' : a === x.a ? 'you got it' : 'you said ' + (a ? 'True' : 'False')}</span></div><p>${escapeHTML(x.s)}</p>${x.why ? `<small>${escapeHTML(x.why)}</small>` : ''}${x.link ? ` <a href="${escapeHTML(x.link)}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''}</li>`; }).join('')}</ol>`;
+}
+document.addEventListener('keydown', e => {
+    if (!playActive() || playView !== 'tf' || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    const st = tfState(); if (!st || st.done) { if (!st && e.key === 'Enter') { document.querySelector('.tf-start')?.click(); e.preventDefault(); } return; }
+    if (e.key === 'ArrowLeft' || e.key === 't' || e.key === 'T') { tfAnswer(true); e.preventDefault(); }
+    else if (e.key === 'ArrowRight' || e.key === 'f' || e.key === 'F') { tfAnswer(false); e.preventDefault(); }
+});
+
+// After any finished game: badges, the Mind card, Today's tile.
+function playAfterResult() { playCheckBadges(); renderMindCard(); updatePlayBadges(); }
+
+Object.assign(window, { renderPlayStats, renderTrueFalse });
+

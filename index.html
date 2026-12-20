@@ -289,7 +289,7 @@
             </div>
             <div class="bento-tile tile-play" onclick="switchTab('play')">
                 <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-puzzle"/></svg></span></div>
-                <div><div class="bento-tile-title">Play</div><div class="bento-tile-sub" id="tile-play-sub">Today's crossword and Sudoku</div></div>
+                <div><div class="bento-tile-title">Play</div><div class="bento-tile-sub" id="tile-play-sub">Today's brain games</div></div>
             </div>
         </div>
 
@@ -624,15 +624,19 @@
 
     <!-- ===================== PLAY ===================== -->
     <section id="tab-play" class="tab-content">
-        <div class="page-head"><div><h2>Play</h2><div class="sub">A new news crossword and Sudoku every day</div></div></div>
-        <div class="play-streaks" id="play-streaks"></div>
+        <div class="page-head"><div><h2>Play</h2><div class="sub">Three new brain games every day: a news crossword, Sudoku and a 60-second True or False</div></div></div>
+        <div class="mind" id="play-streaks"></div>
         <div class="horizontal-pill-slider" id="play-view-pills">
             <button class="filter-pill active" data-pview="crossword" onclick="setPlayView('crossword')">News crossword</button>
             <button class="filter-pill" data-pview="sudoku" onclick="setPlayView('sudoku')">Sudoku</button>
+            <button class="filter-pill" data-pview="tf" onclick="setPlayView('tf')">True or False</button>
+            <button class="filter-pill" data-pview="stats" onclick="setPlayView('stats')">Stats &amp; badges</button>
             <button class="filter-pill" data-pview="review" onclick="setPlayView('review')">Review <span class="c" id="pview-review-count"></span></button>
         </div>
         <div class="play-view active" data-pview="crossword"><div id="cw-body"></div></div>
         <div class="play-view" data-pview="sudoku"><div id="sd-body"></div></div>
+        <div class="play-view" data-pview="tf"><div id="tf-body"></div></div>
+        <div class="play-view" data-pview="stats"><div id="stats-body"></div></div>
         <div class="play-view" data-pview="review"><div id="review-body"></div></div>
     </section>
 

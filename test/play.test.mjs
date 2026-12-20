@@ -64,10 +64,18 @@ const FEEDS = {
     'feeds.bbci.co.uk': rss([['Netanyahu faces coalition revolt', 'https://www.bbc.com/news/articles/n1', 'Israel politics.'], ['Taiwan holds military drills', 'https://www.bbc.com/news/articles/n2', 'Exercises near the strait.'], ['Sudan ceasefire collapses', 'https://www.bbc.com/news/articles/n3', 'Fighting resumes.']]),
     'www.aljazeera.com': rss([['Kremlin rejects new sanctions', 'https://www.aljazeera.com/news/2026/12/19/k1', 'Moscow responds to the EU.'], ['Canada and Mexico respond to US tariffs', 'https://www.aljazeera.com/news/2026/12/19/k2', 'Trade dispute.']]),
 };
-let gemini = 0, geminiMode = 'ok';
+let gemini = 0, tfCalls = 0, geminiMode = 'ok';
 globalThis.fetch = async (url, opt) => {
     const u = String(url);
     if (u.includes('generativelanguage.googleapis.com')) {
+        const ptext = JSON.parse(opt.body).contents[0].parts[0].text;
+        if (/True or False/.test(ptext)) {
+            tfCalls++;
+            if (geminiMode !== 'ok') return new Response('{}', { status: Number(geminiMode) });
+            const news = JSON.parse(ptext.slice(ptext.indexOf('News:') + 5));
+            const tf = news.slice(0, 12).map((x, k) => ({ s: (k % 2 ? 'It is false that ' : 'It is true that ') + x.title, a: !(k % 2), why: 'Because.', topic: 'Economy', scope: x.scope, src: x.n }));
+            return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(tf) }] } }] }), { status: 200 });
+        }
         gemini++;
         if (geminiMode === '429') return new Response('{}', { status: 429 });
         if (geminiMode === '402') return new Response('{}', { status: 402 });
@@ -93,6 +101,7 @@ globalThis.fetch = async (url, opt) => {
     const k = Object.keys(FEEDS).find(h => u.includes(h));
     return k ? new Response(FEEDS[k], { status: 200 }) : new Response('no', { status: 503 });
 };
+const FEEDS_TEXT = Object.values(FEEDS).join(' ');
 const store = new Map();
 const db = { collection: () => ({ doc: id => ({
     get: async () => ({ data: () => store.get(id) }),
@@ -115,6 +124,9 @@ store.set(today, { ...store.get(today), v: 1, puzzle: { rows: 1, cols: 3, entrie
 const a2 = await getOrMake(db, today, today, now);
 assert.equal(a2.v, C.CW_VERSION); assert.ok(a2.puzzle.entries.length > 4);
 assert.ok(a.puzzle.entries.some(e => e.scope === 'india') && a.puzzle.entries.some(e => e.scope === 'world'));
+assert.equal(a.tfMade, 'headlines'); assert.ok(a.tf.length >= 6, 'headline true/false: ' + a.tf.length);
+assert.ok(a.tf.some(x => x.a) && a.tf.some(x => !x.a), 'both true and false statements');
+for (const x of a.tf.filter(x => !x.a)) assert.ok(!FEEDS_TEXT.includes(x.s), 'a false statement is not a real headline: ' + x.s);
 console.log('headline puzzle:', a.puzzle.entries.map(e => e.answer).join(' '));
 // Past days are never made up.
 assert.equal(await getOrMake(db, '2026-12-18', today, now), null);
@@ -123,11 +135,16 @@ assert.equal(await getOrMake(db, '2026-12-18', today, now), null);
 process.env.GEMINI_API_KEY = 'test';
 const b = await getOrMake(db, today, today, now);
 assert.equal(b.made, 'gemini'); assert.equal(gemini, 1); checkGrid(b.puzzle);
+assert.equal(b.tfMade, 'gemini'); assert.equal(b.tf.length, 12); assert.ok(b.tf[0].link, 'statement links to its story');
+// A stored puzzle without True or False gets it added, crossword untouched.
+store.set('2026-12-20', (({ tf, tfMade, tfAt, ...rest }) => rest)(store.get('2026-12-20')));
+const bt = await getOrMake(db, today, today, now + 500);
+assert.ok(bt.tf && bt.tf.length === 12); assert.deepEqual(bt.puzzle, b.puzzle);
 assert.ok(!b.puzzle.entries.some(e => e.answer === 'TAIWAN'), 'answer inside its clue is dropped');
 assert.equal(b.puzzle.entries.filter(e => e.answer === 'ISRAEL').length, 1);
 assert.ok(b.puzzle.entries.find(e => e.answer === 'INSURANCE')?.link.includes('indianexpress.com/article/india/x1'), 'clue links to its story');
 const c = await getOrMake(db, today, today, now + 1000);
-assert.equal(gemini, 1, 'stored puzzle is reused'); assert.deepEqual(c, b);
+assert.equal(gemini, 1, 'stored puzzle is reused'); assert.deepEqual(c.puzzle, b.puzzle);
 
 // Key set but Gemini refuses (402: billed project with no credit): retried every 15 minutes, puzzle kept until it works.
 store.set(today, { ...store.get(today), aiOn: false, made: 'headlines', upgraded: true, aiTry: now, aiError: 'Gemini HTTP 402' });

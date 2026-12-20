@@ -322,6 +322,15 @@ import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstat
 import * as Core from "./lib/core.js";
 import { EDITORIAL_SOURCES, SUMMARY_LINKS, summaryUrl } from "./lib/editorials-config.js";
 import { dateKeyInTz as edDateKey } from "./lib/editorials.js";
+import * as Sudoku from "./lib/sudoku.js";
+import * as CW from "./lib/crossword.js";
+// Play tab state (declared early: switchTab can run before the Play section below is evaluated).
+const PLAY_KEYS_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+let playView = localStorage.getItem('hisab_play_view') || 'crossword';
+let cwData = null, cwMode = 'daily', cwSel = null, cwLoading = false, cwError = '';
+let sdSel = -1, sdNotes = false;
+let playTimer = null;
+let sdCache = null;
 
 const firebaseConfig = {
     apiKey: "AIzaSyBPw0XqzplPvH6KxbcJxwYNdyjfdPDntNo",
@@ -875,7 +884,7 @@ let readerSigCloud = '';
 function readerSignature(r) {
     if (!r || typeof r !== 'object') return '';
     const f = a => (Array.isArray(a) ? a : []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(',');
-    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + f(r.shelf) + '|' + f(r.cards) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.reviewLog && r.reviewLog._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.wread && r.wread._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',');
+    return f(r.bookmarks) + '|' + f(r.notes) + '|' + f(r.books) + '|' + f(r.daily) + '|' + f(r.pins) + '|' + f(r.shelf) + '|' + f(r.cards) + '|' + Object.entries(r._stamps || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.reviewLog && r.reviewLog._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.wread && r.wread._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',') + '|' + Object.entries((r.play && r.play._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(',');
 }
 function deenSig(d) { const f = a => (a || []).filter(Boolean).map(x => x.id + '@' + (Number(x.updatedAt) || 0)).sort().join(','); const st = o => Object.entries((o && o._stamps) || {}).sort().map(([k, v]) => k + '=' + v).join(','); return f(d.dhikr) + '|' + f(d.quran) + '|' + st(d) + '|' + st(d && d.qada); }
 function collectionsSignature(t, a, g, b) {
@@ -1485,6 +1494,7 @@ function sealCandidates() {
     for (let n = 1; n <= khatm; n++) earned.push({ id: `khatm:${n}`, kind: 'khatm', n, title: 'Quran' });
     const sw = deenData?.swalathStats?.total || 0;
     SWALATH_STEPS.forEach(n => { if (sw >= n) earned.push({ id: `swalath:${n}`, kind: 'swalath', n, title: 'Swalath' }); });
+    playSealCandidates(consider, earned);
     next.sort((a, b) => (a.n - a.run) - (b.n - b.run) || b.run - a.run);
     return { earned, next };
 }
@@ -1495,6 +1505,7 @@ function sealCopy(s) {
     switch (s.kind) {
         case 'clean': return { num: s.n, unit: 'clean days', head: s.title, line: `${s.n} days without a slip.` };
         case 'khatm': return { num: s.n, unit: s.n === 1 ? 'khatm' : 'khatms', head: 'Quran', line: s.n === 1 ? 'Your first full recitation is complete.' : `Full recitation number ${s.n} is complete.` };
+        case 'cwclean': return { num: s.n, unit: s.n === 1 ? 'crossword' : 'crosswords', head: 'News crossword', line: s.n === 1 ? 'Your first crossword solved without a single reveal.' : `${s.n} crosswords solved without a reveal.` };
         case 'swalath': return { num: fmt(s.n), unit: 'swalath', head: 'Swalath', line: `Your lifetime count passed ${s.n.toLocaleString()}.` };
         default: return { num: s.n, unit: 'days', head: s.title, line: `${s.n} days in a row, without a gap.` };
     }
@@ -3794,6 +3805,7 @@ function updateDashboard() {
     const pendingSaved = (backlogData || []).filter(b => !b.completed).length;
     setText('tile-saved-sub', pendingSaved > 0 ? `${pendingSaved} to watch/read` : 'Library is clear');
     setText('tile-journal-sub', hasTodayJournal ? 'Written today ✓' : 'Write today\'s entry');
+    updatePlayBadges();
 
     renderDashboardCharts(dPct, wPct, mPct, oPct);
 }
@@ -6795,6 +6807,9 @@ function triggerHaptic(ms = 12) {
 }
 
 function switchTab(tabName, element, fromPopState = false) {
+    // Editorials now live inside Read.
+    let readView = null;
+    if (tabName === 'editorials') { tabName = 'read'; readView = 'editorials'; localStorage.setItem('hisab_read_view', 'editorials'); }
     const targetTab = document.getElementById(`tab-${tabName}`);
     if (!targetTab) return;
 
@@ -6828,8 +6843,8 @@ function switchTab(tabName, element, fromPopState = false) {
     else if (tabName === 'bad-habits') { if (navEl) navEl.classList.add('active-bad'); renderHabits(); }
     else if (tabName === 'budget') { if (navEl) navEl.classList.add('active-budget'); renderBudget(); }
     else if (tabName === 'backlog') { if (navEl) navEl.classList.add('active-backlog'); renderBacklog(); }
-    else if (tabName === 'read') { if (navEl) navEl.classList.add('active'); renderRead(); }
-    else if (tabName === 'editorials') { if (navEl) navEl.classList.add('active'); renderEditorials(); }
+    else if (tabName === 'read') { if (navEl) navEl.classList.add('active'); if (readView && readViewInit) setReadView(readView); else renderRead(); }
+    else if (tabName === 'play') { if (navEl) navEl.classList.add('active'); renderPlay(); }
     else { if (navEl) navEl.classList.add('active'); }
     
     // Update active highlight in the drawer
@@ -8891,7 +8906,7 @@ function rd() {
 const isArabic = t => /[؀-ۿ]/.test(String(t || ''));
 const arNum = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
 function setReadView(v) {
-    if (!['quran', 'library', 'tracker', 'world', 'notes'].includes(v)) v = 'quran';
+    if (!['quran', 'editorials', 'library', 'tracker', 'world', 'notes'].includes(v)) v = 'quran';
     localStorage.setItem('hisab_read_view', v);
     document.querySelectorAll('#read-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.rview === v));
     document.querySelectorAll('.read-view').forEach(x => x.classList.toggle('active', x.dataset.rview === v));
@@ -8906,6 +8921,7 @@ function renderRead() {
     renderReadNotes();
     renderTracker();
     if (localStorage.getItem('hisab_read_view') === 'world') renderWorld();
+    if (localStorage.getItem('hisab_read_view') === 'editorials') renderEditorials();
     const bc = document.getElementById('rview-books-count'); if (bc) bc.innerText = readerData.books.length || '';
     const nc = document.getElementById('rview-notes-count'); if (nc) nc.innerText = (readerData.notes.length + readerData.bookmarks.length) || '';
 }
@@ -13261,3 +13277,411 @@ function saveWorldIdea(key) {
 Object.defineProperty(window, 'wkShowAll', { get: () => wkShowAll, set: v => { wkShowAll = v; } });
 Object.defineProperty(window, 'wkShowSources', { get: () => wkShowSources, set: v => { wkShowSources = v; } });
 Object.assign(window, { renderWorld, loadWorld, drawWorld, shiftWorldWeek, markWorldRead, explainWorld, saveWorldIdea });
+
+// ==========================================
+// PLAY: a daily news crossword (from /api/crossword) and a daily Sudoku (made on the device).
+// Results sync in readerData.play: 's:DATE' Sudoku, 'c:DATE' crossword, 'r:DATE' Sunday recap,
+// 'm:DATE:ANSWER' clues to review (revealed answers). Work in progress stays on this device.
+// ==========================================
+
+function playToday() { return CW.dateKeyInTz(Date.now()); }
+function playRec() { const R = rd(); if (!R.play || typeof R.play !== 'object' || Array.isArray(R.play)) R.play = {}; return R.play; }
+function playStreak(prefix) {
+    const rec = playRec(); let d = playToday(), n = 0;
+    if (!rec[prefix + ':' + d]?.done) d = CW.shiftDay(d, -1);
+    while (n < 2000 && rec[prefix + ':' + d]?.done) { n++; d = CW.shiftDay(d, -1); }
+    return n;
+}
+function playFmtTime(s) { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}:${String(s % 60).padStart(2, '0')}`; }
+function playLeftToday() { const rec = playRec(), d = playToday(); return (rec['s:' + d]?.done ? 0 : 1) + (rec['c:' + d]?.done ? 0 : 1); }
+function playReviewItems() { return Object.entries(playRec()).filter(([k, v]) => k.startsWith('m:') && v && !v.gone).map(([k, v]) => ({ key: k, ...v })).sort((a, b) => (b.at || 0) - (a.at || 0)); }
+
+function setPlayView(v) {
+    if (!['crossword', 'sudoku', 'review'].includes(v)) v = 'crossword';
+    playView = v; localStorage.setItem('hisab_play_view', v);
+    document.querySelectorAll('#play-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.pview === v));
+    document.querySelectorAll('.play-view').forEach(x => x.classList.toggle('active', x.dataset.pview === v));
+    renderPlay();
+}
+function playActive() { return document.getElementById('tab-play')?.classList.contains('active'); }
+function renderPlay() {
+    renderPlayStreaks();
+    const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
+    if (playView === 'sudoku') renderSudoku();
+    else if (playView === 'review') renderPlayReview();
+    else renderCrossword();
+    startPlayTimer();
+}
+function renderPlayStreaks() {
+    const host = document.getElementById('play-streaks'); if (!host) return;
+    const rec = playRec(), d = playToday();
+    const chip = (label, prefix) => { const n = playStreak(prefix), done = !!rec[prefix + ':' + d]?.done; return `<div class="play-streak ${done ? 'done' : ''}"><b>${n}</b><span>${label}<small>${n === 1 ? 'day' : 'days'} in a row${done ? ' · done today' : ''}</small></span></div>`; };
+    host.innerHTML = chip('Crossword', 'c') + chip('Sudoku', 's');
+}
+function updatePlayBadges() {
+    const rec = playRec(), d = playToday();
+    const c = rec['c:' + d], s = rec['s:' + d];
+    const sub = `Crossword ${c?.done ? '✓' : 'to do'} · Sudoku ${s?.done ? '✓' : 'to do'}`;
+    const el = document.getElementById('tile-play-sub'); if (el) el.innerText = (c?.done && s?.done) ? 'Both done today ✓' : sub;
+    const dc = document.getElementById('drawer-count-play'); if (dc) dc.innerText = playLeftToday() || '';
+}
+
+// Count time only while the game is on screen.
+function startPlayTimer() {
+    clearInterval(playTimer);
+    playTimer = setInterval(() => {
+        if (!playActive() || document.hidden) return;
+        if (playView === 'sudoku') { const st = sdState(); if (st && !st.done) { st.t = (st.t || 0) + 1; sdSave(st); const el = document.getElementById('sd-time'); if (el) el.innerText = playFmtTime(st.t); } }
+        else if (playView === 'crossword' && cwData) { const st = cwState(); if (st && !st.done) { st.t = (st.t || 0) + 1; cwSaveState(st); const el = document.getElementById('cw-time'); if (el) el.innerText = playFmtTime(st.t); } }
+    }, 1000);
+}
+
+// ---------- Sudoku ----------
+function sdPuzzle() { const d = playToday(); if (!sdCache || sdCache.date !== d) sdCache = { date: d, ...Sudoku.dailySudoku(d) }; return sdCache; }
+function sdState() {
+    const p = sdPuzzle(), key = 'hisab_sd_' + p.date;
+    let st = null; try { st = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { }
+    if (!st || !Array.isArray(st.g) || st.g.length !== 81) st = { g: p.puzzle.slice(), n: {}, t: 0, hist: [], hints: 0 };
+    if (playRec()['s:' + p.date]?.done && !st.done) { st.done = true; st.g = p.solution.slice(); }
+    return st;
+}
+function sdSave(st) {
+    const key = 'hisab_sd_' + sdPuzzle().date;
+    try {
+        localStorage.setItem(key, JSON.stringify(st));
+        Object.keys(localStorage).filter(k => k.startsWith('hisab_sd_') && k !== key).forEach(k => localStorage.removeItem(k));
+    } catch (e) { }
+}
+function renderSudoku() {
+    const host = document.getElementById('sd-body'); if (!host) return;
+    const p = sdPuzzle(), st = sdState();
+    const bad = Sudoku.conflicts(st.g);
+    const selV = sdSel >= 0 ? st.g[sdSel] : 0;
+    const peers = sdSel >= 0 ? new Set(Sudoku.PEERS[sdSel]) : new Set();
+    const counts = Array(10).fill(0); st.g.forEach(v => counts[v]++);
+    let cells = '';
+    for (let i = 0; i < 81; i++) {
+        const v = st.g[i], given = !!p.puzzle[i], r = Math.floor(i / 9), c = i % 9;
+        const cls = ['sd-cell', given ? 'given' : 'mine', i === sdSel ? 'sel' : '', peers.has(i) ? 'peer' : '', v && v === selV && i !== sdSel ? 'same' : '', bad.has(i) && !given ? 'bad' : '', c % 3 === 2 && c < 8 ? 'br' : '', r % 3 === 2 && r < 8 ? 'bb' : ''].filter(Boolean).join(' ');
+        const notes = !v && st.n[i] && st.n[i].length ? `<span class="sd-notes">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<i>${st.n[i].includes(d) ? d : ''}</i>`).join('')}</span>` : '';
+        cells += `<button type="button" class="${cls}" data-i="${i}" aria-label="Row ${r + 1} column ${c + 1}${v ? ', ' + v : ', empty'}">${v || notes}</button>`;
+    }
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    host.innerHTML = `
+        <div class="play-head"><div><b>${escapeHTML(p.level)}</b> <span class="muted">· ${days[p.dow]}'s puzzle · ${p.clues} given</span></div><div class="play-time" id="sd-time">${playFmtTime(st.t)}</div></div>
+        ${st.done ? `<div class="play-done">${sealIcon()}<div><b>Solved in ${playFmtTime(st.t)}</b><span>${st.hints ? `${st.hints} hint${st.hints > 1 ? 's' : ''} used · ` : ''}A new puzzle comes at midnight. ${p.dow === 6 ? 'Tomorrow is the hardest of the week.' : p.dow === 0 ? 'Tomorrow the week starts again at Medium.' : 'Tomorrow is a little harder.'}</span></div></div>` : ''}
+        <div class="sd-grid" id="sd-grid">${cells}</div>
+        ${st.done ? '' : `
+        <div class="sd-tools">
+            <button type="button" data-act="undo" ${st.hist.length ? '' : 'disabled'}>Undo</button>
+            <button type="button" data-act="erase">Erase</button>
+            <button type="button" data-act="notes" class="${sdNotes ? 'on' : ''}" aria-pressed="${sdNotes}">Notes ${sdNotes ? 'on' : 'off'}</button>
+            <button type="button" data-act="hint">Hint</button>
+        </div>
+        <div class="sd-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button type="button" data-d="${d}" ${counts[d] >= 9 ? 'class="full"' : ''}>${d}<small>${9 - counts[d] > 0 ? 9 - counts[d] : ''}</small></button>`).join('')}</div>
+        <div class="field-hint" style="margin-top:8px;">Red means a number clashes with another in its row, column or box. On a computer you can type numbers, move with the arrow keys and press N for notes.</div>`}`;
+    host.querySelector('#sd-grid').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { sdSel = +b.dataset.i; renderSudoku(); } };
+    host.querySelectorAll('.sd-pad [data-d]').forEach(b => b.onclick = () => sdInput(+b.dataset.d));
+    host.querySelectorAll('.sd-tools [data-act]').forEach(b => b.onclick = () => sdAct(b.dataset.act));
+}
+function sdInput(d) {
+    const p = sdPuzzle(), st = sdState();
+    if (st.done || sdSel < 0 || p.puzzle[sdSel]) return;
+    const i = sdSel;
+    st.hist.push({ i, v: st.g[i], n: (st.n[i] || []).slice() }); if (st.hist.length > 200) st.hist.shift();
+    if (sdNotes && d) {
+        if (st.g[i]) return;
+        const n = new Set(st.n[i] || []); n.has(d) ? n.delete(d) : n.add(d); st.n[i] = [...n].sort();
+    } else {
+        st.g[i] = st.g[i] === d ? 0 : d;
+        if (st.g[i]) { delete st.n[i]; Sudoku.PEERS[i].forEach(j => { if (st.n[j]) st.n[j] = st.n[j].filter(x => x !== d); }); }
+    }
+    triggerHaptic(6);
+    sdSave(st);
+    if (Sudoku.isSolved(st.g, p.solution)) sdFinish(st);
+    renderSudoku();
+}
+function sdAct(a) {
+    const p = sdPuzzle(), st = sdState();
+    if (st.done) return;
+    if (a === 'notes') { sdNotes = !sdNotes; return renderSudoku(); }
+    if (a === 'undo') { const h = st.hist.pop(); if (h) { st.g[h.i] = h.v; st.n[h.i] = h.n; sdSel = h.i; } }
+    if (a === 'erase' && sdSel >= 0 && !p.puzzle[sdSel]) { st.hist.push({ i: sdSel, v: st.g[sdSel], n: (st.n[sdSel] || []).slice() }); st.g[sdSel] = 0; delete st.n[sdSel]; }
+    if (a === 'hint') {
+        let i = sdSel >= 0 && !p.puzzle[sdSel] && st.g[sdSel] !== p.solution[sdSel] ? sdSel : -1;
+        if (i < 0) { const wrong = st.g.findIndex((v, k) => v && v !== p.solution[k]); i = wrong >= 0 ? wrong : st.g.findIndex(v => !v); }
+        if (i >= 0) { st.hist.push({ i, v: st.g[i], n: (st.n[i] || []).slice() }); st.g[i] = p.solution[i]; delete st.n[i]; st.hints = (st.hints || 0) + 1; sdSel = i; }
+    }
+    sdSave(st);
+    if (Sudoku.isSolved(st.g, p.solution)) sdFinish(st);
+    renderSudoku();
+}
+function sdFinish(st) {
+    const p = sdPuzzle();
+    st.done = true; sdSave(st);
+    playRec()['s:' + p.date] = { done: 1, lvl: p.level, t: st.t || 0, h: st.hints || 0, at: Date.now() };
+    saveData();
+    sealBurst('gain');
+    showToast(`Sudoku solved in ${playFmtTime(st.t)}`, '✓');
+    updatePlayBadges(); renderPlayStreaks();
+}
+document.addEventListener('keydown', e => {
+    if (!playActive() || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    if (playView === 'sudoku') {
+        if (/^[1-9]$/.test(e.key)) { sdInput(+e.key); e.preventDefault(); }
+        else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { sdAct('erase'); e.preventDefault(); }
+        else if (e.key === 'n' || e.key === 'N') { sdAct('notes'); e.preventDefault(); }
+        else if (e.key.startsWith('Arrow')) {
+            if (sdSel < 0) sdSel = 0;
+            else { const r = Math.floor(sdSel / 9), c = sdSel % 9; const m = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; sdSel = ((r + m[0] + 9) % 9) * 9 + ((c + m[1] + 9) % 9); }
+            renderSudoku(); e.preventDefault();
+        }
+    } else if (playView === 'crossword' && cwData) {
+        if (/^[a-zA-Z]$/.test(e.key)) { cwType(e.key.toUpperCase()); e.preventDefault(); }
+        else if (e.key === 'Backspace' || e.key === 'Delete') { cwType(''); e.preventDefault(); }
+        else if (e.key === 'Tab' || e.key === 'Enter') { cwNextClue(e.shiftKey ? -1 : 1); e.preventDefault(); }
+        else if (e.key === ' ') { cwToggleDir(); e.preventDefault(); }
+        else if (e.key.startsWith('Arrow')) { cwArrow(e.key); e.preventDefault(); }
+    }
+});
+
+// ---------- News crossword ----------
+function cwPuzzle() { return cwData ? (cwMode === 'recap' && cwData.recap ? cwData.recap : cwData.puzzle) : null; }
+function cwRecKey() { return (cwMode === 'recap' ? 'r:' : 'c:') + (cwData?.date || playToday()); }
+function cwId(p) { return Sudoku.seedOf(p.entries.map(e => e.answer + e.row + e.col + e.dir).join('|')).toString(36); }
+function cwStateKey() { return 'hisab_cwp_' + (cwMode === 'recap' ? 'r_' : '') + (cwData?.date || ''); }
+function cwState() {
+    const p = cwPuzzle(); if (!p) return null;
+    let st = null; try { st = JSON.parse(localStorage.getItem(cwStateKey()) || 'null'); } catch (e) { }
+    if (!st || st.id !== cwId(p)) st = { id: cwId(p), fill: {}, rev: [], wrong: {}, t: 0 };
+    if (playRec()[cwRecKey()]?.done && !st.done) { st.done = true; p.entries.forEach(e => cwCells(e).forEach(([r, c], k) => { st.fill[r + ',' + c] = e.answer[k]; })); }
+    return st;
+}
+function cwSaveState(st) {
+    try {
+        localStorage.setItem(cwStateKey(), JSON.stringify(st));
+        const keep = new Set([0, 1, 2].map(k => CW.shiftDay(playToday(), -k)));
+        Object.keys(localStorage).filter(k => k.startsWith('hisab_cwp_') && !keep.has(k.slice(-10))).forEach(k => localStorage.removeItem(k));
+    } catch (e) { }
+}
+function cwCells(e) { return Array.from({ length: e.answer.length }, (_, k) => e.dir === 'down' ? [e.row + k, e.col] : [e.row, e.col + k]); }
+function cwEntrySolved(e, st) { return cwCells(e).every(([r, c], k) => st.fill[r + ',' + c] === e.answer[k]); }
+function cwEntryAt(r, c, dir) { const p = cwPuzzle(); return p.entries.findIndex(e => e.dir === dir && cwCells(e).some(([a, b]) => a === r && b === c)); }
+
+async function loadCrossword(force = false) {
+    const d = playToday(), ck = 'hisab_cw_' + d;
+    if (!force && cwData && cwData.date === d) return renderCrossword();
+    try { const cached = JSON.parse(localStorage.getItem(ck) || 'null'); if (cached && cached.puzzle) { cwData = cached; if (!force) renderCrossword(); } } catch (e) { }
+    if (!currentUser) { if (!cwData) { cwError = 'signin'; renderCrossword(); } return; }
+    if (cwLoading) return;
+    cwLoading = true; cwError = ''; if (!cwData) renderCrossword();
+    try {
+        let r = await fetch('/api/crossword?date=' + d, { headers: await edAuthHeaders() });
+        if (r.status === 401) r = await fetch('/api/crossword?date=' + d, { headers: { Authorization: 'Bearer ' + await currentUser.getIdToken(true) } });
+        const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+        if (!j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+        cwData = j;
+        try {
+            localStorage.setItem(ck, JSON.stringify(j));
+            Object.keys(localStorage).filter(k => k.startsWith('hisab_cw_') && k !== ck).forEach(k => localStorage.removeItem(k));
+        } catch (e) { }
+    } catch (e) { if (!cwData) cwError = e.message || 'Couldn’t load the crossword.'; }
+    cwLoading = false;
+    if (playActive() && playView === 'crossword') renderCrossword();
+}
+
+function renderCrossword() {
+    const host = document.getElementById('cw-body'); if (!host) return;
+    if (cwError === 'signin' && currentUser) cwError = '';
+    if (!cwData || cwData.date !== playToday()) {
+        if (cwData) cwData = null;
+        if (!cwLoading && !cwError) loadCrossword();
+        host.innerHTML = cwError === 'signin'
+            ? `<div class="card empty-play"><b>Sign in to get the daily news crossword</b><p class="muted">The clues are written from the day's India and world news on the server, so the crossword needs you to be signed in. Sudoku works without signing in.</p></div>`
+            : cwError ? `<div class="card empty-play"><b>Couldn’t load today’s crossword</b><p class="muted">${escapeHTML(cwError)}</p><button class="btn-secondary" style="width:auto" onclick="loadCrossword(true)">Try again</button></div>`
+            : `<div class="card empty-play"><b>Making today’s crossword…</b><p class="muted">Reading the morning’s news. This takes a few seconds the first time each day.</p></div>`;
+        return;
+    }
+    const p = cwPuzzle(), st = cwState();
+    if (!cwSel || cwSel.mode !== cwMode || !p.entries[cwSel.e]) { const first = p.entries.findIndex(e => !cwEntrySolved(e, st)); const e = p.entries[Math.max(0, first)]; cwSel = { mode: cwMode, e: Math.max(0, first), r: e.row, c: e.col }; }
+    const cur = p.entries[cwSel.e];
+    const curCells = new Set(cwCells(cur).map(([r, c]) => r + ',' + c));
+    const grid = CW.gridCells(p);
+    const revSet = new Set(st.rev);
+    let cells = '';
+    for (let r = 0; r < p.rows; r++) for (let c = 0; c < p.cols; c++) {
+        const g = grid[r][c];
+        if (!g) { cells += '<i class="cw-block"></i>'; continue; }
+        const k = r + ',' + c, v = st.fill[k] || '';
+        const rev = g.entries.some(x => revSet.has(x)) && v === g.letter && st.revCells?.[k];
+        const cls = ['cw-cell', curCells.has(k) ? 'word' : '', cwSel.r === r && cwSel.c === c ? 'sel' : '', st.wrong[k] && v && v !== g.letter ? 'bad' : '', rev ? 'rev' : '', st.done ? 'done' : ''].filter(Boolean).join(' ');
+        cells += `<button type="button" class="${cls}" data-r="${r}" data-c="${c}" aria-label="${g.num ? g.num + ', ' : ''}row ${r + 1} column ${c + 1}${v ? ', ' + v : ''}">${g.num ? `<sup>${g.num}</sup>` : ''}<span>${escapeHTML(v)}</span></button>`;
+    }
+    const solvedN = p.entries.filter(e => cwEntrySolved(e, st)).length;
+    const clueRow = (e, i) => {
+        const ok = cwEntrySolved(e, st);
+        return `<li class="cw-clue ${i === cwSel.e ? 'cur' : ''} ${ok ? 'ok' : ''}" data-e="${i}">
+            <span class="n">${e.num}</span>
+            <span class="t">${escapeHTML(e.clue)} <span class="muted">(${escapeHTML(e.enumr || String(e.answer.length))})</span>
+                <small class="cw-tags"><em class="${e.scope === 'india' ? 'in' : 'wo'}">${e.scope === 'india' ? 'India' : 'World'}</em>${e.topic ? ` · ${escapeHTML(e.topic)}` : ''}${e.day && cwMode === 'recap' ? ` · ${escapeHTML(edFmtDay(e.day).split(',')[0])}` : ''}</small>
+                ${ok ? `<span class="cw-explain">${e.explain && !/___/.test(e.clue) ? escapeHTML(e.explain) + ' ' : ''}${e.link ? `<a href="${escapeHTML(e.link)}" target="_blank" rel="noopener noreferrer">Read the story${e.source ? ' · ' + escapeHTML(e.source) : ''} ↗</a>` : ''}</span>` : ''}
+            </span></li>`;
+    };
+    const across = p.entries.map((e, i) => [e, i]).filter(([e]) => e.dir === 'across'), down = p.entries.map((e, i) => [e, i]).filter(([e]) => e.dir === 'down');
+    const isSunday = !!cwData.recap;
+    const curOk = cwEntrySolved(cur, st);
+    host.innerHTML = `
+        ${isSunday ? `<div class="cw-modes"><button type="button" class="filter-pill ${cwMode === 'daily' ? 'active' : ''}" data-mode="daily">Today’s crossword</button><button type="button" class="filter-pill ${cwMode === 'recap' ? 'active' : ''}" data-mode="recap">Week recap${playRec()['r:' + cwData.date]?.done ? ' ✓' : ''}</button></div>` : ''}
+        <div class="play-head"><div><b>${cwMode === 'recap' ? 'This week in the news' : 'Today in the news'}</b> <span class="muted">· ${solvedN}/${p.entries.length} answers</span></div><div class="play-time" id="cw-time">${playFmtTime(st.t)}</div></div>
+        ${st.done ? cwDoneCard(st, p) : ''}
+        <div class="cw-wrap"><div class="cw-grid" id="cw-grid" style="--cols:${p.cols}; --rows:${p.rows}">${cells}</div></div>
+        ${st.done ? '' : `
+        <div class="cw-dock">
+        <div class="cw-bar">
+            <button type="button" class="cw-nav" data-nav="-1" aria-label="Previous clue">‹</button>
+            <div class="cw-bar-clue"><b>${cur.num} ${cur.dir === 'across' ? 'Across' : 'Down'}</b> ${escapeHTML(cur.clue)} <span class="muted">(${escapeHTML(cur.enumr || String(cur.answer.length))})</span>
+                ${curOk && cur.link ? `<a class="cw-bar-link" href="${escapeHTML(cur.link)}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''}</div>
+            <button type="button" class="cw-nav" data-nav="1" aria-label="Next clue">›</button>
+        </div>
+        <div class="cw-kb">${PLAY_KEYS_ROWS.map((row, k) => `<div>${row.split('').map(ch => `<button type="button" data-k="${ch}">${ch}</button>`).join('')}${k === 2 ? '<button type="button" data-k="" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>
+        </div>
+        <div class="cw-tools">
+            <button type="button" data-act="check">Check</button>
+            <button type="button" data-act="letter">Reveal letter</button>
+            <button type="button" data-act="word">Reveal word</button>
+            <button type="button" data-act="all">Give up</button>
+        </div>`}
+        <div class="cw-clues">
+            <div><h4>Across</h4><ol>${across.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
+            <div><h4>Down</h4><ol>${down.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
+        </div>
+        <div class="field-hint">${cwData.made === 'gemini' ? 'Clues written by Gemini from' : 'Each clue is a headline with the answer blanked out, from'} today’s news: The Hindu, Indian Express, BBC News and Al Jazeera. Answers you reveal go to Review.${cwData.made !== 'gemini' ? ' Add a free Gemini key on the server (GEMINI_API_KEY) for proper crossword clues with explanations.' : ''}</div>`;
+    host.querySelector('#cw-grid').onclick = e => { const b = e.target.closest('[data-r]'); if (b) cwTap(+b.dataset.r, +b.dataset.c); };
+    host.querySelectorAll('.cw-clue').forEach(li => li.onclick = ev => { if (ev.target.closest('a')) return; const i = +li.dataset.e, en = p.entries[i]; const firstEmpty = cwCells(en).find(([r, c]) => !st.fill[r + ',' + c]) || cwCells(en)[0]; cwSel = { mode: cwMode, e: i, r: firstEmpty[0], c: firstEmpty[1] }; renderCrossword(); document.getElementById('cw-grid')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    host.querySelectorAll('.cw-kb [data-k]').forEach(b => b.onclick = () => cwType(b.dataset.k));
+    host.querySelectorAll('.cw-nav').forEach(b => b.onclick = () => cwNextClue(+b.dataset.nav));
+    host.querySelectorAll('.cw-tools [data-act]').forEach(b => b.onclick = () => cwAct(b.dataset.act));
+    host.querySelectorAll('.cw-modes [data-mode]').forEach(b => b.onclick = () => { cwMode = b.dataset.mode; cwSel = null; renderCrossword(); });
+}
+function cwDoneCard(st, p) {
+    const rev = st.rev.length;
+    return `<div class="play-done">${sealIcon()}<div><b>${rev ? `Finished · ${p.entries.length - rev} of ${p.entries.length} solved yourself` : `Solved in ${playFmtTime(st.t)}, no reveals`}</b><span>Tap any clue below to read its story.${rev ? ' The answers you revealed are in Review.' : ''} A new crossword comes tomorrow morning.</span></div></div>`;
+}
+function cwTap(r, c) {
+    const p = cwPuzzle();
+    if (cwSel && cwSel.r === r && cwSel.c === c) return cwToggleDir();
+    const curDir = p.entries[cwSel?.e]?.dir || 'across';
+    let e = cwEntryAt(r, c, curDir); if (e < 0) e = cwEntryAt(r, c, curDir === 'across' ? 'down' : 'across');
+    cwSel = { mode: cwMode, e, r, c }; renderCrossword();
+}
+function cwToggleDir() {
+    const p = cwPuzzle(), cur = p.entries[cwSel.e];
+    const other = cwEntryAt(cwSel.r, cwSel.c, cur.dir === 'across' ? 'down' : 'across');
+    if (other >= 0) { cwSel.e = other; renderCrossword(); }
+}
+function cwArrow(key) {
+    const p = cwPuzzle(), grid = CW.gridCells(p);
+    const [dr, dc] = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
+    const dir = dr ? 'down' : 'across';
+    if (p.entries[cwSel.e].dir !== dir) { const e = cwEntryAt(cwSel.r, cwSel.c, dir); if (e >= 0) { cwSel.e = e; return renderCrossword(); } }
+    let r = cwSel.r + dr, c = cwSel.c + dc;
+    while (r >= 0 && c >= 0 && r < p.rows && c < p.cols && !grid[r][c]) { r += dr; c += dc; }
+    if (r < 0 || c < 0 || r >= p.rows || c >= p.cols) return;
+    let e = cwEntryAt(r, c, dir); if (e < 0) e = cwEntryAt(r, c, dir === 'across' ? 'down' : 'across');
+    cwSel = { mode: cwMode, e, r, c }; renderCrossword();
+}
+function cwNextClue(step) {
+    const p = cwPuzzle(), st = cwState(), n = p.entries.length;
+    let i = cwSel.e;
+    for (let k = 0; k < n; k++) { i = (i + step + n) % n; if (!cwEntrySolved(p.entries[i], st) || k === n - 1) break; }
+    const e = p.entries[i], cell = cwCells(e).find(([r, c]) => !st.fill[r + ',' + c]) || cwCells(e)[0];
+    cwSel = { mode: cwMode, e: i, r: cell[0], c: cell[1] }; renderCrossword();
+}
+function cwType(ch) {
+    const p = cwPuzzle(), st = cwState(); if (!p || st.done) return;
+    const e = p.entries[cwSel.e], cells = cwCells(e);
+    let k = cells.findIndex(([r, c]) => r === cwSel.r && c === cwSel.c); if (k < 0) k = 0;
+    const key = cells[k].join(',');
+    if (!ch) { // delete: clear this cell, or step back and clear
+        if (!st.fill[key] && k > 0) { k--; }
+        const kk = cells[k].join(','); if (!st.revCells?.[kk]) delete st.fill[kk]; delete st.wrong[kk];
+        cwSel.r = cells[k][0]; cwSel.c = cells[k][1];
+    } else {
+        if (!st.revCells?.[key]) { st.fill[key] = ch; delete st.wrong[key]; }
+        const wasSolved = cwEntrySolved(e, st);
+        const nk = Math.min(k + 1, cells.length - 1); // next cell of this word
+        cwSel.r = cells[nk][0]; cwSel.c = cells[nk][1];
+        triggerHaptic(5);
+        if (wasSolved && cells.every(([r, c]) => st.fill[r + ',' + c])) { cwSaveState(st); if (cwCheckDone(st)) return; if (cwAutoAdvance()) return; }
+    }
+    cwSaveState(st); renderCrossword();
+}
+function cwAutoAdvance() { // jump to the next unsolved clue once a word is right
+    const p = cwPuzzle(), st = cwState();
+    if (p.entries.every(e => cwEntrySolved(e, st))) return false;
+    cwNextClue(1); return true;
+}
+function cwAct(a) {
+    const p = cwPuzzle(), st = cwState(); if (st.done) return;
+    const g = CW.gridCells(p);
+    st.revCells = st.revCells || {};
+    const reveal = (r, c) => { const k = r + ',' + c; if (st.fill[k] !== g[r][c].letter) { st.fill[k] = g[r][c].letter; st.revCells[k] = 1; g[r][c].entries.forEach(x => { if (!st.rev.includes(x)) st.rev.push(x); }); } delete st.wrong[k]; };
+    if (a === 'check') {
+        let wrong = 0;
+        for (const [k, v] of Object.entries(st.fill)) { const [r, c] = k.split(',').map(Number); if (g[r]?.[c] && v !== g[r][c].letter) { st.wrong[k] = 1; wrong++; } }
+        showToast(wrong ? `${wrong} letter${wrong > 1 ? 's are' : ' is'} wrong (in red)` : 'Everything so far is right', wrong ? '✗' : '✓');
+    }
+    if (a === 'letter') reveal(cwSel.r, cwSel.c);
+    if (a === 'word') cwCells(p.entries[cwSel.e]).forEach(([r, c]) => reveal(r, c));
+    if (a === 'all') {
+        if (!confirmGiveUp()) return;
+        p.entries.forEach(e => cwCells(e).forEach(([r, c]) => reveal(r, c)));
+    }
+    cwSaveState(st);
+    if (cwCheckDone(st)) return;
+    renderCrossword();
+}
+function confirmGiveUp() { const b = document.querySelector('.cw-tools [data-act="all"]'); if (b && b.dataset.sure) return true; if (b) { b.dataset.sure = '1'; b.innerText = 'Tap again to reveal all'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerText = 'Give up'; } }, 3000); } return false; }
+function cwCheckDone(st) {
+    const p = cwPuzzle();
+    if (!p.entries.every(e => cwEntrySolved(e, st))) return false;
+    st.done = true; cwSaveState(st);
+    const rec = playRec(), date = cwData.date;
+    rec[cwRecKey()] = { done: 1, n: p.entries.length, rev: st.rev.length, t: st.t || 0, at: Date.now() };
+    st.rev.forEach(i => { const e = p.entries[i]; if (!e) return; rec['m:' + date + ':' + e.answer] = { clue: e.clue, answer: e.answer, enumr: e.enumr || '', explain: e.explain || '', link: e.link || '', source: e.source || '', scope: e.scope || '', topic: e.topic || '', date: e.day || date, at: Date.now() }; });
+    saveData();
+    if (!st.rev.length) { sealBurst('gain'); showToast('Crossword solved, no reveals!', '✓'); }
+    else showToast(`Crossword finished · ${st.rev.length} revealed`, '✓');
+    updatePlayBadges(); renderPlayStreaks(); renderCrossword();
+    const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
+    return true;
+}
+
+// ---------- Review (answers you had to reveal) ----------
+function renderPlayReview() {
+    const host = document.getElementById('review-body'); if (!host) return;
+    const items = playReviewItems();
+    if (!items.length) { host.innerHTML = `<div class="card empty-play"><b>Nothing to review</b><p class="muted">When you reveal an answer in the crossword, its clue and story land here so you can go over them later.</p></div>`; return; }
+    host.innerHTML = `<div class="field-hint" style="margin:0 0 10px;">Answers you revealed. Try to recall each one, then tap to check. Mark it as learnt when you know it.</div>` + items.map(x => `
+        <div class="card review-item" data-key="${escapeHTML(x.key)}">
+            <div class="review-meta"><em class="${x.scope === 'india' ? 'in' : 'wo'}">${x.scope === 'india' ? 'India' : 'World'}</em>${x.topic ? ' · ' + escapeHTML(x.topic) : ''} · ${escapeHTML(edFmtDay(x.date))}</div>
+            <div class="review-clue">${escapeHTML(x.clue)} <span class="muted">(${escapeHTML(x.enumr || String(x.answer.length))})</span></div>
+            <details><summary>Show the answer</summary><div class="review-ans">${escapeHTML(x.answer)}</div>${x.explain && !/___/.test(x.clue) ? `<p>${escapeHTML(x.explain)}</p>` : ''}${x.link ? `<a href="${escapeHTML(x.link)}" target="_blank" rel="noopener noreferrer">Read the story${x.source ? ' · ' + escapeHTML(x.source) : ''} ↗</a>` : ''}</details>
+            <button type="button" class="btn-secondary review-done">Learnt it</button>
+        </div>`).join('');
+    host.querySelectorAll('.review-done').forEach(b => b.onclick = () => {
+        const key = b.closest('.review-item').dataset.key, rec = playRec();
+        if (rec[key]) rec[key] = { ...rec[key], gone: 1 };
+        saveData(); renderPlay();
+    });
+}
+
+// Seals for the games (picked up by sealCandidates).
+function playSealCandidates(consider, earned) {
+    consider('play', { id: 'crossword', title: 'News crossword' }, playStreak('c'), STREAK_STEPS);
+    consider('play', { id: 'sudoku', title: 'Daily Sudoku' }, playStreak('s'), STREAK_STEPS);
+    const clean = Object.entries(playRec()).filter(([k, v]) => (k.startsWith('c:') || k.startsWith('r:')) && v?.done && !v.rev).length;
+    [1, 10, 50, 100].forEach(n => { if (clean >= n) earned.push({ id: `cwclean:${n}`, kind: 'cwclean', n, title: 'News crossword' }); });
+}
+
+Object.assign(window, { setPlayView, renderPlay, loadCrossword, updatePlayBadges });

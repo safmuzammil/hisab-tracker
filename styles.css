@@ -1926,3 +1926,95 @@ body { font-variant-numeric: tabular-nums; }
 .jd-match { color: var(--gold) !important; font-weight: 650 !important; }
 .dts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .dts-grid .dts-opt { padding: 8px 10px; }
+
+/* ===================== PLAY (news crossword + Sudoku) ===================== */
+.tile-play { --t: var(--brand); --t-soft: var(--brand-soft); grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; min-height: 0; }
+.tile-play .bento-tile-icon { flex: none; }
+.play-view { display: none; }
+.play-view.active { display: block; animation: fadeIn .18s ease; }
+.play-streaks { display: flex; gap: 10px; margin: 0 0 12px; }
+.play-streak { flex: 1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card); }
+.play-streak b { font-family: var(--display); font-size: 24px; line-height: 1; color: var(--muted); min-width: 24px; text-align: center; }
+.play-streak.done b { color: var(--gold); }
+.play-streak span { display: flex; flex-direction: column; font-weight: 650; font-size: 13.5px; }
+.play-streak small { font-weight: 500; font-size: 11.5px; color: var(--muted); }
+.play-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 4px 0 10px; font-size: 14px; }
+.play-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.play-done { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin: 0 0 12px; border-radius: var(--r-md); background: var(--gold-soft); border: 1px solid var(--gold); }
+.play-done .seal-ic { width: 30px; height: 30px; }
+.play-done div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.play-done b { font-size: 14.5px; }
+.empty-play { text-align: center; padding: 26px 18px; }
+.empty-play p { margin: 6px 0 12px; font-size: 13.5px; }
+
+/* Sudoku */
+.sd-grid { display: grid; grid-template-columns: repeat(9, 1fr); width: min(100%, 460px); aspect-ratio: 1; margin: 0 auto; border: 2px solid var(--text); border-radius: 6px; overflow: hidden; background: var(--card); }
+button.sd-cell { all: unset; box-sizing: border-box; display: grid; place-items: center; position: relative; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: clamp(17px, 5.2vw, 25px); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--brand); -webkit-tap-highlight-color: transparent; }
+button.sd-cell.given { color: var(--text); font-weight: 750; }
+button.sd-cell.br { border-right: 2px solid var(--text); }
+button.sd-cell.bb { border-bottom: 2px solid var(--text); }
+button.sd-cell:nth-child(9n) { border-right: 0; }
+button.sd-cell.peer { background: var(--surface-2); }
+button.sd-cell.same { background: var(--brand-soft); }
+button.sd-cell.sel { background: var(--gold-soft); box-shadow: inset 0 0 0 2px var(--gold); }
+button.sd-cell.bad { color: var(--red); background: var(--red-soft); }
+button.sd-cell:focus-visible { box-shadow: inset 0 0 0 2px var(--brand); }
+.sd-notes { position: absolute; inset: 2px; display: grid; grid-template-columns: repeat(3, 1fr); font-size: clamp(8px, 2.2vw, 11px); font-weight: 600; color: var(--muted); line-height: 1; }
+.sd-notes i { font-style: normal; display: grid; place-items: center; }
+.sd-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: min(100%, 460px); margin: 12px auto 0; }
+.sd-tools button, .cw-tools button { margin: 0; min-height: 40px; padding: 6px; font-size: 13px; background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+.sd-tools button.on { background: var(--text); color: var(--bg); }
+.sd-pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; width: min(100%, 460px); margin: 8px auto 0; }
+.sd-pad button { margin: 0; padding: 0; min-height: 50px; flex-direction: column; gap: 0; font-size: 21px; background: var(--surface); color: var(--brand); border-color: var(--border-strong); }
+.sd-pad button small { font-size: 10px; color: var(--muted); font-weight: 600; min-height: 12px; }
+.sd-pad button.full { opacity: .35; }
+
+/* Crossword */
+.cw-modes { display: flex; gap: 8px; margin: 0 0 8px; }
+.cw-modes .filter-pill { margin: 0; width: auto; }
+.cw-wrap { overflow-x: auto; display: flex; justify-content: center; }
+.cw-grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); width: min(100%, calc(var(--cols) * 40px)); gap: 0; }
+.cw-block { aspect-ratio: 1; }
+button.cw-cell { all: unset; box-sizing: border-box; aspect-ratio: 1; position: relative; display: grid; place-items: center; background: var(--card); border: 1px solid var(--text-2); margin: 0 -1px -1px 0; cursor: pointer; font-weight: 750; font-size: clamp(12px, 3.6vw, 19px); text-transform: uppercase; color: var(--text); -webkit-tap-highlight-color: transparent; }
+button.cw-cell sup { position: absolute; top: 1px; left: 2px; font-size: clamp(7px, 1.8vw, 9.5px); font-weight: 600; color: var(--text-2); line-height: 1; }
+button.cw-cell.word { background: var(--brand-soft); }
+button.cw-cell.sel { background: var(--gold-soft); box-shadow: inset 0 0 0 2px var(--gold); z-index: 1; }
+button.cw-cell.bad span { color: var(--red); text-decoration: line-through; }
+button.cw-cell.rev span { color: var(--indigo); }
+button.cw-cell.done { cursor: default; }
+.cw-dock { position: sticky; bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom)); z-index: 5; background: var(--bg); margin: 10px -4px 8px; padding: 6px 4px; }
+.cw-bar { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 8px; border-radius: var(--r-md); background: var(--brand-soft); }
+.cw-bar-clue { flex: 1; font-size: 14px; line-height: 1.35; }
+.cw-bar-link { display: block; font-size: 12.5px; margin-top: 2px; color: var(--brand); }
+button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size: 22px; background: transparent; color: var(--brand-ink, var(--brand)); flex: none; }
+.cw-kb { display: flex; flex-direction: column; gap: 5px; margin: 0; }
+.cw-kb div { display: flex; gap: 4px; justify-content: center; }
+.cw-kb button { width: auto; flex: 1 1 0; max-width: 44px; min-height: 44px; margin: 0; padding: 0; font-size: 15px; background: var(--surface-2); color: var(--text); border-color: var(--border); }
+.cw-kb button.wide { max-width: 64px; flex-grow: 1.5; }
+.cw-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 14px; }
+.cw-clues { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 6px 0 10px; }
+.cw-clues h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.cw-clues ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cw-clue { display: flex; gap: 8px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; font-size: 13.5px; line-height: 1.4; }
+.cw-clue:hover { background: var(--surface-2); }
+.cw-clue.cur { background: var(--brand-soft); }
+.cw-clue .n { font-weight: 750; min-width: 18px; }
+.cw-clue.ok .t { color: var(--text-2); }
+.cw-clue.ok .n::after { content: ' ✓'; color: var(--green); }
+.cw-tags { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.cw-tags em, .review-meta em { font-style: normal; font-weight: 700; }
+.cw-tags em.in, .review-meta em.in { color: var(--orange); }
+.cw-tags em.wo, .review-meta em.wo { color: var(--sky); }
+.cw-explain { display: block; font-size: 12.5px; color: var(--text); margin-top: 4px; }
+.cw-explain a, .review-item a { color: var(--brand); font-weight: 600; }
+@media (max-width: 640px) { .cw-clues { grid-template-columns: 1fr; } .cw-tools { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1024px) { .cw-kb { display: none; } .cw-dock { bottom: 0; } }
+
+/* Review */
+.review-item { padding: 14px; }
+.review-meta { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+.review-clue { font-size: 14.5px; font-weight: 600; margin-bottom: 6px; }
+.review-item details summary { cursor: pointer; color: var(--brand); font-size: 13px; font-weight: 650; }
+.review-ans { font-family: var(--display); font-size: 20px; letter-spacing: .08em; margin: 6px 0 2px; }
+.review-item p { font-size: 13px; margin: 4px 0; }
+.review-item .review-done { width: auto; margin: 10px 0 0; min-height: 34px; font-size: 13px; }

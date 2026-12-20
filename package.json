@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test:world": "node test/world.test.mjs && node test/world-api.test.mjs",
-    "test": "node test/core.test.mjs && node test/handlers.test.mjs && node test/editorials.test.mjs && npm run -s test:world",
+    "test": "node test/core.test.mjs && node test/handlers.test.mjs && node test/editorials.test.mjs && node test/play.test.mjs && npm run -s test:world",
     "test:e2e": "node test/e2e/app.e2e.mjs",
     "test:editorials": "node scripts/test-editorials.mjs"
   }

@@ -27,7 +27,7 @@ async function route(r) {
         if (!f.startsWith(ROOT) || !existsSync(f)) return r.fulfill({ status: 404, body: '' });
         if (p === 'app.js' && process.env.HISAB_TEST_HOOKS !== '0') {
             // Give the test a handle on a few internals; the shipped file is unchanged.
-            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,history:()=>activityHistory,deen:()=>deenData,toDateKey,render,getTaskStatus,dailyDeenMap,extra:()=>extraData,rd:()=>rd(),loadSurahList}});\n';
+            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,history:()=>activityHistory,deen:()=>deenData,toDateKey,render,getTaskStatus,dailyDeenMap,extra:()=>extraData,rd:()=>rd(),loadSurahList,setUser:u=>{currentUser=u}}});\n';
             return r.fulfill({ body, headers: { 'content-type': 'text/javascript' } });
         }
         return r.fulfill({ path: f, headers: { 'content-type': TYPES[p.split('.').pop()] || 'application/octet-stream' } });
@@ -77,11 +77,12 @@ console.log('e2e:');
 
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
-    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'budget', 'compact', 'backlog', 'journal']) {
+    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal']) {
         await page.evaluate(t => switchTab(t), t); await page.clock.runFor(500);
         assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), t), t + ' did not open');
     }
-    for (const v of ['quran', 'library', 'tracker', 'world', 'notes']) { await page.evaluate(v => setReadView(v), v); await page.clock.runFor(300); }
+    for (const v of ['quran', 'editorials', 'library', 'tracker', 'world', 'notes']) { await page.evaluate(v => setReadView(v), v); await page.clock.runFor(300); }
+    for (const v of ['sudoku', 'review', 'crossword']) { await page.evaluate(v => setPlayView(v), v); await page.clock.runFor(300); }
     await page.evaluate(() => openNotifSettings()); await page.clock.runFor(300);
     noErrors(errors); await ctx.close();
 });
@@ -187,6 +188,7 @@ await check('Editorials: the Sunday profile shows on Sundays only, Madhyamam hea
         await ctx.route('**/api/editorials**', r => r.fulfill({ json: { ok: true, date: day, isAdmin: false, items: days[day], updatedAt: at.toISOString(), latestDate: null, lastRun: at.toISOString(), status: {} } }));
         await page.evaluate(() => switchTab('editorials'));
         await page.clock.runFor(2000);
+        assert.ok(await page.evaluate(() => document.getElementById('tab-read').classList.contains('active') && document.querySelector('.read-view[data-rview="editorials"]').classList.contains('active')), 'Editorials open inside Read');
         const heads = await page.$$eval('#ed-sections .ed-card h3', hs => hs.map(h => h.textContent));
         const hasProfile = heads.some(h => h.includes('Sunday Profile'));
         assert.equal(hasProfile, day === '2026-12-20', `${day}: ${heads.join(' / ')}`);
@@ -329,6 +331,68 @@ await check('Moving a reading pin forward logs the hizb read and names the juz f
     assert.match(await page.innerText('#juz-dua-body'), /reading pin says you finished Juz 1/);
     await page.evaluate(() => setPin('pin3', 2, 250)); await page.clock.runFor(300); // a Study pin doesn't count
     assert.equal(await page.evaluate(() => __t.deen().quranStats.totalHizb), total);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Play: the day’s Sudoku can be solved and counts toward the streak and Today', async () => {
+    const at = new Date(2026, 11, 21, 10, 0); // Monday → Medium
+    const { ctx, page, errors } = await openApp({ at, hash: '#play' });
+    await page.evaluate(() => { switchTab('play'); setPlayView('sudoku'); }); await page.clock.runFor(300);
+    assert.match(await page.innerText('#sd-body .play-head'), /Medium/);
+    const { puzzle, solution } = await page.evaluate(async () => { const S = await import('./lib/sudoku.js'); return S.dailySudoku('2026-12-21'); });
+    const empty = puzzle.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+    // a wrong number shows as a clash
+    const first = empty[0], clash = puzzle.find((v, j) => v && v !== solution[first] && (Math.floor(j / 9) === Math.floor(first / 9)));
+    if (clash) { await page.click(`#sd-grid [data-i="${first}"]`); await page.click(`.sd-pad [data-d="${clash}"]`); assert.ok(await page.$eval(`#sd-grid [data-i="${first}"]`, b => b.classList.contains('bad')), 'clash not shown'); await page.click('.sd-tools [data-act="undo"]'); }
+    // notes
+    await page.click(`#sd-grid [data-i="${first}"]`); await page.keyboard.press('n'); await page.keyboard.press('3'); await page.keyboard.press('n');
+    assert.ok(await page.$(`#sd-grid [data-i="${first}"] .sd-notes`), 'note not shown');
+    for (const i of empty) { await page.click(`#sd-grid [data-i="${i}"]`); await page.keyboard.press(String(solution[i])); }
+    await page.clock.runFor(500);
+    assert.match(await page.innerText('#sd-body'), /Solved in/);
+    const rec = await page.evaluate(() => __t.rd().play['s:2026-12-21']);
+    assert.ok(rec && rec.done && rec.lvl === 'Medium', JSON.stringify(rec));
+    assert.match(await page.innerText('#play-streaks'), /1\s*Sudoku/);
+    await page.evaluate(() => switchTab('dashboard')); await page.clock.runFor(300);
+    assert.match(await page.innerText('#tile-play-sub'), /Sudoku ✓/);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Play: the news crossword loads, takes typing, files revealed answers in Review', async () => {
+    const at = new Date(2026, 11, 20, 10, 0); // Sunday: with a week recap
+    const C = await import('../../lib/crossword.js');
+    const mk = (a, s, clue) => ({ answer: C.normAnswer(a), enumr: C.enumOf(a), clue, explain: 'Because ' + a, topic: 'Economy', scope: s, link: 'https://www.thehindu.com/x/' + C.normAnswer(a) + '.ece', source: 'The Hindu' });
+    const ents = [mk('Repo rate', 'india', 'Rate the RBI held'), mk('Ukraine', 'world', 'Country in a prisoner swap'), mk('Gaganyaan', 'india', 'Human spaceflight mission'), mk('Netanyahu', 'world', 'Israeli PM facing a revolt'), mk('Tariffs', 'world', 'US trade measures'), mk('Assam', 'india', 'State hit by floods')];
+    const puzzle = C.buildPuzzle(ents, '2026-12-20'), recap = C.buildPuzzle(ents.slice(0, 5).map(e => ({ ...e, day: '2026-12-17' })), 'recap');
+    const { ctx, page, errors } = await openApp({ at, hash: '#dashboard' });
+    let calls = 0;
+    await ctx.route('**/api/crossword**', r => { calls++; return r.fulfill({ json: { ok: true, date: '2026-12-20', today: '2026-12-20', made: 'gemini', aiOn: true, puzzle, recap } }); });
+    await page.evaluate(() => { switchTab('play'); setPlayView('crossword'); }); await page.clock.runFor(500);
+    assert.match(await page.innerText('#cw-body'), /Sign in/);
+    await page.evaluate(() => { __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }); renderPlay(); }); await page.clock.runFor(1500);
+    assert.equal(calls, 1);
+    assert.equal(await page.$$eval('#cw-grid .cw-cell', c => c.length) > 20, true);
+    // type every answer but the last; reveal the last word
+    const list = await page.$$eval('.cw-clue', ls => ls.map(l => +l.dataset.e));
+    const tap = sel => page.$eval(sel, el => el.click()); // (smooth scrolling never settles under the fake clock)
+    for (const i of list.slice(0, -1)) {
+        await tap(`.cw-clue[data-e="${i}"]`);
+        await page.keyboard.type(puzzle.entries[i].answer.toLowerCase(), { delay: 0 });
+        await page.clock.runFor(50);
+    }
+    assert.ok(!(await page.evaluate(() => __t.rd().play['c:2026-12-20'])), 'not done yet');
+    await tap(`.cw-clue[data-e="${list.at(-1)}"]`);
+    await tap('.cw-tools [data-act="word"]'); await page.clock.runFor(400);
+    const rec = await page.evaluate(() => __t.rd().play['c:2026-12-20']);
+    assert.ok(rec && rec.done && rec.rev === 1, JSON.stringify(rec));
+    assert.match(await page.innerText('#cw-body'), /Read the story/);
+    assert.ok(await page.$('.cw-modes [data-mode="recap"]'), 'Sunday recap offered');
+    await tap('.cw-modes [data-mode="recap"]'); await page.clock.runFor(200);
+    assert.match(await page.innerText('#cw-body'), /This week in the news/);
+    await page.evaluate(() => setPlayView('review')); await page.clock.runFor(200);
+    assert.equal(await page.$$eval('.review-item', x => x.length), 1);
+    await tap('.review-item .review-done'); await page.clock.runFor(200);
+    assert.equal(await page.$$eval('.review-item', x => x.length), 0);
     noErrors(errors); await ctx.close();
 });
 

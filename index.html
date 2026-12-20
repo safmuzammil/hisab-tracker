@@ -49,6 +49,7 @@
         }
         function switchTab(tabName) {
             closeNavDrawer();
+            if (tabName === 'editorials') { localStorage.setItem('hisab_read_view', 'editorials'); tabName = 'read'; }
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
             document.getElementById('tab-' + tabName)?.classList.add('active');
             localStorage.setItem('hisab_active_tab', tabName);
@@ -120,6 +121,7 @@
         <symbol id="i-archive" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
         <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 4h13a1 1 0 0 1 1 1v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M18 8h2a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2"/><path d="M8 8h6M8 12h6M8 16h4"/></symbol>
         <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></symbol>
+        <symbol id="i-puzzle" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol>
         <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
         <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M3 7h18M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/></symbol>
         <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-7"/></symbol>
@@ -160,8 +162,8 @@
     <button class="drawer-item" id="drawer-nav-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg>Deen</button>
     <button class="drawer-item" id="drawer-nav-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg>Budget</button>
     <button class="drawer-item" id="drawer-nav-backlog" onclick="switchTab('backlog')"><svg class="icon"><use href="#i-bookmark"/></svg>Saved</button>
-    <button class="drawer-item" id="drawer-nav-editorials" onclick="switchTab('editorials')"><svg class="icon"><use href="#i-news"/></svg>Editorials</button>
     <button class="drawer-item" id="drawer-nav-read" onclick="switchTab('read')"><svg class="icon"><use href="#i-quran"/></svg>Read</button>
+    <button class="drawer-item" id="drawer-nav-play" onclick="switchTab('play')"><svg class="icon"><use href="#i-puzzle"/></svg>Play<span class="count" id="drawer-count-play"></span></button>
     <button class="drawer-item" id="drawer-nav-journal" onclick="switchTab('journal')"><svg class="icon"><use href="#i-book"/></svg>Journal</button>
 
     <div class="drawer-section">Tools</div>
@@ -284,6 +286,10 @@
             <div class="bento-tile tile-journal" onclick="switchTab('journal')">
                 <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-book"/></svg></span><span class="bento-tile-badge" id="tile-journal-badge"></span></div>
                 <div><div class="bento-tile-title">Journal</div><div class="bento-tile-sub" id="tile-journal-sub">Daily reflection</div></div>
+            </div>
+            <div class="bento-tile tile-play" onclick="switchTab('play')">
+                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-puzzle"/></svg></span></div>
+                <div><div class="bento-tile-title">Play</div><div class="bento-tile-sub" id="tile-play-sub">Today's crossword and Sudoku</div></div>
             </div>
         </div>
 
@@ -519,9 +525,10 @@
 
     <!-- ===================== READ ===================== -->
     <section id="tab-read" class="tab-content">
-        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran, your books, a reading tracker, the week’s analysis and notes</div></div></div>
+        <div class="page-head"><div><h2>Read</h2><div class="sub">The Quran, today’s editorials, your books, a reading tracker, the week’s analysis and notes</div></div></div>
         <div class="horizontal-pill-slider" id="read-view-pills">
             <button class="filter-pill active" data-rview="quran" onclick="setReadView('quran')">Quran</button>
+            <button class="filter-pill" data-rview="editorials" onclick="setReadView('editorials')">Editorials</button>
             <button class="filter-pill" data-rview="library" onclick="setReadView('library')">Books <span class="c" id="rview-books-count"></span></button>
             <button class="filter-pill" data-rview="tracker" onclick="setReadView('tracker')">Tracker <span class="c" id="rview-tracker-count"></span></button>
             <button class="filter-pill" data-rview="world" onclick="setReadView('world')">This week <span class="c" id="rview-world-count"></span></button>
@@ -548,6 +555,32 @@
             <div class="card">
                 <div class="card-head"><h3>Surahs</h3><input type="search" id="surah-filter" placeholder="Filter" oninput="renderSurahList()" style="max-width:150px; margin:0;"></div>
                 <div id="quran-surah-list" class="surah-list"><div class="muted" style="font-size:13px;">Loading the list of surahs…</div></div>
+            </div>
+        </div>
+
+        <div class="read-view" data-rview="editorials" id="tab-editorials-view">
+            <div class="field-hint" style="margin:0 0 10px;">Today's editorials and op-eds: headlines, a short intro and links.</div>
+            <div class="ed-datebar">
+                <button class="btn-icon" onclick="shiftEditorialsDate(-1)" aria-label="Previous day"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+                <input type="date" id="ed-date" onchange="loadEditorials(this.value)" aria-label="Date">
+                <button class="btn-icon" id="ed-next-day" onclick="shiftEditorialsDate(1)" aria-label="Next day"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+                <button class="filter-pill" id="ed-today-btn" onclick="loadEditorials()">Today</button>
+                <button class="btn-secondary" id="ed-refresh-btn" onclick="refreshEditorials()" style="display:none; margin:0 0 0 auto;"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>Refresh</button>
+            </div>
+            <div class="field-hint" id="ed-status" style="margin:0 0 12px;"></div>
+            <div id="ed-sections"></div>
+            <div id="ed-reader" class="ed-reader" role="dialog" aria-modal="true" aria-labelledby="ed-reader-title" hidden>
+                <div class="ed-reader-bar">
+                    <button class="btn-icon" id="ed-reader-close" onclick="closeEdReader()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+                    <a class="ed-btn" id="ed-reader-site" href="#" target="_blank" rel="noopener noreferrer">Open on site ↗</a>
+                </div>
+                <div class="ed-reader-scroll">
+                    <article class="ed-reader-article" lang="ml">
+                        <h1 id="ed-reader-title"></h1>
+                        <div class="ed-reader-meta" id="ed-reader-meta"></div>
+                        <div class="ed-reader-body" id="ed-reader-body"></div>
+                    </article>
+                </div>
             </div>
         </div>
 
@@ -589,35 +622,18 @@
         </div>
     </section>
 
-    <!-- ===================== EDITORIALS ===================== -->
-    <section id="tab-editorials" class="tab-content">
-        <div class="page-head">
-            <div><h2>Editorials</h2><div class="sub">Today's editorials and op-eds: headlines, a short intro and links</div></div>
-            <div class="actions">
-                <button class="btn-secondary" id="ed-refresh-btn" onclick="refreshEditorials()" style="display:none; margin:0;"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>Refresh</button>
-            </div>
+    <!-- ===================== PLAY ===================== -->
+    <section id="tab-play" class="tab-content">
+        <div class="page-head"><div><h2>Play</h2><div class="sub">A new news crossword and Sudoku every day</div></div></div>
+        <div class="play-streaks" id="play-streaks"></div>
+        <div class="horizontal-pill-slider" id="play-view-pills">
+            <button class="filter-pill active" data-pview="crossword" onclick="setPlayView('crossword')">News crossword</button>
+            <button class="filter-pill" data-pview="sudoku" onclick="setPlayView('sudoku')">Sudoku</button>
+            <button class="filter-pill" data-pview="review" onclick="setPlayView('review')">Review <span class="c" id="pview-review-count"></span></button>
         </div>
-        <div class="ed-datebar">
-            <button class="btn-icon" onclick="shiftEditorialsDate(-1)" aria-label="Previous day"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
-            <input type="date" id="ed-date" onchange="loadEditorials(this.value)" aria-label="Date">
-            <button class="btn-icon" id="ed-next-day" onclick="shiftEditorialsDate(1)" aria-label="Next day"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
-            <button class="filter-pill" id="ed-today-btn" onclick="loadEditorials()">Today</button>
-        </div>
-        <div class="field-hint" id="ed-status" style="margin:0 0 12px;"></div>
-        <div id="ed-sections"></div>
-        <div id="ed-reader" class="ed-reader" role="dialog" aria-modal="true" aria-labelledby="ed-reader-title" hidden>
-            <div class="ed-reader-bar">
-                <button class="btn-icon" id="ed-reader-close" onclick="closeEdReader()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
-                <a class="ed-btn" id="ed-reader-site" href="#" target="_blank" rel="noopener noreferrer">Open on site ↗</a>
-            </div>
-            <div class="ed-reader-scroll">
-                <article class="ed-reader-article" lang="ml">
-                    <h1 id="ed-reader-title"></h1>
-                    <div class="ed-reader-meta" id="ed-reader-meta"></div>
-                    <div class="ed-reader-body" id="ed-reader-body"></div>
-                </article>
-            </div>
-        </div>
+        <div class="play-view active" data-pview="crossword"><div id="cw-body"></div></div>
+        <div class="play-view" data-pview="sudoku"><div id="sd-body"></div></div>
+        <div class="play-view" data-pview="review"><div id="review-body"></div></div>
     </section>
 
     <!-- ===================== BUDGET ===================== -->

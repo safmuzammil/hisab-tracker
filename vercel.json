@@ -1,5 +1,6 @@
 {
   "crons": [
-    { "path": "/api/editorials?cron=1", "schedule": "0 1 * * *" }
+    { "path": "/api/editorials?cron=1", "schedule": "0 1 * * *" },
+    { "path": "/api/crossword?cron=1", "schedule": "30 0 * * *" }
   ]
 }

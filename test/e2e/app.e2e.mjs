@@ -27,7 +27,7 @@ async function route(r) {
         if (!f.startsWith(ROOT) || !existsSync(f)) return r.fulfill({ status: 404, body: '' });
         if (p === 'app.js' && process.env.HISAB_TEST_HOOKS !== '0') {
             // Give the test a handle on a few internals; the shipped file is unchanged.
-            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,history:()=>activityHistory,deen:()=>deenData,toDateKey}});\n';
+            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,history:()=>activityHistory,deen:()=>deenData,toDateKey,render,getTaskStatus,dailyDeenMap,extra:()=>extraData,rd:()=>rd(),loadSurahList}});\n';
             return r.fulfill({ body, headers: { 'content-type': 'text/javascript' } });
         }
         return r.fulfill({ path: f, headers: { 'content-type': TYPES[p.split('.').pop()] || 'application/octet-stream' } });
@@ -197,6 +197,131 @@ await check('Editorials: the Sunday profile shows on Sundays only, Madhyamam hea
         }
         noErrors(errors); await ctx.close();
     }
+});
+
+await check('Swalath task: ticking it asks how many and for whom, logs in Deen, and undo takes both back', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await page.evaluate(() => { __t.history().length = 0; __t.getTasks().push({ id: 't20', title: 'Daily swalath', type: 'daily', baseTarget: 1, totalYearlyTarget: 300, currentTarget: 300, createdAt: Date.now() - 30 * 86400000 }); __t.render(); });
+    await page.evaluate(() => quickCompleteTask('t20')); await page.clock.runFor(300);
+    assert.ok(await page.isVisible('#deen-task-sheet'), 'sheet did not open');
+    assert.equal(await page.$$eval('#deen-task-sheet input[name="dts-for"]', r => r.length), 3, 'General + 2 intentions');
+    await page.fill('#dts-n', '313');
+    await page.check('#deen-task-sheet input[value="dkB"]');
+    await page.click('#deen-task-sheet .dts-actions button:first-child'); await page.clock.runFor(400);
+    const st = await page.evaluate(() => ({ dk: __t.deen().dhikr.find(d => d.id === 'dkB').current, done: __t.getTaskStatus(__t.getTasks().find(t => t.id === 't20')).isDone, today: __t.dailyDeenMap()[__t.toDateKey(Date.now())].swalath, tick: __t.history().find(h => h.taskId === 't20') }));
+    assert.equal(st.dk, 313); assert.ok(st.done, 'task not ticked'); assert.equal(st.today, 313, 'counted once in Deen');
+    assert.ok(st.tick && st.tick.linkedLogId, 'tick is linked to the Deen log');
+    await page.evaluate(id => undoAction(id), st.tick.id); await page.clock.runFor(200);
+    await page.click('#confirm-sheet-ok'); await page.clock.runFor(400);
+    const after = await page.evaluate(() => ({ dk: __t.deen().dhikr.find(d => d.id === 'dkB').current, done: __t.getTaskStatus(__t.getTasks().find(t => t.id === 't20')).isDone, n: __t.history().length }));
+    assert.deepEqual(after, { dk: 0, done: false, n: 0 });
+    noErrors(errors); await ctx.close();
+});
+
+await check('Hizb task: Deen and Tasks tick each other, and a finished juz asks for the dua', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await page.evaluate(() => {
+        __t.getTasks().push({ id: 't21', title: 'Daily Hizb', type: 'daily', baseTarget: 1, totalYearlyTarget: 300, currentTarget: 300, createdAt: Date.now() - 30 * 86400000 });
+        const d = __t.deen(); d.quranStats = { totalHizb: 3, totalJuz: 1, totalKhatm: 0 }; d.quran = [{ id: 'jzX', juz: 5, intention: 'Uppa', completed: false }, { id: 'jzY', juz: 2, intention: 'Ummi', completed: false }]; __t.render();
+    });
+    await page.evaluate(() => quickCompleteTask('t21')); await page.clock.runFor(300);
+    assert.equal(await page.inputValue('#dts-n'), '1');
+    await page.click('#deen-task-sheet .dts-actions button:first-child'); await page.clock.runFor(1200);
+    assert.equal(await page.evaluate(() => __t.deen().quranStats.totalHizb), 4);
+    assert.ok(await page.evaluate(() => __t.getTaskStatus(__t.getTasks().find(t => t.id === 't21')).isDone), 'task not ticked');
+    assert.ok(await page.isVisible('#juz-dua-sheet'), 'juz dua sheet did not open');
+    const first = await page.innerText('#juz-dua-body .sw-row >> nth=0');
+    assert.match(first, /Juz 2[\s\S]*just finished[\s\S]*Ummi/, first);
+    await page.click('#jd-jzY button'); await page.clock.runFor(300);
+    assert.deepEqual(await page.evaluate(() => __t.deen().quran.map(q => !!q.completed)), [false, true]);
+    // Logging in Deen on another day ticks the task too (no sheet).
+    await page.clock.runFor(86400000); await page.clock.runFor(3000);
+    await page.evaluate(() => quickDeen('hizb', 2)); await page.clock.runFor(400);
+    assert.ok(await page.evaluate(() => __t.getTaskStatus(__t.getTasks().find(t => t.id === 't21')).isDone), 'Deen log did not tick the task');
+    assert.ok(!(await page.isVisible('#deen-task-sheet')));
+    noErrors(errors); await ctx.close();
+});
+
+const AYAHS = [7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73, 54, 45, 83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49, 62, 55, 78, 96, 29, 22, 24, 13, 14, 11, 11, 18, 12, 12, 30, 52, 52, 44, 28, 28, 20, 56, 40, 31, 50, 40, 46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21, 11, 8, 8, 19, 5, 8, 8, 11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6];
+const addTask = (page, id, title, base = 1) => page.evaluate(([id, title, base]) => { __t.getTasks().push({ id, title, type: 'daily', baseTarget: base, totalYearlyTarget: 300 * base, currentTarget: 300 * base, createdAt: Date.now() - 30 * 86400000 }); __t.render(); }, [id, title, base]);
+const isDone = (page, id) => page.evaluate(id => __t.getTaskStatus(__t.getTasks().find(t => t.id === id)).isDone, id);
+
+await check('Prayer tasks and the prayer tracker tick each other', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await addTask(page, 't30', 'Fajr in jamaah'); await addTask(page, 't31', 'Isha');
+    const day = await page.evaluate(() => __t.toDateKey(Date.now()));
+    await page.evaluate(d => setPrayerState(d, 'Fajr', 'on'), day); await page.clock.runFor(300);
+    assert.ok(await isDone(page, 't30'), 'tracker did not tick the Fajr task');
+    await page.evaluate(d => setPrayerState(d, 'Fajr', 'on'), day); await page.clock.runFor(300); // tap again = clear
+    assert.ok(!(await isDone(page, 't30')), 'clearing Fajr did not untick the task');
+    await page.evaluate(() => quickCompleteTask('t31')); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(d => __t.extra().prayerLog[d].Isha, day), 'on', 'ticking Isha did not mark the tracker');
+    const tick = await page.evaluate(() => __t.history().find(h => h.taskId === 't31').id);
+    await page.evaluate(id => undoAction(id), tick); await page.clock.runFor(200); await page.click('#confirm-sheet-ok'); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(d => __t.extra().prayerLog[d].Isha, day), '', 'undo did not clear the tracker');
+    noErrors(errors); await ctx.close();
+});
+
+await check('Surah tasks tick from the daily surahs / reader, and back', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await addTask(page, 't32', 'Mulk 2'); await addTask(page, 't33', 'Surah Waqia');
+    await page.evaluate(() => { __t.rd().daily.push({ id: 'dsW', s: 56, when: 'daily', order: 1, lastRead: '' }); });
+    await page.evaluate(() => toggleDailyDone('dsW')); await page.clock.runFor(300);
+    assert.ok(await isDone(page, 't33'), 'daily surah tick did not tick Waqia');
+    await page.evaluate(() => toggleDailyDone('dsW')); await page.clock.runFor(300);
+    assert.ok(!(await isDone(page, 't33')), 'unticking the daily surah did not untick the task');
+    await page.evaluate(() => quickCompleteTask('t33')); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(d => __t.rd().daily[0].lastRead, null), await page.evaluate(() => __t.toDateKey(Date.now())));
+    noErrors(errors); await ctx.close();
+});
+
+await check('Qada task: asks which prayer, takes it off the counter; the counter ticks the task too', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await addTask(page, 't34', 'Qada', 2);
+    await page.evaluate(() => { const q = __t.deen().qada; q.Fajr = 5; q.Asr = 2; });
+    await page.evaluate(() => quickCompleteTask('t34')); await page.clock.runFor(300);
+    assert.equal(await page.$eval('#deen-task-sheet input[name="dts-for"]:checked', r => r.value), 'Fajr');
+    await page.fill('#dts-n', '1'); await page.click('#deen-task-sheet .dts-actions button:first-child'); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => __t.deen().qada.Fajr), 4);
+    assert.ok(!(await isDone(page, 't34')), '1 of 2');
+    await page.evaluate(() => updateQada('Asr', -1)); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => __t.deen().qada.Asr), 1);
+    assert.ok(await isDone(page, 't34'), 'Prayed 1 on the counter did not tick the Qada task');
+    noErrors(errors); await ctx.close();
+});
+
+await check('Dhikr task (Istighfar) feeds its commitment, and the commitment ticks the task', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await page.evaluate(() => { __t.deen().dhikr.push({ id: 'dkI', name: 'Istighfar', intention: '', target: 10000, current: 0 }); });
+    await addTask(page, 't35', 'Istighfar 100', 100);
+    await page.evaluate(() => quickCompleteTask('t35')); await page.clock.runFor(300);
+    assert.equal(await page.inputValue('#dts-n'), '100');
+    await page.click('#deen-task-sheet .dts-actions button:first-child'); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => __t.deen().dhikr.find(d => d.id === 'dkI').current), 100);
+    assert.ok(await isDone(page, 't35'));
+    noErrors(errors); await ctx.close();
+});
+
+await check('Moving a reading pin forward logs the hizb read and names the juz finished', async () => {
+    const { ctx, page, errors } = await openApp({ hash: '#tasks' });
+    await addTask(page, 't36', 'Daily Hizb');
+    await page.evaluate(A => {
+        localStorage.setItem('hisab_surah_list', JSON.stringify(A.map((n, i) => ({ number: i + 1, name: 's' + (i + 1), englishName: 'S' + (i + 1), ayahs: n }))));
+        localStorage.setItem('hisab_quran_meta', JSON.stringify({ q: Array.from({ length: 240 }, (_, i) => 1 + Math.floor(i * 6236 / 240)) }));
+        const d = __t.deen(); d.quranStats = { totalHizb: 10, totalJuz: 5, totalKhatm: 0 }; d.quran = [{ id: 'jz1', juz: 1, intention: 'Ummi', completed: false }, { id: 'jz9', juz: 9, intention: 'X', completed: false }];
+    }, AYAHS);
+    await page.evaluate(() => __t.loadSurahList());
+    await page.evaluate(() => { const R = __t.rd(); R.pins = [{ id: 'pin1', name: 'Daily reading', color: 'green', s: 2, a: 100, at: 1, order: 1 }, { id: 'pin3', name: 'Study', color: 'orange', s: 1, a: 1, at: 1, order: 3 }]; });
+    // 2:100 is global ayah 107; juz 1 ends at ayah 207 (synthetic meta); 2:250 is global 257.
+    await page.evaluate(() => setPin('pin1', 2, 250)); await page.clock.runFor(1200);
+    const total = await page.evaluate(() => __t.deen().quranStats.totalHizb);
+    assert.ok(total > 10 && total < 12, 'hizb logged: ' + total);
+    assert.ok(await isDone(page, 't36'), 'pin log did not tick the Hizb task');
+    assert.ok(await page.isVisible('#juz-dua-sheet'), 'no dua sheet');
+    assert.match(await page.innerText('#juz-dua-body'), /reading pin says you finished Juz 1/);
+    await page.evaluate(() => setPin('pin3', 2, 250)); await page.clock.runFor(300); // a Study pin doesn't count
+    assert.equal(await page.evaluate(() => __t.deen().quranStats.totalHizb), total);
+    noErrors(errors); await ctx.close();
 });
 
 await browser.close();

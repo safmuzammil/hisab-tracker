@@ -1667,6 +1667,7 @@ function applyDeenAutomation(taskTitle, amountDelta) {
     const tName = (taskTitle || '').toLowerCase();
     if (!deenData.quranStats) deenData.quranStats = { totalHizb: 0, totalJuz: 0, totalKhatm: 0 };
     if (!deenData.swalathStats) deenData.swalathStats = { total: 0 };
+    const juzBefore = Math.floor((deenData.quranStats.totalHizb || 0) / 2);
 
     if (tName.includes('hizb')) {
         deenData.quranStats.totalHizb = Math.max(0, (deenData.quranStats.totalHizb || 0) + amountDelta);
@@ -1683,6 +1684,7 @@ function applyDeenAutomation(taskTitle, amountDelta) {
     if (SWALATH_RE.test(taskTitle || '')) {
         deenData.swalathStats.total = Math.max(0, (deenData.swalathStats.total || 0) + amountDelta);
     }
+    if (amountDelta > 0) noteJuzProgress(juzBefore);
 }
 
 function resetSwalathCounter() {
@@ -1936,11 +1938,16 @@ function closeConfirmSheet(result) {
 
 function deleteTask(id) { showConfirmSheet("Delete this task? All logs will remain in history.", { title: 'Delete Task', icon: '🗑️', okText: 'Delete', danger: true }).then(ok => { if (ok) { markDeleted(id); tasks = tasks.filter(t => t.id !== id); saveData(); render(); showToast('Task deleted', '🗑️'); } }); }
 
-function logProgress(id, explicitAmount = null) {
+function logProgress(id, explicitAmount = null, opts = {}) {
     const task = tasks.find(t => t.id === id); if (!task) return;
     const inputEl = document.getElementById(`input-${id}`);
     const amountDone = explicitAmount != null ? Number(explicitAmount) : (parseFloat(inputEl ? inputEl.value : task.baseTarget) || task.baseTarget || 1);
     if (amountDone <= 0) return;
+    // A daily Swalath / Hizb task is counted in Deen: ask how much (and for which intention), then the Deen log ticks it.
+    const dKind = opts.direct ? null : deenTaskKind(task);
+    if (dKind && dKind !== 'prayer' && dKind !== 'surah' && !(dKind === 'dhikr' && !taskDhikrMatches(task, true).length)) { openDeenTaskSheet(task.id, amountDone); return; }
+    // A prayer / surah task: mark it in the prayer tracker / daily surahs too.
+    const linkKey = opts.linkKey || (dKind === 'prayer' || dKind === 'surah' ? markLinkFromTask(task) : null);
 
     const todayStr = new Date().toDateString();
     const todayKey = toDateKey(Date.now());
@@ -1963,14 +1970,14 @@ function logProgress(id, explicitAmount = null) {
     const noteInput = document.getElementById(`note-${task.id}`);
     const noteText = noteInput ? noteInput.value.trim() : '';
     if (noteInput) noteInput.value = '';
-    let newLog = { id: Date.now().toString(), taskId: task.id, category: 'tasks', taskType: task.type, timestamp: Date.now(), fulfilledDateKey: todayKey, title: "Completed: " + task.title, actionType: 'complete', amount: amountDone, note: noteText || "" };
+    let newLog = { id: Date.now().toString(), taskId: task.id, category: 'tasks', taskType: task.type, timestamp: Date.now(), fulfilledDateKey: todayKey, title: "Completed: " + task.title, actionType: 'complete', amount: amountDone, note: noteText || "", ...(opts.noDeen ? { noDeen: true } : {}), ...(linkKey ? { linkKey } : {}) };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
 
     task.currentTarget = Math.max(0, (task.currentTarget || 0) - amountDone);
     if (task.currentTarget <= 0) task.isCompleted = true; 
     
-    applyDeenAutomation(task.title, amountDone);
+    if (!opts.noDeen) applyDeenAutomation(task.title, amountDone);
 
     saveData(); render();
 }
@@ -2256,7 +2263,9 @@ function undoTaskDayLogs(taskId, dateKey) {
         if (entry.actionType === 'complete') {
             task.currentTarget += (entry.amount || 1);
             task.isCompleted = task.currentTarget <= 0;
-            applyDeenAutomation(task.title, -(entry.amount || 1));
+            if (entry.linkKey) onLinkedTickUndone(entry);
+            if (entry.linkedLogId) reverseTaskSource(entry); // a mirrored tick: take back the Deen entry it came from, if the tick made it
+            else if (!entry.noDeen) applyDeenAutomation(task.title, -(entry.amount || 1));
             if (entry.penaltyRefunded && entry.penaltyRefunded > 0) {
                 applyPenalty(entry.penaltyRefunded);
             }
@@ -2638,6 +2647,7 @@ function quickCompleteTask(id, event) {
     const st = getTaskStatus(task);
     const remaining = Math.max(0, st.target - st.doneAmt);
     const amount = remaining > 0 ? remaining : (task.baseTarget || 1);
+    if (['swalath', 'hizb', 'qada'].includes(deenTaskKind(task)) || (deenTaskKind(task) === 'dhikr' && taskDhikrMatches(task, true).length)) { openDeenTaskSheet(id, amount); return; }
     const inputEl = document.getElementById(`input-${id}`);
     if (inputEl) inputEl.value = amount;
     logProgress(id, amount);
@@ -3166,7 +3176,11 @@ function logSwalathDirect() {
     const input = document.getElementById('swalath-input-amount');
     const amount = parseInt(input ? input.value : 100) || 0;
     if (amount <= 0) return alert("Please enter a valid amount.");
-
+    logSwalathAmount(amount);
+    if (input) input.value = '100';
+}
+// extra: fields saved on the log, e.g. { viaTask } when it was logged by ticking a task.
+function logSwalathAmount(amount, extra) {
     if (!deenData.swalathStats) deenData.swalathStats = { total: 0 };
     deenData.swalathStats.total += amount;
 
@@ -3177,16 +3191,17 @@ function logSwalathDirect() {
         timestamp: Date.now(), 
         title: `Logged Swalath (+${amount})`, 
         actionType: 'deen_swalath', 
-        amount: amount 
+        amount: amount,
+        ...(extra || {})
     };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
     feedSwalathTasks();
 
-    if (input) input.value = '100';
     sealBurst('gain');
     saveData();
     render();
+    return newLog;
 }
 
 function logHizbDirect() {
@@ -3196,9 +3211,11 @@ function logHizbDirect() {
     logHizbAmount(amount);
     if (input) input.value = '1';
 }
-function logHizbAmount(amount, label) {
+function logHizbAmount(amount, label, extra) {
+    const juzDone = extra && extra.juzDone; if (juzDone) { extra = { ...extra }; delete extra.juzDone; }
 
     if (!deenData.quranStats) deenData.quranStats = { totalHizb: 0, totalJuz: 0, totalKhatm: 0 };
+    const juzBefore = Math.floor((deenData.quranStats.totalHizb || 0) / 2);
     deenData.quranStats.totalHizb += amount;
     deenData.quranStats.totalJuz = Math.floor(deenData.quranStats.totalHizb / 2);
     deenData.quranStats.totalKhatm = Math.floor(deenData.quranStats.totalHizb / 60);
@@ -3210,14 +3227,19 @@ function logHizbAmount(amount, label) {
         timestamp: Date.now(), 
         title: label ? `${label} (+${amount} hizb)` : `Logged Hizb (+${amount})`, 
         actionType: 'deen_hizb', 
-        amount: amount 
+        amount: amount,
+        ...(extra || {})
     };
     activityHistory.push(newLog);
     syncToGoogleSheets(newLog);
+    feedSwalathTasks(); // also ticks a daily Hizb / Quran task
+    if (juzDone && juzDone.length) { clearTimeout(juzPromptT); juzPromptT = setTimeout(() => openJuzDuaSheet(0, juzDone), 700); }
+    else noteJuzProgress(juzBefore);
 
     sealBurst('gain');
     saveData();
     render();
+    return newLog;
 }
 
 // ==========================================
@@ -3307,7 +3329,9 @@ function undoAction(historyId) {
                     task.lastCompletedDay = ''; 
                 } 
                 if (entry.actionType === 'complete') {
-                    if (!entry.linkedLogId) applyDeenAutomation(task.title, -entry.amount); // a mirrored tick never added to the Deen totals
+                    if (entry.linkKey) onLinkedTickUndone(entry);
+                    if (entry.linkedLogId) reverseTaskSource(entry); // a mirrored tick never added to the Deen totals; undo the Deen entry if this tick made it
+                    else if (!entry.noDeen) applyDeenAutomation(task.title, -entry.amount);
                     if (entry.penaltyRefunded && entry.penaltyRefunded > 0) {
                         applyPenalty(entry.penaltyRefunded);
                     }
@@ -3323,6 +3347,10 @@ function undoAction(historyId) {
         else if (entry.actionType === 'deen_swalath') {
             if (!deenData.swalathStats) deenData.swalathStats = { total: 0 };
             deenData.swalathStats.total = Math.max(0, deenData.swalathStats.total - entry.amount);
+        }
+        else if (entry.actionType === 'deen_qada_done') {
+            const pr = String(entry.title || '').replace(/^Qada prayed:\s*/i, '').trim();
+            if (deenData.qada && deenData.qada[pr] !== undefined) deenData.qada[pr] += Number(entry.amount) || 1;
         }
         else if (entry.actionType === 'deen_hizb') {
             if (!deenData.quranStats) deenData.quranStats = { totalHizb: 0, totalJuz: 0, totalKhatm: 0 };
@@ -4046,20 +4074,35 @@ function renderDeenToday(todayKey, map, goals) {
         + tile('Swalath', (td.swalath || 0).toLocaleString(), goals.swalath ? `of ${Number(goals.swalath).toLocaleString()}` : 'today', 'dhikr')
         + tile('Qada', qada, qada ? 'to make up' : 'all caught up', 'qada');
 }
-function updateQada(prayer, amount) { deenData.qada[prayer] += amount; if(deenData.qada[prayer] < 0) deenData.qada[prayer] = 0; saveData(); renderDeen(); }
+function updateQada(prayer, amount) {
+    if (amount < 0) { if ((deenData.qada[prayer] || 0) <= 0) return; logQadaDone(prayer, -amount); return; }
+    deenData.qada[prayer] += amount; if(deenData.qada[prayer] < 0) deenData.qada[prayer] = 0; saveData(); renderDeen();
+}
+// A qada prayer made up: off the counter, into history (so it can be undone), and it ticks a Qada task.
+function logQadaDone(prayer, n, extra) {
+    if (!deenData.qada) deenData.qada = { Fajr: 0, Dhuhr: 0, Asr: 0, Maghrib: 0, Isha: 0, Witr: 0 };
+    deenData.qada[prayer] = Math.max(0, (deenData.qada[prayer] || 0) - n);
+    const log = { id: Date.now().toString(), taskId: 'qada-' + prayer, category: 'deen', timestamp: Date.now(), title: 'Qada prayed: ' + prayer, actionType: 'deen_qada_done', amount: n, ...(extra || {}) };
+    activityHistory.push(log); syncToGoogleSheets(log);
+    feedSwalathTasks();
+    saveData(); render();
+    return log;
+}
 function addDhikr() { const name = document.getElementById('dhikr-name').value.trim(); const target = parseInt(document.getElementById('dhikr-target').value); const intention = document.getElementById('dhikr-intention').value.trim(); const deadline = document.getElementById('dhikr-deadline').value; const startEl = document.getElementById('dhikr-start'); const start = Math.max(0, parseInt(startEl && startEl.value) || 0); if (!name || !target || target <= 0) return alert("Please provide a valid Dhikr name and target number."); deenData.dhikr.push({ id: 'dk' + Date.now().toString(36), name, target, current: Math.min(start, target), intention, deadline, completed: start >= target }); if (startEl) startEl.value = ''; document.getElementById('dhikr-name').value = ''; document.getElementById('dhikr-target').value = ''; document.getElementById('dhikr-intention').value = ''; document.getElementById('dhikr-deadline').value = ''; saveData(); renderDeen(); }
 function logDhikr(index) { 
     const amount = parseInt(document.getElementById(`dhikr-input-${index}`).value) || 0; 
     logDhikrAmount(index, amount);
 }
-function logDhikrAmount(index, amount) {
+function logDhikrAmount(index, amount, extra) {
     if (amount <= 0 || !deenData.dhikr[index]) return; 
+    const wasDone = !!deenData.dhikr[index].completed;
     deenData.dhikr[index].current += amount; 
     if (deenData.dhikr[index].current >= deenData.dhikr[index].target) { deenData.dhikr[index].current = deenData.dhikr[index].target; deenData.dhikr[index].completed = true; } 
     applyDeenAutomation(deenData.dhikr[index].name, amount);
-    let newLog = { id: Date.now().toString(), taskId: 'dhikr-' + index, dhikrId: deenData.dhikr[index].id, category: 'deen', timestamp: Date.now(), title: "Dhikr: " + deenData.dhikr[index].name, actionType: 'complete', amount: amount };
+    let newLog = { id: Date.now().toString(), taskId: 'dhikr-' + index, dhikrId: deenData.dhikr[index].id, category: 'deen', timestamp: Date.now(), title: "Dhikr: " + deenData.dhikr[index].name, actionType: 'complete', amount: amount, ...(extra || {}) };
     activityHistory.push(newLog); syncToGoogleSheets(newLog);
-    if (SWALATH_RE.test(deenData.dhikr[index].name || '')) { feedSwalathTasks(); saveData(); render(); return; }
+    if (!wasDone && deenData.dhikr[index].completed) promptDhikrDua(deenData.dhikr[index]);
+    if (feedSwalathTasks() || SWALATH_RE.test(deenData.dhikr[index].name || '')) { saveData(); render(); return; }
     saveData(); renderDeen(); 
 }
 function deleteDhikr(index) { if (confirm("Delete this committed Dhikr?")) { deenData.dhikr.splice(index, 1); saveData(); renderDeen(); } }
@@ -8056,7 +8099,7 @@ function dailyDeenMap() {
     // Tasks the user ticks off that are Deen items (e.g. "Read 1 hizb") also count.
     for (const h of activityHistory) {
         if (!h || h.actionType !== 'complete' || h.category === 'deen') continue;
-        if (h.auto === 'swalath' || h.linkedLogId) continue; // mirrored from a Deen log already counted above
+        if (h.auto || h.linkedLogId || h.noDeen) continue; // mirrored from a Deen log already counted above, or ticked without counting
         const t = /hizb|swalath|salawat|salawaat|darood|durood/i.test(h.title || '');
         if (!t) continue;
         const key = h.fulfilledDateKey || toDateKey(h.timestamp);
@@ -8102,6 +8145,7 @@ function setPrayerState(day, prayer, state) {
     if (!extraData.prayerLog) extraData.prayerLog = {};
     const rec = extraData.prayerLog[day] || (extraData.prayerLog[day] = {});
     rec[prayer] = rec[prayer] === state ? '' : state;
+    prayerStateChanged(day, prayer, rec[prayer]);
     // keep the log bounded (≈ 13 months)
     const cutoff = addDaysToKey(toDateKey(Date.now()), -400);
     for (const k of Object.keys(extraData.prayerLog)) if (k < cutoff) delete extraData.prayerLog[k];
@@ -10176,6 +10220,7 @@ function saveQuranLog() {
     if (amt > 0) {
         const from = qState.from, to = qState.lastRead || qState.from;
         logHizbAmount(amt, `Read Quran: ${quranLabel(from.s, from.a)} → ${quranLabel(to.s, to.a)}`);
+        if (surahList) { const g0 = globalAyah(from.s, from.a) - 1, g1 = globalAyah(to.s, to.a); quranPins().forEach(p => { const c = Number(p.countedG) || 0; if (pinCounts(p) && c >= g0 && c < g1) p.countedG = g1; }); }
     }
     deds.sort((a, b) => b - a).forEach(i => completeJuz(i));
     qState.logged = true; qState.read = new Set(); qState.from = null;
@@ -11103,12 +11148,15 @@ function toggleDailySurah(s, when) {
 function toggleDailyDone(id) {
     const d = rd().daily.find(x => x.id === id); if (!d) return;
     d.lastRead = dailyDoneToday(d) ? '' : toDateKey(Date.now());
+    surahReadChanged(d.s, !!d.lastRead);
     if (typeof triggerHaptic === 'function') triggerHaptic(10);
     saveData(); renderDailySurahs();
 }
 function markDailyRead(s) {
-    const d = rd().daily.find(x => x.s === s); if (!d || dailyDoneToday(d)) return;
-    d.lastRead = toDateKey(Date.now()); saveData();
+    const d = rd().daily.find(x => x.s === s);
+    if (!d) { if (surahReadChanged(s, true)) saveData(); return; } // not a daily surah, but a task may want it
+    if (dailyDoneToday(d)) return;
+    d.lastRead = toDateKey(Date.now()); surahReadChanged(s, true); saveData();
     showToast(`${surahName(s)} read today ✓`, '★');
     renderDailySurahs();
 }
@@ -11124,7 +11172,7 @@ Object.assign(window, { toggleDailySurah, toggleDailyDone, toggleDailyEdit, setD
 
 // Reaching the last ayah of a daily surah ticks it for today.
 function checkDailyEnd(els) {
-    if (!rd().daily.length || !surahList) return;
+    if (!surahList || !(rd().daily.length || tasks.some(t => deenTaskKind(t) === 'surah'))) return;
     for (const el of els || []) { const sl = surahList[Number(el.dataset.s) - 1]; if (sl && Number(el.dataset.a) === sl.ayahs) markDailyRead(Number(el.dataset.s)); }
 }
 
@@ -11161,7 +11209,9 @@ function pinRow(p) {
 let pinTarget = null; // {s, a} when pinning from a selection
 function setPin(id, s, a) {
     const p = rd().pins.find(x => x.id === id); if (!p) return;
+    const was = { s: p.s, a: p.a };
     Object.assign(p, { s, a, at: Date.now() });
+    countPinReading(p, was);
     localStorage.setItem('hisab_last_pin', id);
     saveData();
     try { window.getSelection().removeAllRanges(); } catch (e) { }
@@ -11172,6 +11222,46 @@ function setPin(id, s, a) {
     if (typeof triggerHaptic === 'function') triggerHaptic(10);
     showToast(`📍 ${p.name}: ${quranLabel(s, a)}`, '📖');
     renderQuranHome();
+}
+// ---------- Moving a reading pin forward logs the hizb you read (and names any juz you finished) ----------
+// Pins whose name says study / memorising / revision / tafsir don't count. Each pin remembers how far it was counted
+// (countedG, a global ayah number), so small moves add up and the reader's own "Log reading" isn't counted twice.
+const PIN_NOCOUNT_RE = /study|memor|hifz|hifdh|revis|tafs|tafsir|translat/i;
+function pinCounts(p) { return !!p && !PIN_NOCOUNT_RE.test(p.name || ''); }
+function quartersBetween(g0, g1) { // hizb quarters read from after ayah g0 up to and including g1
+    const q = quranMeta.q; let sum = 0;
+    for (let i = 0; i < 240; i++) {
+        const lo = q[i], hi = (i < 239 ? q[i + 1] : 6237) - 1; // ayahs lo..hi
+        const a = Math.max(lo, g0 + 1), b = Math.min(hi, g1);
+        if (b >= a) sum += (b - a + 1) / (hi - lo + 1);
+    }
+    return sum;
+}
+function juzEndG(j) { return j < 30 ? quranMeta.q[j * 8] - 1 : 6236; }
+function juzOfG(g) { const q = quranMeta.q; let lo = 0, hi = 239; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (q[mid] <= g) lo = mid; else hi = mid - 1; } return { juz: Math.floor(lo / 8) + 1, quarter: lo % 8 }; }
+function countPinReading(p, was) {
+    if (!quranMeta) try { const c = JSON.parse(localStorage.getItem('hisab_quran_meta') || 'null'); if (c && Array.isArray(c.q) && c.q.length === 240) quranMeta = c; } catch (e) { }
+    if (!pinCounts(p) || !surahList || !quranMeta || !quranMeta.q || !p.s) return;
+    const gNew = globalAyah(p.s, p.a);
+    const start = Number(p.countedG) || (was && was.s ? globalAyah(was.s, was.a) : 0);
+    if (!start) { p.countedG = gNew; return; } // first time this pin is set: nothing to count from
+    if (gNew <= start) { if (gNew < start - 300) p.countedG = gNew; return; } // moved back a lot: start again from here
+    if (gNew - start > 1600) { p.countedG = gNew; return; } // a jump (more than ~5 juz): not one reading, don't guess
+    const hizb = Math.round(quartersBetween(start, gNew)) / 4; // to the nearest quarter
+    if (hizb <= 0) return; // under ⅛ hizb: keep it and add the next move to it
+    const juzDone = []; for (let j = 1; j <= 30; j++) { const e = juzEndG(j); if (e > start && e <= gNew) juzDone.push(j); }
+    p.countedG = gNew;
+    const from = surahFromG(start + 1);
+    logHizbAmount(hizb, `Read Quran (📍 ${p.name}): ${quranLabel(from.s, from.a)} → ${quranLabel(p.s, p.a)}`, juzDone.length ? { juzDone } : undefined);
+    showToast(`📍 ${p.name}: +${fmtNum(hizb)} hizb logged${juzDone.length ? ` · Juz ${juzDone.join(', ')} complete` : ''}`, '📖', 'gain');
+}
+function surahFromG(g) { let s = 1; while (s < 114 && g > ((surahList[s - 1] || {}).ayahs || 0)) { g -= (surahList[s - 1] || {}).ayahs || 0; s++; } return { s, a: g }; }
+// The juz you most likely just finished, from your latest reading pin (null if the pin is mid-juz).
+function juzHintFromPin() {
+    if (!quranMeta || !quranMeta.q || !surahList) return null;
+    const p = quranPins().filter(x => pinCounts(x) && x.s).sort((a, b) => (b.at || 0) - (a.at || 0))[0]; if (!p) return null;
+    const { juz, quarter } = juzOfG(globalAyah(p.s, p.a));
+    if (quarter === 7) return juz; if (quarter === 0) return juz > 1 ? juz - 1 : 30; return null;
 }
 function clearPin(id) { const p = rd().pins.find(x => x.id === id); if (!p) return; Object.assign(p, { s: 0, a: 0, at: Date.now() }); saveData(); showPins(); renderPinPicker(); renderQuranHome(); }
 function renamePin(id) {
@@ -11656,40 +11746,362 @@ function showMilestone(m) {
 }
 window.openAyahBar = openAyahBar; // for tests too
 
-// ---------- Swalath logged anywhere also ticks your daily Swalath task ----------
-// Sources: the Swalath box (general or "for" an intention), a Swalath dhikr intention, email replies.
+// ---------- Swalath and Hizb logged anywhere also tick your daily Swalath / Hizb task ----------
+// Sources: the Swalath box (general or "for" an intention), a Swalath dhikr intention, email replies,
+// the Hizb box, the Quran reader, and the task's own tick (which logs to Deen first).
 // Each source entry ticks a task once (fixed id), so two devices or a reload can't count it twice.
-function swalathTasks() { return tasks.filter(t => t && SWALATH_RE.test(t.title || '') && t.type !== 'once'); }
+// A task is a Hizb task when its title says hizb, juz or khatm; "Juz" tasks count in juz (2 hizb each).
+const HIZB_TASK_RE = /hizb|ḥizb|juz|juzu|khatm|حزب|جزء/i;
+// Which Deen item a task is linked to, from its title:
+//  swalath · qada (Qada counter) · hizb (Quran count) · prayer (prayer tracker) · surah (daily surahs / reader) · dhikr (a commitment).
+const QADA_TASK_RE = /qada|qadha|qaza|qaḍā|قضاء/i;
+const PRAYER_ALIASES = { fajr: 'Fajr', subh: 'Fajr', subah: 'Fajr', dhuhr: 'Dhuhr', zuhr: 'Dhuhr', duhr: 'Dhuhr', luhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', magrib: 'Maghrib', isha: 'Isha', esha: 'Isha', ishaa: 'Isha' };
+function taskPrayer(t) {
+    const m = String(t.title || '').toLowerCase().match(/\b(fajr|subh|subah|dhuhr|zuhr|duhr|luhr|asr|maghrib|magrib|isha|esha|ishaa)\b/);
+    return m ? PRAYER_ALIASES[m[1]] : null;
+}
+// Surah names as people write them in a task title ("Mulk", "Surah Waqia", "Read Kahf").
+const SURAH_ALIASES = { fatiha: 1, fatihah: 1, baqara: 2, baqarah: 2, kahf: 18, yasin: 36, yaseen: 36, yasen: 36, dukhan: 44, rahman: 55, waqia: 56, waqiah: 56, waqiya: 56, waqiyah: 56, waqiaa: 56, waqi: 56, hadid: 57, mulk: 67, tabarak: 67, sajda: 32, sajdah: 32, muzzammil: 73, muzammil: 73, naba: 78, ikhlas: 112 };
+function surahKey(x) {
+    return String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/\b(surah|surat|sura|soorah|read|recite|daily|friday|fri|every|day|the)\b/g, ' ')
+        .replace(/\b(al|an|ar|as|at|ad|ash|az|adh)[-\s']+/g, '').replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1');
+}
+function taskSurah(t) {
+    const k = surahKey(t.title); if (!k || k.length < 3) return 0;
+    const alias = Object.keys(SURAH_ALIASES).find(n => surahKey(n) === k); if (alias) return SURAH_ALIASES[alias];
+    if (surahList) { const i = surahList.findIndex(x => surahKey(x.englishName) === k); if (i >= 0) return i + 1; }
+    return 0;
+}
+function dhikrKey(x) { return String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\u0600-\u06ff]/g, ''); }
+// Commitments a task's title names (e.g. task "Istighfar 100" ↔ commitment "Istighfar").
+function taskDhikrMatches(t, openOnly) {
+    const k = dhikrKey(t.title); if (!k) return [];
+    return (deenData.dhikr || []).map((d, i) => ({ d, i })).filter(({ d }) => {
+        if (!d || SWALATH_RE.test(d.name || '') || (openOnly && d.completed)) return false;
+        const n = dhikrKey(d.name); return n.length >= 3 && (k.includes(n) || n.includes(k) && k.length >= 4);
+    });
+}
+function deenTaskKind(t) {
+    if (!t || t.type === 'once') return null;
+    if (SWALATH_RE.test(t.title || '')) return 'swalath';
+    if (QADA_TASK_RE.test(t.title || '')) return 'qada';
+    if (HIZB_TASK_RE.test(t.title || '')) return 'hizb';
+    if (taskPrayer(t)) return 'prayer';
+    if (taskSurah(t)) return 'surah';
+    if (taskDhikrMatches(t, false).length) return 'dhikr';
+    return null;
+}
+function hizbTaskUnit(t) { return /hizb|ḥizb|حزب/i.test(t.title || '') ? 'hizb' : 'juz'; }
+function swalathTasks() { return tasks.filter(t => deenTaskKind(t) === 'swalath'); }
+function hizbTasks() { return tasks.filter(t => deenTaskKind(t) === 'hizb'); }
 function isSwalathSource(h) {
     if (!h || h.category !== 'deen') return false;
     if (h.actionType === 'deen_swalath') return true;
     return isDhikrLog(h) && SWALATH_RE.test(h.title || '');
 }
-function feedSwalathTasks() {
-    const list = swalathTasks(); if (!list.length) return 0;
+function isHizbSource(h) { return !!h && h.category === 'deen' && h.actionType === 'deen_hizb'; }
+function isQadaSource(h) { return !!h && h.category === 'deen' && h.actionType === 'deen_qada_done'; }
+// Does this Deen log feed this task?
+function feedsTask(kind, t, h) {
+    if (kind === 'swalath') return isSwalathSource(h);
+    if (kind === 'hizb') return isHizbSource(h);
+    if (kind === 'qada') return isQadaSource(h);
+    if (kind === 'dhikr') return isDhikrLog(h) && !SWALATH_RE.test(h.title || '') && taskDhikrMatches(t, false).some(x => x.d.id === h.dhikrId || dhikrKey(x.d.name) === dhikrKey(String(h.title).replace(/^Dhikr:\s*/i, '')));
+    return false;
+}
+function feedSwalathTasks() { return ['swalath', 'hizb', 'qada', 'dhikr'].reduce((n, k) => n + feedDeenTasks(k), 0); }
+function feedDeenTasks(kind) {
+    const list = tasks.filter(t => deenTaskKind(t) === kind); if (!list.length) return 0;
     const todayKey = toDateKey(Date.now());
-    const sources = activityHistory.filter(h => isSwalathSource(h) && !isDeleted(h.id) && (h.fulfilledDateKey || toDateKey(h.timestamp)) === todayKey).sort((a, b) => a.timestamp - b.timestamp);
+    const today = activityHistory.filter(h => h && h.category === 'deen' && !isDeleted(h.id) && (h.fulfilledDateKey || toDateKey(h.timestamp)) === todayKey).sort((a, b) => a.timestamp - b.timestamp);
+    const tag = { swalath: 'sw', hizb: 'hz', qada: 'qd', dhikr: 'dh' }[kind];
     let made = 0;
     for (const t of list) {
         if (typeof isTaskActiveOn === 'function' && t.type === 'daily' && !isTaskActiveOn(t, new Date())) continue;
-        for (const src of sources) {
-            const id = `sw-${src.id}-${t.id}`;
+        for (const src of today) {
+            if (!feedsTask(kind, t, src)) continue;
+            const id = `${tag}-${src.id}-${t.id}`;
             if (isDeleted(id) || activityHistory.some(h => h.id === id)) continue;
             const st = getTaskStatus(t), target = t.baseTarget || 1, done = st.doneAmt != null ? st.doneAmt : (st.isDone ? target : 0);
             if (st.isDone) break;
             const amt = Number(src.amount) || 0; if (amt <= 0) continue;
-            const credit = target > 1 ? Math.min(amt, Math.max(0, target - done)) : 1;
+            const left = Math.max(0, target - done);
+            // A 1-a-day task is ticked by any amount; a counted task (e.g. 1000 swalath, 2 qada) takes the count.
+            // Hizb: counted in the task's own unit (hizb, or juz = 2 hizb), so ½ a juz is half done.
+            const units = kind === 'hizb' ? (hizbTaskUnit(t) === 'juz' ? amt / 2 : amt) : amt;
+            const credit = kind !== 'hizb' && target <= 1 ? (left > 0 ? 1 : 0) : Math.round(Math.min(units, left) * 1000) / 1000;
             if (credit <= 0) break;
-            const log = { id, taskId: t.id, category: 'tasks', taskType: t.type, timestamp: src.timestamp, fulfilledDateKey: todayKey, title: 'Completed: ' + t.title, actionType: 'complete', amount: credit, note: 'From swalath logged in Deen', auto: 'swalath', linkedLogId: src.id };
+            const note = { swalath: 'From swalath logged in Deen', hizb: 'From Quran logged in Deen', qada: 'From the Qada counter', dhikr: 'From your dhikr commitment' }[kind];
+            const log = { id, taskId: t.id, category: 'tasks', taskType: t.type, timestamp: src.timestamp, fulfilledDateKey: todayKey, title: 'Completed: ' + t.title, actionType: 'complete', amount: credit, note, auto: kind, linkedLogId: src.id };
             activityHistory.push(log); syncToGoogleSheets(log);
             t.currentTarget = Math.max(0, (t.currentTarget || 0) - credit);
             t.lastCompletedDay = new Date().toDateString();
             made++;
         }
     }
-    if (made) showToast(`Daily Swalath task updated`, '📿');
+    if (made && !feedQuiet) showToast({ swalath: 'Daily Swalath task updated', hizb: 'Daily Quran task updated', qada: 'Qada task updated', dhikr: 'Dhikr task updated' }[kind], kind === 'hizb' ? '📖' : '📿');
     return made;
 }
+let feedQuiet = false;
+
+// ---------- Links without a Deen log: prayer tracker and daily surahs ----------
+// A tick made from (or making) one of these carries linkKey, e.g. "prayer:2026-12-20:Fajr" or "surah:2026-12-20:67".
+// Clearing the Deen side takes the tick back; undoing the tick clears the Deen side.
+function linkedTasks(kind, match) { return tasks.filter(t => deenTaskKind(t) === kind && match(t)); }
+function linkTick(t, linkKey, note) {
+    if (activityHistory.some(h => h.taskId === t.id && h.linkKey === linkKey && h.actionType === 'complete')) return false;
+    if (typeof isTaskActiveOn === 'function' && t.type === 'daily' && !isTaskActiveOn(t, new Date())) return false;
+    const st = getTaskStatus(t); if (st.isDone) return false;
+    const target = t.baseTarget || 1, done = st.doneAmt || 0, credit = target <= 1 ? 1 : Math.min(1, Math.max(0, target - done));
+    if (credit <= 0) return false;
+    const todayKey = toDateKey(Date.now());
+    const log = { id: `lk-${Date.now()}-${t.id}`, taskId: t.id, category: 'tasks', taskType: t.type, timestamp: Date.now(), fulfilledDateKey: todayKey, title: 'Completed: ' + t.title, actionType: 'complete', amount: credit, note, auto: 'link', linkKey };
+    activityHistory.push(log); syncToGoogleSheets(log);
+    t.currentTarget = Math.max(0, (t.currentTarget || 0) - credit);
+    t.lastCompletedDay = new Date().toDateString();
+    return true;
+}
+function unlinkTicks(linkKey, exceptId) {
+    const gone = activityHistory.filter(h => h.linkKey === linkKey && h.actionType === 'complete' && h.id !== exceptId);
+    for (const h of gone) {
+        const t = tasks.find(x => x.id === h.taskId);
+        if (t) { t.currentTarget = (t.currentTarget || 0) + (Number(h.amount) || 1); t.isCompleted = false; }
+        syncToGoogleSheets({ actionType: 'undo', id: h.id }); markDeleted(h.id);
+    }
+    if (gone.length) activityHistory = activityHistory.filter(h => !gone.includes(h));
+    return gone.length;
+}
+// The tick is being undone: clear what it stands for on the Deen side (and other tasks ticked by the same thing).
+function onLinkedTickUndone(entry) {
+    const key = entry && entry.linkKey; if (!key) return;
+    const [kind, day, what] = key.split(':');
+    if (kind === 'prayer') { const rec = (extraData.prayerLog || {})[day]; if (rec && (rec[what] === 'on' || rec[what] === 'late')) { rec[what] = ''; touchExtra && touchExtra(); } }
+    else if (kind === 'surah') { const d = (rd().daily || []).find(x => x.s === Number(what)); if (d && d.lastRead === day) d.lastRead = ''; }
+    unlinkTicks(key, entry.id);
+}
+function prayerStateChanged(day, prayer, state) {
+    if (day !== toDateKey(Date.now())) return;
+    const key = `prayer:${day}:${prayer}`;
+    if (state === 'on' || state === 'late') { if (linkedTasks('prayer', t => taskPrayer(t) === prayer).map(t => linkTick(t, key, 'From the prayer tracker')).some(Boolean)) showToast(`${prayer} task ticked`, '🕌'); }
+    else unlinkTicks(key);
+}
+function surahReadChanged(s, read) {
+    const key = `surah:${toDateKey(Date.now())}:${s}`;
+    if (read) { if (linkedTasks('surah', t => taskSurah(t) === s).map(t => linkTick(t, key, 'Read in the Quran reader')).some(Boolean)) { showToast(`${surahName(s)} task ticked`, '📖'); return true; } return false; }
+    return unlinkTicks(key) > 0;
+}
+// Ticking a prayer / surah task in Tasks marks it on the Deen side too.
+function markLinkFromTask(t) {
+    const day = toDateKey(Date.now());
+    const kind = deenTaskKind(t);
+    if (kind === 'prayer') {
+        const p = taskPrayer(t);
+        extraData.prayerLog = extraData.prayerLog || {};
+        const rec = extraData.prayerLog[day] || (extraData.prayerLog[day] = {});
+        if (rec[p] !== 'on' && rec[p] !== 'late') { rec[p] = 'on'; touchExtra && touchExtra(); }
+        return `prayer:${day}:${p}`;
+    }
+    if (kind === 'surah') {
+        const s = taskSurah(t);
+        const d = (rd().daily || []).find(x => x.s === s); if (d) d.lastRead = day;
+        return `surah:${day}:${s}`;
+    }
+    return null;
+}
+
+// ---------- Ticking a Swalath / Hizb task logs it in Deen ----------
+function openDeenTaskSheet(taskId, suggested) {
+    const t = tasks.find(x => x.id === taskId); if (!t) return;
+    const kind = deenTaskKind(t); if (!kind) return;
+    let m = document.getElementById('deen-task-sheet');
+    if (!m) {
+        m = document.createElement('div');
+        m.id = 'deen-task-sheet'; m.className = 'modal-overlay';
+        m.onclick = e => { if (e.target === m) closeModal('deen-task-sheet'); };
+        m.innerHTML = '<div class="modal-content" style="max-width:440px;"><div class="modal-head"><h2 id="dts-title"></h2><button class="btn-icon" onclick="closeModal(\'deen-task-sheet\')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div><div id="dts-body"></div></div>';
+        document.body.appendChild(m);
+    }
+    const goals = (extraData || {}).goals || {};
+    const todayKey = toDateKey(Date.now());
+    const today = dailyDeenMap()[todayKey] || {};
+    const target = t.baseTarget || 1;
+    let html;
+    if (kind === 'swalath') {
+        // A 1-a-day task: suggest the daily goal (or 100). A counted task: suggest what's left.
+        const def = target > 1 ? Math.max(1, Math.round(suggested || target)) : (Number(goals.swalath) || 100);
+        const commits = (deenData.dhikr || []).map((d, i) => ({ d, i })).filter(x => x.d && !x.d.completed && SWALATH_RE.test(x.d.name || ''));
+        const last = localStorage.getItem('hisab_sw_for') || '';
+        const pick = commits.some(x => x.d.id === last) ? last : '';
+        html = `<div class="field-hint" style="margin:0 0 10px;">Counts in Deen and ticks <b>${escapeHTML(t.title)}</b>. Today so far: ${(today.swalath || 0).toLocaleString('en-IN')}${goals.swalath ? ' / ' + Number(goals.swalath).toLocaleString('en-IN') : ''}.</div>
+            <label class="dts-l" for="dts-n">How many swalath?</label>
+            <div class="inline-form"><input type="number" id="dts-n" inputmode="numeric" min="1" value="${def}" onkeydown="if(event.key==='Enter') deenTaskSheetLog()"></div>
+            <div class="ql-chips" style="margin:8px 0 4px;">${[100, 313, 1000].map(n => `<button class="btn-sm btn-soft" onclick="document.getElementById('dts-n').value=${n}">${n}</button>`).join('')}</div>
+            ${commits.length ? `<div class="dts-l" style="margin-top:12px;">Add it to</div>
+            <div class="dts-for" role="radiogroup">
+                <label class="dts-opt"><input type="radio" name="dts-for" value="" ${pick ? '' : 'checked'}><span>General swalath</span></label>
+                ${commits.map(({ d }) => `<label class="dts-opt"><input type="radio" name="dts-for" value="${escapeHTML(d.id)}" ${pick === d.id ? 'checked' : ''}><span dir="auto">For ${escapeHTML(d.intention || d.name)}<small>${(d.current || 0).toLocaleString('en-IN')} / ${(d.target || 0).toLocaleString('en-IN')}</small></span></label>`).join('')}
+            </div>` : ''}`;
+    } else if (kind === 'qada') {
+        const q = deenData.qada || {};
+        const ps = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha', 'Witr'];
+        const owed = ps.filter(p => (q[p] || 0) > 0);
+        const pick = owed.sort((a, b) => (q[b] || 0) - (q[a] || 0))[0] || 'Fajr';
+        const total = ps.reduce((a, p) => a + (q[p] || 0), 0);
+        html = `<div class="field-hint" style="margin:0 0 10px;">Takes it off your Qada counter in Deen and ticks <b>${escapeHTML(t.title)}</b>. ${total ? `${total} still to make up.` : 'Your counter shows nothing owed.'}</div>
+            <div class="dts-l">Which prayer did you make up?</div>
+            <div class="dts-for dts-grid" role="radiogroup">${ps.map(p => `<label class="dts-opt"><input type="radio" name="dts-for" value="${p}" ${p === pick ? 'checked' : ''}><span>${p}<small>${q[p] || 0} owed</small></span></label>`).join('')}</div>
+            <label class="dts-l" for="dts-n" style="margin-top:12px;">How many?</label>
+            <div class="inline-form"><input type="number" id="dts-n" inputmode="numeric" min="1" value="${target > 1 ? Math.max(1, Math.round(suggested || 1)) : 1}" onkeydown="if(event.key==='Enter') deenTaskSheetLog()"></div>`;
+    } else if (kind === 'dhikr') {
+        const list = taskDhikrMatches(t, true);
+        if (!list.length) { closeModal('deen-task-sheet'); logProgress(taskId, suggested, { direct: true }); return; }
+        const def = target > 1 ? Math.max(1, Math.round(suggested || target)) : (Number(localStorage.getItem('hisab_dh_n_' + t.id)) || 100);
+        html = `<div class="field-hint" style="margin:0 0 10px;">Adds to your commitment in Deen and ticks <b>${escapeHTML(t.title)}</b>.</div>
+            <label class="dts-l" for="dts-n">How many?</label>
+            <div class="inline-form"><input type="number" id="dts-n" inputmode="numeric" min="1" value="${def}" onkeydown="if(event.key==='Enter') deenTaskSheetLog()"></div>
+            <div class="ql-chips" style="margin:8px 0 4px;">${[33, 100, 313, 1000].map(n => `<button class="btn-sm btn-soft" onclick="document.getElementById('dts-n').value=${n}">${n}</button>`).join('')}</div>
+            <div class="dts-l" style="margin-top:12px;">Add it to</div>
+            <div class="dts-for" role="radiogroup">${list.map(({ d }, k) => `<label class="dts-opt"><input type="radio" name="dts-for" value="${escapeHTML(d.id)}" ${k === 0 ? 'checked' : ''}><span dir="auto">${escapeHTML(d.name)}${d.intention ? ' for ' + escapeHTML(d.intention) : ''}<small>${(d.current || 0).toLocaleString('en-IN')} / ${(d.target || 0).toLocaleString('en-IN')}</small></span></label>`).join('')}</div>`;
+    } else {
+        const unit = hizbTaskUnit(t);
+        const toHizb = unit === 'juz' ? 2 : 1;
+        const def = target > 1 ? (suggested || target) * toHizb : Math.max(Number(goals.hizb) || 0, toHizb);
+        const total = Number((deenData.quranStats || {}).totalHizb) || 0;
+        const toNext = 2 - (total % 2 || 0);
+        const open = (deenData.quran || []).filter(q => q && !q.completed).length;
+        html = `<div class="field-hint" style="margin:0 0 10px;">Counts in Deen and ticks <b>${escapeHTML(t.title)}</b>. Today so far: ${fmtNum(today.hizb || 0)} hizb. ${fmtNum(toNext)} more hizb finishes your next juz${open ? ` (${open} juz intention${open === 1 ? '' : 's'} waiting for a dua)` : ''}.</div>
+            <label class="dts-l" for="dts-n">How many hizb?</label>
+            <div class="inline-form"><input type="number" id="dts-n" inputmode="decimal" step="0.5" min="0.25" value="${def}" onkeydown="if(event.key==='Enter') deenTaskSheetLog()"></div>
+            <div class="ql-chips" style="margin:8px 0 4px;">${[[0.5, '½ hizb'], [1, '1 hizb'], [2, '1 juz'], [4, '2 juz']].map(([n, l]) => `<button class="btn-sm btn-soft" onclick="document.getElementById('dts-n').value=${n}">${l}</button>`).join('')}</div>`;
+    }
+    html += `<div class="dts-actions"><button onclick="deenTaskSheetLog()">Log and tick</button><button class="btn-soft" onclick="deenTaskSheetTickOnly()" title="Tick the task without adding to the Deen count">Tick only</button></div>`;
+    m.dataset.task = taskId;
+    document.getElementById('dts-title').innerText = { swalath: 'Log Swalath', hizb: 'Log Quran', qada: 'Log a Qada prayer', dhikr: 'Log ' + t.title }[kind];
+    document.getElementById('dts-body').innerHTML = html;
+    openModal('deen-task-sheet');
+    setTimeout(() => document.getElementById('dts-n')?.select(), 60);
+}
+function deenTaskSheetLog() {
+    const m = document.getElementById('deen-task-sheet'); if (!m) return;
+    const t = tasks.find(x => x.id === m.dataset.task); if (!t) return closeModal('deen-task-sheet');
+    const kind = deenTaskKind(t);
+    const n = parseFloat(document.getElementById('dts-n')?.value);
+    if (!(n > 0)) { showToast('Type how many', '⚠️'); return; }
+    closeModal('deen-task-sheet');
+    const extra = { viaTask: t.id };
+    const before = activityHistory.length;
+    if (kind === 'swalath') {
+        const amt = Math.round(n);
+        const forId = document.querySelector('input[name="dts-for"]:checked')?.value || '';
+        try { localStorage.setItem('hisab_sw_for', forId); } catch (e) { }
+        const idx = forId ? (deenData.dhikr || []).findIndex(d => d.id === forId) : -1;
+        if (idx >= 0) {
+            const d = deenData.dhikr[idx];
+            feedQuiet = true; try { logDhikrAmount(idx, amt, extra); } finally { feedQuiet = false; }
+            showToast(`${t.title} done. +${amt.toLocaleString('en-IN')} for ${d.intention || d.name}`, sealIcon(), 'gain');
+        } else {
+            feedQuiet = true; try { logSwalathAmount(amt, extra); } finally { feedQuiet = false; }
+            showToast(`${t.title} done. +${amt.toLocaleString('en-IN')} swalath in Deen`, sealIcon(), 'gain');
+        }
+    } else if (kind === 'qada') {
+        const p = document.querySelector('input[name="dts-for"]:checked')?.value || 'Fajr', amt = Math.max(1, Math.round(n));
+        feedQuiet = true; try { logQadaDone(p, amt, extra); } finally { feedQuiet = false; }
+        showToast(`${t.title} done. ${p} qada −${amt}`, sealIcon(), 'gain');
+    } else if (kind === 'dhikr') {
+        const forId = document.querySelector('input[name="dts-for"]:checked')?.value || '', amt = Math.round(n);
+        const idx = (deenData.dhikr || []).findIndex(d => d.id === forId); if (idx < 0) return;
+        try { localStorage.setItem('hisab_dh_n_' + t.id, String(amt)); } catch (e) { }
+        const d = deenData.dhikr[idx];
+        feedQuiet = true; try { logDhikrAmount(idx, amt, extra); } finally { feedQuiet = false; }
+        showToast(`${t.title} done. +${amt.toLocaleString('en-IN')} to ${d.name}${d.intention ? ' for ' + d.intention : ''}`, sealIcon(), 'gain');
+    } else {
+        feedQuiet = true; try { logHizbAmount(n, 'From task ' + t.title, extra); } finally { feedQuiet = false; }
+        showToast(`${t.title} done. +${fmtNum(n)} hizb in Deen`, sealIcon(), 'gain');
+    }
+    // The task wasn't ticked by the Deen log (e.g. it isn't due today): tick it here, without counting twice.
+    const src = activityHistory.slice(before).find(h => h.viaTask === t.id);
+    if (src && !activityHistory.some(h => h.linkedLogId === src.id && h.taskId === t.id) && !getTaskStatus(t).isDone) logProgress(t.id, null, { direct: true, noDeen: true });
+}
+function deenTaskSheetTickOnly() {
+    const m = document.getElementById('deen-task-sheet'); if (!m) return;
+    const t = tasks.find(x => x.id === m.dataset.task); closeModal('deen-task-sheet'); if (!t) return;
+    const st = getTaskStatus(t);
+    logProgress(t.id, Math.max(0, st.target - st.doneAmt) || t.baseTarget || 1, { direct: true, noDeen: true });
+    showToast(`${t.title} ticked (not added to Deen)`, sealIcon(), 'gain');
+}
+// Undoing a tick that came from the task itself also takes back the Deen entry it logged.
+function reverseTaskSource(tick) {
+    const src = activityHistory.find(h => h.id === tick.linkedLogId);
+    if (!src || src.viaTask !== tick.taskId) return;
+    if (src.actionType === 'deen_swalath') {
+        deenData.swalathStats = deenData.swalathStats || { total: 0 };
+        deenData.swalathStats.total = Math.max(0, (deenData.swalathStats.total || 0) - (Number(src.amount) || 0));
+    } else if (src.actionType === 'deen_hizb') {
+        const q = deenData.quranStats || (deenData.quranStats = { totalHizb: 0, totalJuz: 0, totalKhatm: 0 });
+        q.totalHizb = Math.max(0, (q.totalHizb || 0) - (Number(src.amount) || 0)); q.totalJuz = Math.floor(q.totalHizb / 2); q.totalKhatm = Math.floor(q.totalHizb / 60);
+    } else if (src.actionType === 'deen_qada_done') {
+        const pr = String(src.title || '').replace(/^Qada prayed:\s*/i, '').trim();
+        if (deenData.qada && deenData.qada[pr] !== undefined) deenData.qada[pr] += Number(src.amount) || 1;
+    } else if (isDhikrLog(src)) {
+        const dk = (src.dhikrId && (deenData.dhikr || []).find(x => x.id === src.dhikrId));
+        if (dk) { dk.current = Math.max(0, (dk.current || 0) - (Number(src.amount) || 0)); dk.completed = dk.current >= dk.target; applyDeenAutomation(dk.name, -(Number(src.amount) || 0)); }
+    } else return;
+    // Other tasks this entry ticked lose that tick too.
+    for (const h of activityHistory.filter(x => x.linkedLogId === src.id && x.id !== tick.id)) {
+        const t = tasks.find(x => x.id === h.taskId);
+        if (t) { t.currentTarget = (t.currentTarget || 0) + (Number(h.amount) || 1); t.isCompleted = false; }
+        syncToGoogleSheets({ actionType: 'undo', id: h.id }); markDeleted(h.id);
+    }
+    activityHistory = activityHistory.filter(x => !(x.linkedLogId === src.id && x.id !== tick.id) && x.id !== src.id);
+    syncToGoogleSheets({ actionType: 'undo', id: src.id }); markDeleted(src.id);
+}
+
+// ---------- A finished juz: make the dua for a committed juz ----------
+let juzPromptT = null;
+function noteJuzProgress(juzBefore) {
+    const after = Math.floor(((deenData.quranStats || {}).totalHizb || 0) / 2);
+    if (after <= juzBefore) return;
+    clearTimeout(juzPromptT);
+    juzPromptT = setTimeout(() => openJuzDuaSheet(after), 700);
+}
+function openJuzDuaSheet(juzCount, juzList) {
+    const open = (deenData.quran || []).map((q, i) => ({ q, i })).filter(x => x.q && !x.q.completed);
+    // Which juz: from your reading pin (where it stopped), else the running hizb count read as a place in the mushaf.
+    const hint = juzList && juzList.length ? juzList : [juzHintFromPin() || (juzCount ? ((juzCount - 1) % 30) + 1 : 0)].filter(Boolean);
+    const fromPin = !!(juzList && juzList.length) || (hint.length && hint[0] === juzHintFromPin());
+    const n = hint[hint.length - 1] || 0;
+    if (!open.length) { showToast(`${n ? 'Juz ' + n : 'A juz'} is complete. Alhamdulillah.`, '📖', 'gain'); return; }
+    const isHit = q => hint.includes(q.juz);
+    open.sort((a, b) => isHit(b.q) - isHit(a.q) || a.q.juz - b.q.juz);
+    let m = document.getElementById('juz-dua-sheet');
+    if (!m) {
+        m = document.createElement('div');
+        m.id = 'juz-dua-sheet'; m.className = 'modal-overlay';
+        m.onclick = e => { if (e.target === m) closeModal('juz-dua-sheet'); };
+        m.innerHTML = '<div class="modal-content" style="max-width:440px;"><div class="modal-head"><h2>A juz is complete</h2><button class="btn-icon" onclick="closeModal(\'juz-dua-sheet\')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div><div id="juz-dua-body"></div></div>';
+        document.body.appendChild(m);
+    }
+    document.getElementById('juz-dua-body').innerHTML = `
+        <div class="field-hint" style="margin:0 0 10px;">You have juz you committed to someone. Make your dua for the one you just read, then mark it.${hint.length ? ` ${fromPin ? 'Your reading pin says' : 'By your running count'} you finished Juz ${hint.join(', ')}.` : ''}</div>
+        ${open.map(({ q, i }) => `<div class="sw-row" id="jd-${escapeHTML(q.id || String(i))}"><span class="sw-l" dir="auto">Juz ${q.juz}${isHit(q) ? ' <small class="jd-match">just finished</small>' : ''}<small>${q.intention ? 'For ' + escapeHTML(q.intention) : 'No intention written'}</small></span><button class="btn-sm" onclick="juzDuaMade('${escapeHTML(q.id || '')}', ${i})">Dua made</button></div>`).join('')}
+        <div class="dts-actions"><button class="btn-soft" onclick="closeModal('juz-dua-sheet')">Later</button></div>`;
+    openModal('juz-dua-sheet');
+}
+function juzDuaMade(id, i) {
+    const idx = id ? (deenData.quran || []).findIndex(q => q.id === id) : i;
+    const q = (deenData.quran || [])[idx]; if (!q || q.completed) return;
+    completeJuz(idx);
+    showToast(`Juz ${q.juz} marked done${q.intention ? ' for ' + q.intention : ''}. May Allah accept it.`, '🤲', 'gain');
+    document.getElementById('jd-' + (q.id || String(i)))?.remove();
+    if (!(deenData.quran || []).some(x => x && !x.completed)) closeModal('juz-dua-sheet');
+    render();
+}
+// A dhikr commitment (e.g. swalath for someone) reached its target: a reminder to make the dua.
+function promptDhikrDua(d) {
+    setTimeout(() => showConfirmSheet(`<b>${escapeHTML(d.name)}</b>${d.intention ? ` for <b>${escapeHTML(d.intention)}</b>` : ''} reached ${Number(d.target || 0).toLocaleString('en-IN')}. Make your dua${d.intention ? ' for ' + escapeHTML(d.intention) : ''} now.`, { title: 'Commitment complete', icon: '🤲', okText: 'Dua made', cancelText: 'Later' }).then(ok => { if (ok) showToast('May Allah accept it.', '🤲', 'gain'); }), 500);
+}
+Object.assign(window, { openDeenTaskSheet, deenTaskSheetLog, deenTaskSheetTickOnly, openJuzDuaSheet, juzDuaMade });
 // Undoing a swalath entry also takes back the task tick it made.
 function undoLinkedTicks(sourceId) {
     for (const h of activityHistory.filter(x => x.linkedLogId === sourceId)) {

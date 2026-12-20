@@ -1910,3 +1910,19 @@ body { font-variant-numeric: tabular-nums; }
   .seal-medal .sm-line, .seal-medal .sm-ring { stroke-dashoffset: 0; }
   .seal-medal i { display: none; }
 }
+
+/* Ticking a Swalath / Hizb task: log it in Deen (amount, and which intention) */
+#deen-task-sheet .ql-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+#deen-task-sheet .inline-form input { width: 100%; font-size: 18px; }
+.dts-l { display: block; font-weight: 650; font-size: 13.5px; margin: 4px 0 6px; }
+.dts-for { display: flex; flex-direction: column; gap: 6px; }
+.dts-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.dts-opt:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.dts-opt input { margin: 0; accent-color: var(--brand); }
+.dts-opt span { display: flex; flex-direction: column; font-weight: 600; font-size: 14px; min-width: 0; }
+.dts-opt small { font-weight: 500; font-size: 12px; color: var(--muted); }
+.dts-actions { display: flex; gap: 8px; margin-top: 16px; }
+.dts-actions button { flex: 1; }
+.jd-match { color: var(--gold) !important; font-weight: 650 !important; }
+.dts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dts-grid .dts-opt { padding: 8px 10px; }

@@ -45,12 +45,14 @@ export async function getOrMake(db, date, today, now = Date.now()) {
     const ref = db.collection('crossword').doc(date);
     const old = (await ref.get()).data() || null;
     // A puzzle made before the Gemini key existed is remade once the key is there (today only).
-    const upgrade = old && date === today && !old.aiOn && !!process.env.GEMINI_API_KEY && !old.upgraded;
+    // Also remade (today only) when the way puzzles are made changed (CW_VERSION).
+    const keyUpgrade = !!old && date === today && !old.aiOn && !!process.env.GEMINI_API_KEY && !old.upgraded;
+    const upgrade = keyUpgrade || (!!old && date === today && (old.v || 1) < C.CW_VERSION);
     if (old && !upgrade) return old;
     if (!old && date !== today) return null;
     const made = await makePuzzle(db, date, now);
     if (!made) return old;
-    if (upgrade) { made.upgraded = true; await ref.set(made); return made; }
+    if (upgrade) { if (keyUpgrade) made.upgraded = true; await ref.set(made); return made; }
     try { await ref.create(made); return made; }
     catch (e) { const again = (await ref.get()).data(); return again || made; } // someone else made it first
 }
@@ -73,8 +75,8 @@ export async function makePuzzle(db, date, now = Date.now()) {
         }
         return [];
     }));
-    const all = C.dedupeNews(lists.flat());
-    const india = all.filter(x => x.scope === 'india').slice(0, 30), world = all.filter(x => x.scope === 'world').slice(0, 30);
+    const all = C.rankNews(C.dedupeNews(lists.flat()));
+    const india = all.filter(x => x.scope === 'india').slice(0, 22), world = all.filter(x => x.scope === 'world').slice(0, 22);
     const items = [...india, ...world];
     if (items.length < 6) { console.error('crossword: too little news', feeds); return null; }
 
@@ -92,7 +94,7 @@ export async function makePuzzle(db, date, now = Date.now()) {
     }
     const puzzle = C.buildPuzzle(entries, date);
     if (!puzzle || puzzle.entries.length < 4) { console.error('crossword: could not lay out', entries.length); return null; }
-    const out = { date, puzzle, made: aiOn && !aiError ? 'gemini' : 'headlines', aiOn: aiOn && !aiError, aiError, feeds, createdAt: now };
+    const out = { v: C.CW_VERSION, date, puzzle, made: aiOn && !aiError ? 'gemini' : 'headlines', aiOn: aiOn && !aiError, aiError, feeds, createdAt: now };
 
     // Sunday: a recap crossword from Monday–Saturday.
     if (new Date(date + 'T12:00:00Z').getUTCDay() === 0) {

@@ -78,6 +78,7 @@ globalThis.fetch = async (url, opt) => {
         }
         gemini++;
         if (geminiMode === '429') return new Response('{}', { status: 429 });
+        if (geminiMode === '503first' && u.includes('gemini-2.5-flash:')) return new Response('{}', { status: 503 });
         if (geminiMode === '402') return new Response('{}', { status: 402 });
         const prompt = JSON.parse(opt.body).contents[0].parts[0].text;
         assert.ok(!/Kerala cabinet/.test(prompt), 'Kerala news is not sent');
@@ -159,6 +160,10 @@ const r3 = await getOrMake(db, today, today, now + 40 * 60e3);
 assert.equal(r3.made, 'gemini', 'fixed key → Gemini clues');
 
 // Gemini over its free limit: headline clues, and the error is kept.
+// The main model busy (503): retried, then the next model writes the clues.
+geminiMode = '503first'; gemini = 0;
+const busy = await makePuzzle(db, '2026-12-18', now);
+assert.equal(busy.made, 'gemini', 'busy model → next model'); assert.equal(gemini, 3, 'two tries on the busy model, then the next one');
 geminiMode = '429';
 const d = await makePuzzle(db, '2026-12-19', now);
 assert.equal(d.made, 'headlines'); assert.match(d.aiError, /429/);

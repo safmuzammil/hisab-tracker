@@ -170,28 +170,44 @@ export async function makePuzzle(db, date, now = Date.now()) {
 }
 
 // Ask Gemini for JSON; tries the models in turn within the time budget. Returns the reply text.
+// Busy (503/500/502/504) or rate-limited (429) answers are retried once on the same model after a short wait,
+// then the next model is tried, so one overloaded model doesn't leave the day with headline clues.
 async function geminiText(prompt, budgetMs = 38000) {
     const key = process.env.GEMINI_API_KEY;
-    const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
+    const models = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'].filter(Boolean))];
     const deadline = Date.now() + budgetMs; // the whole function has 60 s; feeds take some of it
-    let lastErr = '';
+    const errs = [];
     for (const m of models) {
-        const left = deadline - Date.now();
-        if (left < 5000) { lastErr = lastErr || 'out of time'; break; }
-        const generationConfig = { temperature: 0.4, responseMimeType: 'application/json' };
-        if (m === 'gemini-2.5-flash') generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig });
-        let r;
-        try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(Math.min(30000, left)) }); }
-        catch (e) { lastErr = `model ${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`; continue; }
-        if (r.status === 404 || r.status === 400) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160); lastErr = `model ${m}: HTTP ${r.status}${t ? ' ' + t : ''}`; continue; }
-        if (r.status === 401 || r.status === 403) throw new Error(`Gemini refused the key (HTTP ${r.status}); check GEMINI_API_KEY on Vercel`);
-        if (r.status === 402) throw new Error('Gemini HTTP 402: the key belongs to a Google project on paid Prepay billing with no credit left. Make a new key in AI Studio under a new project without billing (free tier) and put it in Vercel');
-        if (!r.ok) throw new Error(`Gemini HTTP ${r.status}${r.status === 429 ? ' (free limit reached for now)' : ''}`);
-        const j = await r.json();
-        return (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const left = deadline - Date.now();
+            if (left < 5000) { errs.push('out of time'); return fail(); }
+            const generationConfig = { temperature: 0.4, responseMimeType: 'application/json' };
+            if (m === 'gemini-2.5-flash') generationConfig.thinkingConfig = { thinkingBudget: 0 };
+            const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig });
+            let r;
+            try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, signal: AbortSignal.timeout(Math.min(30000, left)) }); }
+            catch (e) { errs.push(`${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`); break; }
+            if (r.status === 404 || r.status === 400) { const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 120); errs.push(`${m}: HTTP ${r.status}${t ? ' ' + t : ''}`); break; }
+            if (r.status === 401 || r.status === 403) throw new Error(`Gemini refused the key (HTTP ${r.status}); check GEMINI_API_KEY on Vercel`);
+            if (r.status === 402) throw new Error('Gemini HTTP 402: the key belongs to a Google project on paid Prepay billing with no credit left. Make a new key in AI Studio under a new project without billing (free tier) and put it in Vercel');
+            if (r.status === 429 || r.status >= 500) {
+                errs.push(`${m}: HTTP ${r.status}${r.status === 429 ? ' (free limit)' : ' (busy)'}`);
+                if (attempt === 0 && deadline - Date.now() > 8000) { await new Promise(ok => setTimeout(ok, 1500)); continue; }
+                break;
+            }
+            if (!r.ok) { errs.push(`${m}: HTTP ${r.status}`); break; }
+            const j = await r.json();
+            const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
+            if (text) return text;
+            errs.push(`${m}: empty reply`); break;
+        }
     }
-    throw new Error('Gemini didn’t answer (' + lastErr + ')');
+    return fail();
+    function fail() {
+        const busy = errs.some(e => /HTTP 50\d/.test(e)), limit = errs.some(e => /HTTP 429/.test(e));
+        const why = busy ? 'Gemini HTTP 503: Google’s servers were busy; trying again in 15 minutes' : limit ? 'Gemini HTTP 429: free limit reached for now' : 'Gemini didn’t answer';
+        throw new Error(`${why} (${errs.slice(-3).join('; ')})`);
+    }
 }
 async function geminiEntries(items, date) {
     const entries = C.parseCrosswordReply(await geminiText(C.geminiCrosswordPrompt(items, date)), items);

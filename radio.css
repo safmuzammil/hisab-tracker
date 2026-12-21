@@ -54,10 +54,10 @@
 .radio-add-msg { font-size: 12.5px; color: var(--red); margin-top: 6px; min-height: 1em; }
 
 .radio-embed-wait { height: 232px; }
-.radio-controls { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.radio-controls { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 12px; }
 .radio-ctl {
   width: auto; min-height: 0; margin: 0; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
-  min-width: 54px; height: 54px; padding: 0 8px; border-radius: 16px; border: 1px solid rgba(243, 239, 226, .22);
+  min-width: 48px; height: 52px; padding: 0 6px; border-radius: 16px; border: 1px solid rgba(243, 239, 226, .22);
   background: rgba(255, 255, 255, .08); color: #f3efe2; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: none;
 }
 .radio-ctl .ico { font-size: 19px; line-height: 1.1; }
@@ -79,3 +79,13 @@
 .radio-result .grow { flex: 1; min-width: 0; }
 .radio-result-actions { display: flex; flex-direction: column; gap: 6px; }
 .radio-result-actions .btn-sm { display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
+
+.radio-yt { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; }
+.radio-yt iframe, .radio-yt > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.radio-yt-fail { display: grid; place-items: center; color: #f3efe2; font-size: 13px; }
+.radio-yt-fail a { color: var(--gold-fill); }
+
+details.radio-sp > summary { cursor: pointer; list-style: none; }
+details.radio-sp > summary::-webkit-details-marker { display: none; }
+details.radio-sp > summary b::after { content: " ▾"; color: var(--muted); font-weight: 400; }
+details.radio-sp[open] > summary b::after { content: " ▴"; }

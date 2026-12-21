@@ -2214,3 +2214,16 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 .race-bar { position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
 .race-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8cc8ff, var(--np-gold, var(--gold))); }
 .race-bar.won i { background: linear-gradient(90deg, var(--np-gold, var(--gold)), #7fe0a8); }
+
+/* Quran recitation mini player (keeps playing after the reader closes) */
+.quran-mini {
+  position: fixed; left: 12px; right: 12px; z-index: 85; bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom) + 10px);
+  display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px; border-radius: 16px;
+  background: var(--brand-strong); color: #f3efe2; box-shadow: var(--shadow-lg); max-width: 560px; margin: 0 auto;
+}
+.quran-mini[hidden] { display: none; }
+.quran-mini .qm-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; font-size: 14px; text-align: left; cursor: pointer; padding: 6px 0; margin: 0; width: auto; min-height: 0; }
+.quran-mini .qm-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quran-mini .qm-btn { width: 40px; height: 40px; min-height: 0; margin: 0; padding: 0; border-radius: 12px; border: 0; background: rgba(255, 255, 255, .1); color: inherit; font-size: 15px; cursor: pointer; display: grid; place-items: center; }
+.quran-mini .qm-pp { background: var(--gold-fill); color: #1b1606; }
+@media (min-width: 1024px) { .quran-mini { bottom: 18px; left: calc(var(--sidebar-w) + 24px); } }

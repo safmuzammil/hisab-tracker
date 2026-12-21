@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const store = {};
 const win = { localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
-const ctx = vm.createContext({ window: win, localStorage: win.localStorage, document: { readyState: 'complete', getElementById: () => null } });
+const ctx = vm.createContext({ URL, window: win, localStorage: win.localStorage, document: { readyState: 'complete', getElementById: () => null } });
 vm.runInContext(readFileSync(new URL('../radio.js', import.meta.url), 'utf8'), ctx);
 const R = win.HisabRadio;
 
@@ -26,3 +26,14 @@ assert.notStrictEqual(a.kind, 'show', 'on air is an episode or audiobook');
 const week = new Set(Array.from({ length: 7 }, (_, i) => R.onAirToday(new Date(2026, 11, 21 + i)).id));
 assert.strictEqual(week.size, 7, 'a different pick each day of the week');
 console.log('radio tests passed');
+
+const yt = t => { const r = R.parseYouTubeLink(t); return r && { kind: r.kind, vid: r.vid, list: r.list, music: r.music }; };
+assert.deepStrictEqual(yt('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10'), { kind: 'youtube', vid: 'dQw4w9WgXcQ', list: '', music: false });
+assert.deepStrictEqual(yt('https://youtu.be/dQw4w9WgXcQ?si=x'), { kind: 'youtube', vid: 'dQw4w9WgXcQ', list: '', music: false });
+assert.deepStrictEqual(yt('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghij'), { kind: 'youtube', vid: 'dQw4w9WgXcQ', list: 'PLabcdefghij', music: true });
+assert.deepStrictEqual(yt('https://www.youtube.com/playlist?list=PLabcdefghij'), { kind: 'youtube', vid: '', list: 'PLabcdefghij', music: false });
+assert.deepStrictEqual(yt('https://m.youtube.com/shorts/dQw4w9WgXcQ'), { kind: 'youtube', vid: 'dQw4w9WgXcQ', list: '', music: false });
+assert.strictEqual(yt('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ').list, '', 'radio mixes are dropped');
+assert.strictEqual(R.parseYouTubeLink('https://evil.example/watch?v=dQw4w9WgXcQ'), null);
+assert.strictEqual(R.parseYouTubeLink('not a link'), null);
+console.log('youtube link tests passed');

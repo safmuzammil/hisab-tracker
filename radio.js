@@ -52,7 +52,7 @@
     const NEW_KEY = 'hisab_radio_new';
     function readCache(k) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && Array.isArray(v.items) ? v : null; } catch (e) { return null; } }
     const DIAL_KEY = 'hisab_radio_dial';
-    const KIND_LABEL = { show: 'Podcast', episode: 'Episode', audiobook: 'Audiobook' };
+    const KIND_LABEL = { show: 'Podcast', episode: 'Episode', audiobook: 'Audiobook', youtube: 'YouTube' };
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +70,22 @@
         if (!m) m = s.match(/^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(show|episode|audiobook)\/([A-Za-z0-9]{22})/);
         if (!m) return null;
         return { kind: m[1], id: m[2] };
+    }
+
+    // YouTube and YouTube Music links: videos, shorts, live and playlists.
+    function parseYouTubeLink(text) {
+        let u; try { u = new URL(String(text || '').trim()); } catch (e) { return null; }
+        const host = u.hostname.replace(/^www\.|^m\./, '');
+        if (!['youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) return null;
+        const okId = v => /^[A-Za-z0-9_-]{11}$/.test(v || '') ? v : '';
+        let vid = '', list = /^[A-Za-z0-9_-]{10,64}$/.test(u.searchParams.get('list') || '') ? u.searchParams.get('list') : '';
+        if (host === 'youtu.be') vid = okId(u.pathname.slice(1));
+        else if (u.pathname === '/watch') vid = okId(u.searchParams.get('v'));
+        else { const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{11})/); if (m) vid = m[1]; }
+        if (!vid && !list) return null;
+        if (list && /^(RD|LL|WL)/.test(list)) list = ''; // radio mixes and private lists can't be embedded
+        if (!vid && !list) return null;
+        return { kind: 'youtube', id: vid || list, vid, list, music: host === 'music.youtube.com' };
     }
 
     function stations() {
@@ -96,8 +112,12 @@
         return list[dayIndex(d) % list.length];
     }
 
-    function embedPath(it) { return (it.kind === 'audiobook' ? 'show' : it.kind) + '/' + it.id; }
-    function openUrl(it) { return 'https://open.spotify.com/' + embedPath(it); }
+    function embedPath(it) {
+        if (it.kind === 'youtube') return ''; return (it.kind === 'audiobook' ? 'show' : it.kind) + '/' + it.id; }
+    function openUrl(it) {
+        if (it.kind === 'youtube') return it.vid ? 'https://www.youtube.com/watch?v=' + it.vid + (it.list ? '&list=' + it.list : '') : 'https://www.youtube.com/playlist?list=' + it.list;
+        return 'https://open.spotify.com/' + embedPath(it);
+    }
     function embedHtml(it, tall) {
         const h = tall ? 232 : 152;
         return `<iframe class="radio-embed" title="${esc(it.title)} on Spotify" src="https://open.spotify.com/embed/${embedPath(it)}?utm_source=generator&theme=0" height="${h}" loading="lazy" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
@@ -219,15 +239,15 @@
     function spotifyPanelHtml() {
         if (!SP.connected()) {
             const cid = SP.clientId();
-            return `<div class="radio-sp">
-                <div class="radio-sp-head"><b>Connect your Spotify</b><span>Search all podcasts and bring in the shows you follow.</span></div>
+            return `<details class="radio-sp"${SP.lastError || cid ? ' open' : ''}>
+                <summary class="radio-sp-head"><b>Connect Spotify (needs Spotify Premium)</b><span>Search all podcasts and bring in the shows you follow.</span></summary>
                 ${SP.lastError ? `<div class="radio-add-msg">${esc(SP.lastError)}</div>` : ''}
                 ${cid ? `<button class="btn-sm radio-sp-connect" data-sp="connect">Connect Spotify</button>
                          <button class="btn-sm btn-ghost" data-sp="reset-id">Change Client ID</button>`
                       : `<div class="radio-sp-setup">One-time setup: create an app at developer.spotify.com, add this Redirect URI to it, then paste the app's Client ID.
                             <code>${esc(SP.redirectUri())}</code>
                             <div class="radio-add-row"><input id="radio-sp-cid" placeholder="Spotify Client ID" aria-label="Spotify Client ID"><button class="btn-sm" data-sp="save-id">Save</button></div></div>`}
-            </div>`;
+            </details>`;
         }
         const fol = readCache(FOLLOW_KEY);
         return `<div class="radio-sp">
@@ -310,17 +330,65 @@
     // Spotify's embed has no playback-speed control; Speed opens the item in the Spotify app instead.
     const API_URL = 'https://open.spotify.com/embed/iframe-api/v1';
     const deck = {
-        api: null, ctl: null, current: null, queue: [], pos: 0, state: { position: 0, duration: 0, isPaused: true }, wantPlay: false, apiFailed: false,
+        api: null, ctl: null, yt: null, current: null, queue: [], pos: 0, state: { position: 0, duration: 0, isPaused: true }, wantPlay: false, apiFailed: false, rate: 1,
         uri(it) { return 'spotify:' + (it.kind === 'audiobook' ? 'show' : it.kind) + ':' + it.id; },
+        isYT(it) { return it && it.kind === 'youtube'; },
         loadApi() {
             if (this.api || this.loading) return;
             this.loading = true;
             const prev = window.onSpotifyIframeApiReady;
-            window.onSpotifyIframeApiReady = api => { this.api = api; if (typeof prev === 'function') prev(api); this.mount(this.current); };
+            window.onSpotifyIframeApiReady = api => { this.api = api; if (typeof prev === 'function') prev(api); if (!this.isYT(this.current)) this.mount(this.current); };
             const sc = document.createElement('script');
             sc.src = API_URL; sc.async = true;
-            sc.onerror = () => { this.apiFailed = true; this.mount(this.current); };
+            sc.onerror = () => { this.apiFailed = true; if (!this.isYT(this.current)) this.mount(this.current); };
             document.head.appendChild(sc);
+        },
+        // YouTube's IFrame API: seek, speed and "ended" all work, unlike Spotify's embed.
+        loadYT() {
+            if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+            if (this.ytLoading) return this.ytLoading;
+            this.ytLoading = new Promise((res, rej) => {
+                const prev = window.onYouTubeIframeAPIReady;
+                window.onYouTubeIframeAPIReady = () => { if (typeof prev === 'function') prev(); res(window.YT); };
+                const sc = document.createElement('script');
+                sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; sc.onerror = () => { this.ytLoading = null; rej(new Error('YouTube could not load')); };
+                document.head.appendChild(sc);
+            });
+            return this.ytLoading;
+        },
+        teardown() {
+            if (this.yt) { try { this.yt.destroy(); } catch (e) { } this.yt = null; }
+            if (this.ytTimer) { clearInterval(this.ytTimer); this.ytTimer = 0; }
+            if (this.ctl) { try { this.ctl.destroy(); } catch (e) { } this.ctl = null; }
+            this.ctlSlot = null;
+        },
+        mountYT(it) {
+            const slot = document.getElementById('radio-deck-slot');
+            if (!slot) return;
+            this.teardown();
+            slot.innerHTML = '<div class="radio-yt"><div id="radio-yt-el"></div></div>';
+            this.ctlSlot = slot;
+            const want = this.wantPlay; this.wantPlay = false;
+            this.loadYT().then(YT => {
+                if (this.current !== it) return;
+                const vars = { playsinline: 1, rel: 0, modestbranding: 1, autoplay: want ? 1 : 0 };
+                if (it.list) { vars.listType = 'playlist'; vars.list = it.list; }
+                this.yt = new YT.Player('radio-yt-el', {
+                    width: '100%', height: '100%', videoId: it.vid || undefined, playerVars: vars,
+                    events: {
+                        onReady: e => { try { e.target.setPlaybackRate(this.rate); } catch (x) { } if (want) e.target.playVideo(); this.syncUi(); },
+                        onStateChange: e => {
+                            this.state.isPaused = e.data !== 1;
+                            if (e.data === 0) { this.ended = true; this.next(true); }
+                            this.syncUi();
+                        },
+                    },
+                });
+                this.ytTimer = setInterval(() => {
+                    if (!this.yt || !this.yt.getCurrentTime) return;
+                    this.state.position = (this.yt.getCurrentTime() || 0) * 1000; this.state.duration = (this.yt.getDuration() || 0) * 1000; this.syncUi();
+                }, 1000);
+            }).catch(() => { slot.innerHTML = `<div class="radio-embed radio-embed-wait radio-yt-fail">YouTube couldn't load. <a href="${openUrl(it)}" target="_blank" rel="noopener">Open on YouTube</a></div>`; });
         },
         mount(it, list) {
             if (!it) return;
@@ -329,23 +397,27 @@
             const slot = document.getElementById('radio-deck-slot');
             if (!slot) return;
             this.showMeta(it);
+            if (this.isYT(it)) { if (!(this.yt && this.ctlSlot === slot)) this.mountYT(it); return; }
             if (this.apiFailed) { slot.innerHTML = embedHtml(it, true); this.ctl = null; this.syncUi(); return; }
             if (!this.api) { slot.innerHTML = '<div class="radio-embed radio-embed-wait"></div>'; this.loadApi(); return; }
             // render() replaced the DOM: build a fresh controller in the new slot.
             if (this.ctl && this.ctlSlot === slot) return;
+            this.teardown();
             const el = document.createElement('div'); slot.innerHTML = ''; slot.appendChild(el);
-            this.ctlSlot = slot; this.ctl = null;
+            this.ctlSlot = slot;
             this.api.createController(el, { uri: this.uri(it), width: '100%', height: 232 }, c => {
                 this.ctl = c;
                 c.addListener('playback_update', e => { this.state = e.data || this.state; this.syncUi(); this.maybeAdvance(); });
-                c.addListener('ready', () => { if (this.wantPlay) { this.wantPlay = false; c.play(); } });
+                c.addListener('ready', () => { if (this.wantPlay) { this.wantPlay = false; c.play(); } this.syncUi(); });
             });
         },
         load(it, play) {
+            const wasYT = this.isYT(this.current);
             this.current = it; this.showMeta(it); this.ended = false;
             this.state = { position: 0, duration: 0, isPaused: true };
-            if (this.ctl) { this.ctl.loadUri(this.uri(it)); if (play) setTimeout(() => this.ctl && this.ctl.play(), 600); }
-            else { this.wantPlay = !!play; this.ctlSlot = null; this.mount(it); }
+            if (this.isYT(it)) { this.wantPlay = !!play; this.mountYT(it); }
+            else if (this.ctl && !wasYT) { this.ctl.loadUri(this.uri(it)); if (play) setTimeout(() => this.ctl && this.ctl.play(), 600); }
+            else { if (wasYT) this.teardown(); this.wantPlay = !!play; this.ctlSlot = null; this.mount(it); }
             this.syncUi();
         },
         showMeta(it) {
@@ -357,14 +429,30 @@
             if (live && it.id !== onAirToday().id) live.lastChild.textContent = 'Now playing';
         },
         control(what) {
-            const c = this.ctl, pos = Math.floor((this.state.position || 0) / 1000);
+            const pos = Math.floor((this.state.position || 0) / 1000), dur = Math.floor((this.state.duration || 0) / 1000);
             if (what === 'next') return this.next(true);
+            if (what === 'speed') {
+                if (!this.yt) return false; // Spotify: the link opens the Spotify app
+                const rates = [1, 1.25, 1.5, 1.75, 2, 0.75];
+                this.rate = rates[(rates.indexOf(this.rate) + 1) % rates.length];
+                try { this.yt.setPlaybackRate(this.rate); } catch (e) { }
+                this.syncUi(); return true;
+            }
+            if (this.yt) {
+                const y = this.yt;
+                if (what === 'toggle') (y.getPlayerState && y.getPlayerState() === 1) ? y.pauseVideo() : y.playVideo();
+                else if (what === 'back') y.seekTo(Math.max(0, (y.getCurrentTime() || 0) - 15), true);
+                else if (what === 'fwd') y.seekTo((y.getCurrentTime() || 0) + 30, true);
+                return;
+            }
+            const c = this.ctl;
             if (!c) return;
             if (what === 'toggle') { if (this.state.position > 0 || !this.state.isPaused) c.togglePlay(); else c.resume(); }
             else if (what === 'back') c.seek(Math.max(0, pos - 15));
-            else if (what === 'fwd') { const dur = Math.floor((this.state.duration || 0) / 1000); c.seek(dur ? Math.min(dur - 1, pos + 30) : pos + 30); }
+            else if (what === 'fwd') c.seek(dur ? Math.min(dur - 1, pos + 30) : pos + 30);
         },
         next(play) {
+            if (this.yt && this.current && this.current.list && !this.ended) { try { this.yt.nextVideo(); return; } catch (e) { } }
             if (!this.queue.length) return;
             this.pos = (this.pos + 1) % this.queue.length;
             this.load(this.queue[this.pos], play);
@@ -375,13 +463,17 @@
             if (!this.ended && s.duration > 0 && s.position >= s.duration - 1500 && s.isPaused) { this.ended = true; this.next(true); }
         },
         syncUi() {
-            const ico = document.getElementById('radio-toggle-ico'), tm = document.getElementById('radio-time');
+            const ico = document.getElementById('radio-toggle-ico'), tm = document.getElementById('radio-time'), sp = document.getElementById('radio-speed-link');
             if (ico) ico.textContent = this.state.isPaused ? '▶' : '❚❚';
             if (tm) tm.textContent = this.state.duration ? fmt(this.state.position) + ' / ' + fmt(this.state.duration) : '';
-            document.querySelectorAll('.radio-ctl[data-ctl]').forEach(b => { if (b.dataset.ctl !== 'next') b.disabled = !this.ctl; });
+            if (sp) {
+                const yt = !!this.yt;
+                sp.querySelector('.ico').textContent = yt ? this.rate + '×' : '1×';
+                sp.title = yt ? 'Change speed' : "Spotify's web player has no speed setting. Opens the Spotify app.";
+            }
+            document.querySelectorAll('.radio-ctl[data-ctl]').forEach(b => { if (b.dataset.ctl !== 'next') b.disabled = !(this.ctl || this.yt); });
         },
     };
-
     function render() {
         const root = document.getElementById('radio-body');
         if (!root) return;
@@ -419,9 +511,9 @@
             <div class="radio-station-blurb">${esc(st.blurb)}</div>
             <div class="radio-grid">${st.items.map((it, i) => cardHtml(it, i, st.id)).join('')}</div>
             <form class="radio-add" autocomplete="off">
-                <div class="radio-add-label">Add a podcast you follow</div>
+                <div class="radio-add-label">Add a podcast or video</div>
                 <div class="radio-add-row">
-                    <input type="url" id="radio-add-input" placeholder="Paste a Spotify show, episode or audiobook link" aria-label="Spotify link">
+                    <input type="url" id="radio-add-input" placeholder="Paste a Spotify or YouTube link" aria-label="Spotify link">
                     <button type="submit" class="btn-sm">Add</button>
                 </div>
                 <div class="radio-add-msg" id="radio-add-msg" role="status"></div>
@@ -438,7 +530,10 @@
             document.getElementById('radio-deck-slot')?.closest('.radio-onair')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }));
         if (oldDeck) root.querySelector('.radio-onair').replaceWith(oldDeck);
-        else root.querySelectorAll('[data-ctl]').forEach(b => b.addEventListener('click', () => deck.control(b.dataset.ctl)));
+        else {
+            root.querySelectorAll('[data-ctl]').forEach(b => b.addEventListener('click', () => deck.control(b.dataset.ctl)));
+            root.querySelector('#radio-speed-link').addEventListener('click', e => { if (deck.control('speed')) e.preventDefault(); });
+        }
         deck.mount(deck.current || air, list);
         bindSpotifyPanel(root);
         if (SP.connected()) syncFollowing(false).then(() => { if (!readCache(FOLLOW_KEY) || list.length !== stations().length) render(); }).catch(e => { SP.lastError = e.message; });
@@ -449,11 +544,13 @@
             e.preventDefault();
             const input = document.getElementById('radio-add-input');
             const msg = document.getElementById('radio-add-msg');
-            const p = parseSpotifyLink(input.value);
-            if (!p) { msg.textContent = 'That does not look like a Spotify show, episode or audiobook link.'; return; }
+            const p = parseSpotifyLink(input.value) || parseYouTubeLink(input.value);
+            if (!p) { msg.textContent = 'Paste a Spotify podcast, episode or audiobook link, or a YouTube / YouTube Music link.'; return; }
             const mine = loadMine();
             if (mine.some(m => m.id === p.id)) { msg.textContent = 'Already in My picks.'; return; }
-            mine.unshift({ kind: p.kind, id: p.id, title: KIND_LABEL[p.kind] + ' from Spotify', by: '', note: '' });
+            mine.unshift(p.kind === 'youtube'
+                ? { kind: 'youtube', id: p.id, vid: p.vid, list: p.list, title: p.list && !p.vid ? 'YouTube playlist' : (p.music ? 'YouTube Music' : 'YouTube video'), by: '', note: p.list ? 'Playlist' : '' }
+                : { kind: p.kind, id: p.id, title: KIND_LABEL[p.kind] + ' from Spotify', by: '', note: '' });
             saveMine(mine);
             localStorage.setItem(DIAL_KEY, 'mine');
             render();
@@ -465,14 +562,17 @@
     // Look up the real title with Spotify's public oEmbed endpoint (no sign-in needed).
     function fillTitle(p) {
         if (typeof fetch !== 'function') return;
-        fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/' + (p.kind === 'audiobook' ? 'show' : p.kind) + '/' + p.id))
+        const src = p.kind === 'youtube'
+            ? 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(openUrl(p))
+            : 'https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/' + (p.kind === 'audiobook' ? 'show' : p.kind) + '/' + p.id);
+        fetch(src)
             .then(r => r.ok ? r.json() : null)
             .then(j => {
                 if (!j || !j.title) return;
                 const mine = loadMine();
                 const it = mine.find(m => m.id === p.id);
                 if (!it) return;
-                it.title = j.title; saveMine(mine);
+                it.title = j.title; if (j.author_name && !it.by) it.by = j.author_name; saveMine(mine);
                 if (document.getElementById('tab-radio')?.classList.contains('active')) render();
             })
             .catch(() => { });
@@ -491,7 +591,7 @@
         maybe();
     }
 
-    window.HisabRadio = { STATIONS, parseSpotifyLink, onAirToday, render, deck, SP, isRendered: () => rendered };
+    window.HisabRadio = { STATIONS, parseSpotifyLink, parseYouTubeLink, onAirToday, render, deck, SP, isRendered: () => rendered };
     SP.handleRedirect().catch(() => { });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
 })();

@@ -9220,7 +9220,8 @@ function closeReader(fromPop) {
     lastMilestonePage = ''; milestoneLast = { i: -1, at: 0 };
     const r = $r('reader'); if (!r.classList.contains('open')) return;
     markPageRead();
-    stopRecitation();
+    // Recitation keeps playing after the reader closes (and with the screen off); a mini player controls it.
+    if (recite.playing) setTimeout(showQuranMini, 0); else stopRecitation();
     saveReaderPosition();
     hideSelTools(true);
     r.classList.remove('open'); r.setAttribute('aria-hidden', 'true');
@@ -9727,7 +9728,58 @@ function playCurrentAyah() {
     setPlayIcon(true); renderReaderStatus();
     rd().quran.played = { s: recite.s, a: recite.a, at: Date.now() }; savePlaceSoon(); showPlayedMark();
     milestoneAt(recite.s, recite.a, true);
-    if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: 'Quran recitation', album: 'Quran' }); } catch (e) { }
+    if ('mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: quranLabel(recite.s, recite.a), artist: 'Quran recitation', album: 'Quran', artwork: [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }] }); navigator.mediaSession.playbackState = 'playing'; } catch (e) { }
+    setupQuranMediaSession();
+    updateQuranMini();
+}
+// Lock-screen / notification controls for the recitation.
+let quranMediaReady = false;
+function setupQuranMediaSession() {
+    if (quranMediaReady || !('mediaSession' in navigator)) return;
+    quranMediaReady = true;
+    const ms = navigator.mediaSession, set = (a, fn) => { try { ms.setActionHandler(a, fn); } catch (e) { } };
+    set('play', () => { if (recite.playing) resumeRecitation(); });
+    set('pause', () => pauseRecitation());
+    set('stop', () => stopRecitation());
+    set('nexttrack', () => skipAyah(1));
+    set('previoustrack', () => skipAyah(-1));
+}
+function pauseRecitation() { const au = document.getElementById('reader-audio'); if (au && recite.playing) au.pause(); }
+function resumeRecitation() { const au = document.getElementById('reader-audio'); if (au && recite.playing) au.play().catch(() => { }); }
+function toggleQuranPause() { const au = document.getElementById('reader-audio'); if (!au || !recite.playing) return; au.paused ? resumeRecitation() : pauseRecitation(); }
+function skipAyah(d) {
+    if (!recite.playing || !recite.urls) return;
+    const a = recite.a + d;
+    if (a < 1 || a > recite.urls.length) return;
+    recite.a = a; playCurrentAyah();
+}
+function showQuranMini() {
+    let el = document.getElementById('quran-mini');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'quran-mini'; el.className = 'quran-mini'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Quran recitation');
+        el.innerHTML = `<button class="qm-open" onclick="quranMiniOpen()"><svg class="icon icon-sm"><use href="#i-quran"/></svg><span class="qm-t"></span></button>`
+            + `<button class="qm-btn" onclick="skipAyah(-1)" aria-label="Previous ayah">⏮</button>`
+            + `<button class="qm-btn qm-pp" onclick="toggleQuranPause()" aria-label="Play or pause"></button>`
+            + `<button class="qm-btn" onclick="skipAyah(1)" aria-label="Next ayah">⏭</button>`
+            + `<button class="qm-btn" onclick="stopRecitation()" aria-label="Stop"><svg class="icon icon-sm"><use href="#i-x"/></svg></button>`;
+        document.body.appendChild(el);
+        const au = document.getElementById('reader-audio');
+        if (au) ['play', 'pause'].forEach(ev => au.addEventListener(ev, () => { updateQuranMini(); if ('mediaSession' in navigator) try { navigator.mediaSession.playbackState = au.paused ? 'paused' : 'playing'; } catch (e) { } }));
+    }
+    el.hidden = false;
+    updateQuranMini();
+}
+function quranMiniOpen() { openQuran(recite.s, recite.a); }
+function hideQuranMini() { const el = document.getElementById('quran-mini'); if (el) el.hidden = true; }
+function updateQuranMini() {
+    const el = document.getElementById('quran-mini'); if (!el) return;
+    if (isReaderOpen() && readerMode === 'quran') { el.hidden = true; return; }
+    if (!recite.playing) { el.hidden = true; return; }
+    el.hidden = false;
+    el.querySelector('.qm-t').textContent = quranLabel(recite.s, recite.a);
+    const au = document.getElementById('reader-audio');
+    el.querySelector('.qm-pp').textContent = au && au.paused ? '▶' : '❚❚';
 }
 function toggleRecitation() {
     if (recite.playing) return stopRecitation();
@@ -10212,6 +10264,8 @@ async function recitationUrls(s) {
 }
 function stopRecitation() {
     recite.playing = false;
+    hideQuranMini();
+    if ('mediaSession' in navigator) try { navigator.mediaSession.playbackState = 'none'; } catch (e) { }
     const au = document.getElementById('reader-audio'); if (au) { au.pause(); }
     document.querySelectorAll('#reader-body .playing').forEach(x => x.classList.remove('playing'));
     setPlayIcon(false);
@@ -10772,7 +10826,7 @@ function removeBookmark(id) { readerData.bookmarks = rd().bookmarks.filter(b => 
 // scroll tracking + save when leaving
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && isReaderOpen()) { saveReaderPosition(); saveData(); } });
 window.onThemeChanged = (prev => () => { try { prev && prev(); } catch (e) { } if (isReaderOpen() && (rv().theme || 'auto') === 'auto') applyReaderLook(); })(window.onThemeChanged);
-Object.assign(window, { setWbw, toggleWbw, showWordCard, askAiWord, toggleArabicOnly, toggleReaderDark, toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText });
+Object.assign(window, { setWbw, toggleWbw, showWordCard, askAiWord, toggleArabicOnly, toggleReaderDark, toggleHighlighter, setHlColor, highlightSelectionSentence, closeReaderTips, setReaderOpt, goPage, nextPage, prevPage, markPageReadLater, toggleBookmarkHere, openBookFind, runBookFind, setNoteColor, toggleChrome, setReadView, renderSurahList, quranSearch, openQuran, closeReader, toggleReaderSettings, readerFont, setQuranTranslation, setReciter, toggleQuranBookmark, copyAyah, noteAyah, playFrom, toggleRecitation, openQuranLog, saveQuranLog, importBookFile, openPasteBook, savePastedBook, openBook, removeBook, renderBookChapter, bookmarkBookHere, markBookFinished, selAction, openReadNote, saveReadNote, deleteReadNote, openReadSource, renderReadNotes, removeBookmark, addToJournal, copyText, toggleQuranPause, skipAyah, stopRecitation, quranMiniOpen });
 
 // ---------- Meanings, look-up and Ask Gemini (books and Quran) ----------
 const TASHKEEL = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;

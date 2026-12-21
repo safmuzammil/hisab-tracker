@@ -1,0 +1,10 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.*
+sentence-transformers==6.*
+numpy==2.*
+fastapi==0.*
+uvicorn[standard]==0.*
+pyyaml==6.*
+google-cloud-storage==3.*
+google-cloud-firestore==2.*
+google-cloud-run==0.*

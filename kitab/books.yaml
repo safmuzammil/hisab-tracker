@@ -1,0 +1,28 @@
+# Books in the Kitab library. Arabic books come from OpenITI (texts taken from
+# al-Maktaba al-Shamela, CC BY-NC-SA 4.0). Page numbers are the printed
+# edition's, read from the PageV..P.. markers in the text.
+books:
+  - id: kanz-raghibin
+    title: كنز الراغبين شرح منهاج الطالبين
+    title_en: Kanz al-Raghibin, Sharh Minhaj al-Talibin
+    author: جلال الدين المحلي
+    author_en: Jalal al-Din al-Mahalli (d. 864 AH)
+    language: ar
+    madhhab: shafii
+    source: openiti
+    openiti: 0864IbnAhmadJalalDinMahalli/0864IbnAhmadJalalDinMahalli.KanzRaghibin/0864IbnAhmadJalalDinMahalli.KanzRaghibin.Shamela0021843BK1-ara1
+    edition: Printed with Hashiyata Qalyubi wa Umayra, Dar al-Fikr, Beirut, 1415/1995, 4 vols
+    pdf: ""          # optional; scans: archive.org/details/Pdf4246 , Pdf4247
+    page_offset: 0   # PDF page = printed page + offset (only used when a PDF is attached)
+  - id: fath-muin
+    title: فتح المعين بشرح قرة العين بمهمات الدين
+    title_en: Fath al-Mu'in
+    author: زين الدين المليباري
+    author_en: Zayn al-Din al-Malibari (d. 987 AH)
+    language: ar
+    madhhab: shafii
+    source: openiti
+    openiti: 0987ZaynDinMalibari/0987ZaynDinMalibari.FathMucin/0987ZaynDinMalibari.FathMucin.Shamela0011327-ara1
+    edition: Dar Ibn Hazm, 1st ed., 1 vol
+    pdf: ""
+    page_offset: 0

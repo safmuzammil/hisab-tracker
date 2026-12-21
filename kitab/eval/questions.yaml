@@ -1,0 +1,27 @@
+# Retrieval test set. A question passes "top N" when any expected page is
+# among the first N passages. Pages are printed pages: "book-id vol:page".
+# Draft by Claude from the indexed text, 21 Dec 2026. Saf: please correct.
+questions:
+  - {q: "ما أقل سن تحيض فيه المرأة؟", lang: ar, expect: ["kanz-raghibin 1:112", "fath-muin 1:65"]}
+  - {q: "What is the youngest age at which a girl can menstruate?", lang: en, expect: ["kanz-raghibin 1:112", "fath-muin 1:65"]}
+  - {q: "ഏറ്റവും കുറഞ്ഞ ആർത്തവ പ്രായം എത്ര?", lang: ml, expect: ["kanz-raghibin 1:112", "fath-muin 1:65"]}
+  - {q: "ما أكثر مدة الحيض؟", lang: ar, expect: ["kanz-raghibin 1:113", "fath-muin 1:65"]}
+  - {q: "How many obligatory acts (fard) are there in wudu?", lang: en, expect: ["kanz-raghibin 1:51", "fath-muin 1:46"]}
+  - {q: "വുദുവിന്റെ ഫർളുകൾ എത്ര?", lang: ml, expect: ["kanz-raghibin 1:51", "fath-muin 1:46"]}
+  - {q: "كم فروض الوضوء؟", lang: ar, expect: ["kanz-raghibin 1:51", "fath-muin 1:46"]}
+  - {q: "ما نصاب الذهب في الزكاة؟", lang: ar, expect: ["kanz-raghibin 2:27", "fath-muin 1:231"]}
+  - {q: "What is the nisab of gold for zakat?", lang: en, expect: ["kanz-raghibin 2:27", "fath-muin 1:231"]}
+  - {q: "സ്വർണത്തിന്റെ സകാത്ത് നിസാബ് എത്ര?", lang: ml, expect: ["kanz-raghibin 2:27", "fath-muin 1:231"]}
+  - {q: "هل يجوز تعجيل الزكاة قبل الحول؟", lang: ar, expect: ["kanz-raghibin 2:56"]}
+  - {q: "ما مسافة السفر التي تقصر فيها الصلاة؟", lang: ar, expect: ["kanz-raghibin 1:299"]}
+  - {q: "How far must a traveller go before he may shorten the prayer?", lang: en, expect: ["kanz-raghibin 1:299"]}
+  - {q: "من ترك التشهد الأول ناسيا هل يسجد للسهو؟", lang: ar, expect: ["kanz-raghibin 1:223", "kanz-raghibin 1:224", "fath-muin 1:134", "fath-muin 1:135"]}
+  - {q: "If someone forgets the first tashahhud, should he do the prostration of forgetfulness?", lang: en, expect: ["kanz-raghibin 1:223", "kanz-raghibin 1:224", "fath-muin 1:134", "fath-muin 1:135"]}
+  - {q: "ما أقل عدد تنعقد به الجماعة؟", lang: ar, expect: ["kanz-raghibin 1:253"]}
+  - {q: "ماذا يقرأ الإمام في ركعتي الجمعة؟", lang: ar, expect: ["kanz-raghibin 1:327"]}
+  - {q: "May the imam lengthen the prayer to wait for people who are coming?", lang: en, expect: ["fath-muin 1:176"]}
+  - {q: "ما عدة المطلقة التي تحيض؟", lang: ar, expect: ["kanz-raghibin 4:41", "fath-muin 1:524"]}
+  - {q: "What is the iddah of a divorced woman who has periods?", lang: en, expect: ["kanz-raghibin 4:41", "fath-muin 1:524"]}
+  - {q: "ആർത്തവമുള്ള വിവാഹമോചിതയുടെ ഇദ്ദ എത്ര?", lang: ml, expect: ["kanz-raghibin 4:41", "fath-muin 1:524"]}
+  - {q: "هل يشترط الإيجاب والقبول في القرض؟", lang: ar, expect: ["fath-muin 1:340", "fath-muin 1:341"]}
+  - {q: "هل يحرم على المحرم صيد البر؟", lang: ar, expect: ["kanz-raghibin 2:172", "kanz-raghibin 2:173"]}

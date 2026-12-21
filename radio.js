@@ -249,9 +249,9 @@
     let ytError = '';
     async function ytApi(path, interactive) {
         const tok = async force => {
-            if (!force && !interactive) { try { const t = JSON.parse(sessionStorage.getItem(YT_TOKEN_KEY) || 'null'); if (t && t.exp > Date.now() + 60000) return t.token; } catch (e) { } throw new Error('needs-sign-in'); }
-            if (typeof window.__googleToken !== 'function') throw new Error('Google sign-in is not ready yet.');
-            return window.__googleToken(YT_SCOPE, YT_TOKEN_KEY, force);
+            if (!force) { try { const t = JSON.parse(sessionStorage.getItem(YT_TOKEN_KEY) || 'null'); if (t && t.exp > Date.now() + 60000) return t.token; } catch (e) { } }
+            if (!interactive) throw new Error('needs-sign-in');
+            return ytSignIn(force);
         };
         let t = await tok(false);
         let r = await fetch('https://www.googleapis.com/youtube/v3/' + path, { headers: { Authorization: 'Bearer ' + t } });
@@ -263,6 +263,15 @@
         }
         return r.json();
     }
+    // Only one Google pop-up at a time: a second one would cancel the first (auth/cancelled-popup-request).
+    let ytSigning = null;
+    function ytSignIn(force) {
+        if (!ytSigning) {
+            if (typeof window.__googleToken !== 'function') return Promise.reject(new Error('Google sign-in is not ready yet.'));
+            ytSigning = window.__googleToken(YT_SCOPE, YT_TOKEN_KEY, force).finally(() => { ytSigning = null; });
+        }
+        return ytSigning;
+    }
     async function ytAll(path, max, interactive) {
         const out = []; let page = '';
         do {
@@ -273,6 +282,7 @@
         return out;
     }
     async function syncYouTube(interactive) {
+        if (interactive) await ytSignIn(false); // one pop-up first, then every call below reuses that token
         const [lists, subs] = await Promise.all([
             ytAll('playlists?part=snippet,contentDetails&mine=true&maxResults=50', 200, interactive),
             ytAll('subscriptions?part=snippet&mine=true&maxResults=50&order=relevance', 300, interactive),

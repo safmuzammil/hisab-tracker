@@ -89,3 +89,6 @@ details.radio-sp > summary { cursor: pointer; list-style: none; }
 details.radio-sp > summary::-webkit-details-marker { display: none; }
 details.radio-sp > summary b::after { content: " ▾"; color: var(--muted); font-weight: 400; }
 details.radio-sp[open] > summary b::after { content: " ▴"; }
+
+.radio-yt-connect { background: #e62117; color: #fff; border-color: transparent; font-weight: 700; }
+.radio-ytp .radio-sp-foot { justify-content: flex-start; }

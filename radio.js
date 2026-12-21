@@ -91,6 +91,12 @@
     function stations() {
         const mine = loadMine();
         const list = STATIONS.slice();
+        const yc = ytCache();
+        if (yc) {
+            if (yc.playlists.length) list.unshift({ id: 'yt-lists', name: 'My YouTube playlists', freq: '99.9', blurb: 'Your playlists on YouTube.', items: yc.playlists });
+            if (yc.channels.length) list.unshift({ id: 'yt-channels', name: 'My channels', freq: '99.5', blurb: 'Channels you subscribe to on YouTube. Each plays its latest uploads.', items: yc.channels });
+            if (yc.fresh.length) list.unshift({ id: 'yt-new', name: 'New on YouTube', freq: '99.1', blurb: 'Latest videos from the channels you subscribe to.', items: yc.fresh });
+        }
         const fol = readCache(FOLLOW_KEY), fresh = readCache(NEW_KEY);
         if (fol && fol.items.length) list.unshift({ id: 'following', name: 'Following', freq: '106.2', blurb: 'The shows you follow on Spotify.', items: fol.items });
         if (fresh && fresh.items.length) list.unshift({ id: 'new', name: 'New from your shows', freq: '107.8', blurb: 'Latest episodes from the shows you follow on Spotify.', items: fresh.items });
@@ -136,7 +142,7 @@
             <div class="radio-card-player"></div>
             <div class="radio-card-actions">
                 <button class="btn-sm radio-play" data-play="${idx}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play here</button>
-                <a class="btn-sm btn-ghost" href="${openUrl(it)}" target="_blank" rel="noopener">Open in Spotify</a>
+                <a class="btn-sm btn-ghost" href="${openUrl(it)}" target="_blank" rel="noopener">Open in ${it.kind === 'youtube' ? 'YouTube' : 'Spotify'}</a>
             </div>
         </div>`;
     }
@@ -236,6 +242,124 @@
         return out;
     }
 
+    // ---------- YouTube account (uses Hisab's Google sign-in with a read-only YouTube scope) ----------
+    const YT_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly', YT_TOKEN_KEY = 'hisab_yt_token', YT_CACHE_KEY = 'hisab_yt_cache';
+    const YT_ENABLE_URL = 'https://console.cloud.google.com/apis/library/youtube.googleapis.com?project=hisab-1127d';
+    function ytCache() { try { const v = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || 'null'); return v && Array.isArray(v.channels) ? v : null; } catch (e) { return null; } }
+    let ytError = '';
+    async function ytApi(path, interactive) {
+        const tok = async force => {
+            if (!force && !interactive) { try { const t = JSON.parse(sessionStorage.getItem(YT_TOKEN_KEY) || 'null'); if (t && t.exp > Date.now() + 60000) return t.token; } catch (e) { } throw new Error('needs-sign-in'); }
+            if (typeof window.__googleToken !== 'function') throw new Error('Google sign-in is not ready yet.');
+            return window.__googleToken(YT_SCOPE, YT_TOKEN_KEY, force);
+        };
+        let t = await tok(false);
+        let r = await fetch('https://www.googleapis.com/youtube/v3/' + path, { headers: { Authorization: 'Bearer ' + t } });
+        if (r.status === 401 && interactive) { t = await tok(true); r = await fetch('https://www.googleapis.com/youtube/v3/' + path, { headers: { Authorization: 'Bearer ' + t } }); }
+        if (!r.ok) {
+            let msg = ''; try { msg = (await r.json()).error.message || ''; } catch (e) { }
+            if (r.status === 403 && /not been used|disabled|accessNotConfigured/i.test(msg)) throw new Error('enable-api');
+            throw new Error(msg || ('YouTube error ' + r.status));
+        }
+        return r.json();
+    }
+    async function ytAll(path, max, interactive) {
+        const out = []; let page = '';
+        do {
+            const j = await ytApi(path + (page ? '&pageToken=' + encodeURIComponent(page) : ''), interactive);
+            out.push(...(j.items || []));
+            page = j.nextPageToken || '';
+        } while (page && out.length < max);
+        return out;
+    }
+    async function syncYouTube(interactive) {
+        const [lists, subs] = await Promise.all([
+            ytAll('playlists?part=snippet,contentDetails&mine=true&maxResults=50', 200, interactive),
+            ytAll('subscriptions?part=snippet&mine=true&maxResults=50&order=relevance', 300, interactive),
+        ]);
+        const playlists = lists.map(p => ({ kind: 'youtube', id: p.id, vid: '', list: p.id, title: p.snippet.title, by: (p.contentDetails?.itemCount ?? '') + ' videos', note: clip(p.snippet.description, 100) }));
+        const channels = subs.map(x => {
+            const cid = x.snippet.resourceId?.channelId || '';
+            const up = cid.startsWith('UC') ? 'UU' + cid.slice(2) : '';
+            return up && { kind: 'youtube', id: up, vid: '', list: up, title: x.snippet.title, by: 'YouTube channel', note: clip(x.snippet.description, 100) };
+        }).filter(Boolean);
+        const fresh = [];
+        await Promise.all(channels.slice(0, 40).map(async ch => {
+            try {
+                const j = await ytApi('playlistItems?part=snippet&maxResults=2&playlistId=' + ch.list, interactive);
+                (j.items || []).forEach(v => {
+                    const vid = v.snippet.resourceId?.videoId; if (!vid) return;
+                    fresh.push({ kind: 'youtube', id: vid, vid, list: '', title: v.snippet.title, by: ch.title, note: (v.snippet.publishedAt || '').slice(0, 10), date: v.snippet.publishedAt || '' });
+                });
+            } catch (e) { /* skip one channel */ }
+        }));
+        fresh.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        localStorage.setItem(YT_CACHE_KEY, JSON.stringify({ at: Date.now(), playlists, channels, fresh: fresh.slice(0, 40) }));
+    }
+    async function searchYouTube(q) {
+        const j = await ytApi('search?' + new URLSearchParams({ part: 'snippet', q, maxResults: '10', type: 'video,playlist,channel', safeSearch: 'moderate' }), true);
+        return (j.items || []).map(x => {
+            const sn = x.snippet || {}, id = x.id || {};
+            if (id.videoId) return { kind: 'youtube', id: id.videoId, vid: id.videoId, list: '', title: sn.title, by: sn.channelTitle, note: (sn.publishedAt || '').slice(0, 10) };
+            if (id.playlistId) return { kind: 'youtube', id: id.playlistId, vid: '', list: id.playlistId, title: sn.title, by: sn.channelTitle + ' · playlist', note: '' };
+            if (id.channelId && id.channelId.startsWith('UC')) { const up = 'UU' + id.channelId.slice(2); return { kind: 'youtube', id: up, vid: '', list: up, title: sn.title, by: 'YouTube channel', note: clip(sn.description, 90) }; }
+            return null;
+        }).filter(Boolean);
+    }
+    function ytPanelHtml() {
+        const yc = ytCache();
+        const err = ytError === 'enable-api'
+            ? `<div class="radio-add-msg">YouTube access is switched off for Hisab's Google project. <a href="${YT_ENABLE_URL}" target="_blank" rel="noopener">Turn on "YouTube Data API v3"</a>, wait a minute, then press the button again.</div>`
+            : ytError ? `<div class="radio-add-msg">${esc(ytError)}</div>` : '';
+        return `<div class="radio-sp radio-ytp">
+            <div class="radio-sp-head"><b>YouTube</b><span>${yc ? `${yc.channels.length} channels and ${yc.playlists.length} playlists from your account.` : 'Bring in the channels you subscribe to and your playlists. Uses your Google sign-in, read-only.'}</span></div>
+            ${yc ? `<form class="radio-search radio-yt-search" autocomplete="off"><div class="radio-add-row">
+                    <input type="search" id="radio-yt-input" placeholder="Search YouTube" aria-label="Search YouTube"><button type="submit" class="btn-sm">Search</button></div></form>
+                    <div id="radio-yt-results"></div>` : ''}
+            <div class="radio-sp-foot">
+                <button class="btn-sm ${yc ? 'btn-ghost' : 'radio-yt-connect'}" data-yt="sync">${yc ? 'Refresh my channels' : 'Connect YouTube'}</button>
+                ${yc ? '<button class="btn-sm btn-ghost" data-yt="forget">Remove</button>' : ''}
+            </div>
+            ${err}
+        </div>`;
+    }
+    function bindYouTubePanel(root) {
+        root.querySelectorAll('[data-yt]').forEach(b => b.addEventListener('click', async () => {
+            ytError = '';
+            if (b.dataset.yt === 'forget') { localStorage.removeItem(YT_CACHE_KEY); sessionStorage.removeItem(YT_TOKEN_KEY); return render(); }
+            b.disabled = true; b.textContent = 'Connecting…';
+            try { await syncYouTube(true); localStorage.setItem(DIAL_KEY, 'yt-new'); }
+            catch (e) { ytError = /popup|cancel/i.test(e.message || e.code || '') ? 'The Google window was closed before it finished.' : e.message; }
+            render();
+        }));
+        const form = root.querySelector('.radio-yt-search');
+        if (form) form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const q = document.getElementById('radio-yt-input').value.trim(), box = document.getElementById('radio-yt-results');
+            if (!q) return;
+            box.innerHTML = '<div class="radio-station-blurb">Searching…</div>';
+            try { showResults(box, await searchYouTube(q), 'YouTube search'); }
+            catch (err) { box.innerHTML = err.message === 'enable-api' ? `<div class="radio-add-msg"><a href="${YT_ENABLE_URL}" target="_blank" rel="noopener">Turn on "YouTube Data API v3"</a> for Hisab first.</div>` : `<div class="radio-add-msg">${esc(err.message)}</div>`; }
+        });
+    }
+    // Shared result list (Spotify and YouTube search).
+    function showResults(box, res, label) {
+        if (!res.length) { box.innerHTML = '<div class="radio-station-blurb">Nothing found.</div>'; return; }
+        box.innerHTML = `<div class="radio-results">${res.map((it, i) => `<div class="radio-result">
+            <div class="grow"><span class="radio-kind">${esc(KIND_LABEL[it.kind])}</span><div class="radio-card-title">${esc(it.title)}</div>
+            ${it.by ? `<div class="radio-card-by">${esc(it.by)}</div>` : ''}${it.note ? `<div class="radio-card-note">${esc(it.note)}</div>` : ''}</div>
+            <div class="radio-result-actions"><button class="btn-sm" data-rplay="${i}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play</button>
+            <button class="btn-sm btn-ghost" data-radd="${i}">+ My picks</button></div></div>`).join('')}</div>`;
+        box.querySelectorAll('[data-rplay]').forEach(b => b.addEventListener('click', () => {
+            deck.queue = res.map(x => ({ ...x, station: label })); deck.pos = +b.dataset.rplay;
+            deck.load(deck.queue[deck.pos], true);
+            document.querySelector('#tab-radio .radio-onair')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }));
+        box.querySelectorAll('[data-radd]').forEach(b => b.addEventListener('click', () => {
+            b.textContent = addToMine(res[+b.dataset.radd]) ? 'Added' : 'Already added'; b.disabled = true;
+        }));
+    }
+
     function spotifyPanelHtml() {
         if (!SP.connected()) {
             const cid = SP.clientId();
@@ -270,7 +394,7 @@
     function addToMine(it) {
         const mine = loadMine();
         if (mine.some(m => m.id === it.id)) return false;
-        mine.unshift({ kind: it.kind, id: it.id, title: it.title, by: it.by || '', note: it.note || '' });
+        mine.unshift({ kind: it.kind, id: it.id, vid: it.vid, list: it.list, title: it.title, by: it.by || '', note: it.note || '' });
         saveMine(mine);
         return true;
     }
@@ -293,7 +417,7 @@
                 return render();
             }
         }));
-        const form = root.querySelector('.radio-search');
+        const form = root.querySelector('.radio-search:not(.radio-yt-search)');
         if (!form) return;
         form.addEventListener('submit', async e => {
             e.preventDefault();
@@ -302,21 +426,7 @@
             if (!q) return;
             box.innerHTML = '<div class="radio-station-blurb">Searching…</div>';
             try {
-                const res = await searchSpotify(q);
-                if (!res.length) { box.innerHTML = '<div class="radio-station-blurb">Nothing found.</div>'; return; }
-                box.innerHTML = `<div class="radio-results">${res.map((it, i) => `<div class="radio-result">
-                    <div class="grow"><span class="radio-kind">${esc(KIND_LABEL[it.kind])}</span><div class="radio-card-title">${esc(it.title)}</div>
-                    ${it.by ? `<div class="radio-card-by">${esc(it.by)}</div>` : ''}${it.note ? `<div class="radio-card-note">${esc(it.note)}</div>` : ''}</div>
-                    <div class="radio-result-actions"><button class="btn-sm" data-rplay="${i}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play</button>
-                    <button class="btn-sm btn-ghost" data-radd="${i}">+ My picks</button></div></div>`).join('')}</div>`;
-                box.querySelectorAll('[data-rplay]').forEach(b => b.addEventListener('click', () => {
-                    deck.queue = res.map(x => ({ ...x, station: 'Search' })); deck.pos = +b.dataset.rplay;
-                    deck.load(deck.queue[deck.pos], true);
-                    document.querySelector('#tab-radio .radio-onair')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }));
-                box.querySelectorAll('[data-radd]').forEach(b => b.addEventListener('click', () => {
-                    b.textContent = addToMine(res[+b.dataset.radd]) ? 'Added' : 'Already added'; b.disabled = true;
-                }));
+                showResults(box, await searchSpotify(q), 'Search');
             } catch (err) { box.innerHTML = `<div class="radio-add-msg">${esc(err.message)}</div>`; }
         });
     }
@@ -503,6 +613,7 @@
                 </div>
                 <div class="radio-time" id="radio-time"></div>
             </div>
+            ${ytPanelHtml()}
             ${spotifyPanelHtml()}
             <div class="radio-dial" role="tablist" aria-label="Stations">
                 ${list.map(s => `<button role="tab" class="radio-freq ${s.id === dial ? 'active' : ''}" data-dial="${s.id}" aria-selected="${s.id === dial}">
@@ -536,6 +647,9 @@
         }
         deck.mount(deck.current || air, list);
         bindSpotifyPanel(root);
+        bindYouTubePanel(root);
+        const yc = ytCache();
+        if (yc && Date.now() - yc.at > 6 * 3600 * 1000) syncYouTube(false).then(render).catch(() => { }); // only with a still-valid token, never a popup
         if (SP.connected()) syncFollowing(false).then(() => { if (!readCache(FOLLOW_KEY) || list.length !== stations().length) render(); }).catch(e => { SP.lastError = e.message; });
         root.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => {
             const mine = loadMine(); mine.splice(+b.dataset.remove, 1); saveMine(mine); render();

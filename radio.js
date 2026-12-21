@@ -306,6 +306,14 @@
             return null;
         }).filter(Boolean);
     }
+    function googleErrorText(e) {
+        const code = (e && e.code) || '', msg = (e && e.message) || String(e);
+        if (code === 'auth/popup-blocked') return 'The browser blocked the Google pop-up. Allow pop-ups for this site and try again.';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'The Google window was closed before you allowed access. On "Google hasn\'t verified this app", press Advanced, then Go to hisab-1127d.';
+        if (code === 'auth/unauthorized-domain') return 'Google sign-in is not allowed on this address. Use hisab-tracker.vercel.app.';
+        if (code === 'auth/user-mismatch') return 'Pick the same Google account you are signed in to Hisab with.';
+        return (msg || 'Google sign-in failed') + (code && !msg.includes(code) ? ' (' + code + ')' : '');
+    }
     function ytPanelHtml() {
         const yc = ytCache();
         const err = ytError === 'enable-api'
@@ -329,7 +337,7 @@
             if (b.dataset.yt === 'forget') { localStorage.removeItem(YT_CACHE_KEY); sessionStorage.removeItem(YT_TOKEN_KEY); return render(); }
             b.disabled = true; b.textContent = 'Connecting…';
             try { await syncYouTube(true); localStorage.setItem(DIAL_KEY, 'yt-new'); }
-            catch (e) { ytError = /popup|cancel/i.test(e.message || e.code || '') ? 'The Google window was closed before it finished.' : e.message; }
+            catch (e) { ytError = googleErrorText(e); }
             render();
         }));
         const form = root.querySelector('.radio-yt-search');

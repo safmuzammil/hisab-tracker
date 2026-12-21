@@ -92,3 +92,5 @@ details.radio-sp[open] > summary b::after { content: " ▴"; }
 
 .radio-yt-connect { background: #e62117; color: #fff; border-color: transparent; font-weight: 700; }
 .radio-ytp .radio-sp-foot { justify-content: flex-start; }
+
+.radio-later.on { color: var(--gold); font-weight: 700; }

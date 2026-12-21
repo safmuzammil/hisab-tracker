@@ -88,6 +88,31 @@
         return { kind: 'youtube', id: vid || list, vid, list, music: host === 'music.youtube.com' };
     }
 
+    // "Saved for later": Hisab's own save button + a YouTube playlist named Later. Only the last 14 days show.
+    const LATER_KEY = 'hisab_radio_later', LATER_DAYS = 14, LATER_RE = /^(later|watch later|saved for later|save for later|hisab)$/i;
+    const laterCutoff = () => Date.now() - LATER_DAYS * 86400000;
+    function loadLater() {
+        let v = []; try { v = JSON.parse(localStorage.getItem(LATER_KEY) || '[]'); } catch (e) { }
+        if (!Array.isArray(v)) v = [];
+        const keep = v.filter(x => x && x.savedAt >= laterCutoff());
+        if (keep.length !== v.length) try { localStorage.setItem(LATER_KEY, JSON.stringify(keep)); } catch (e) { }
+        return keep;
+    }
+    function isLater(id) { return loadLater().some(x => x.id === id); }
+    function toggleLater(it) {
+        const v = loadLater(), i = v.findIndex(x => x.id === it.id);
+        if (i >= 0) v.splice(i, 1);
+        else v.unshift({ kind: it.kind, id: it.id, vid: it.vid, list: it.list, title: it.title, by: it.by || '', note: it.note || '', savedAt: Date.now() });
+        try { localStorage.setItem(LATER_KEY, JSON.stringify(v)); } catch (e) { }
+        return i < 0;
+    }
+    function laterItems() {
+        const own = loadLater().map(x => ({ ...x, note: 'Saved ' + new Date(x.savedAt).toISOString().slice(0, 10) + ' in Hisab' }));
+        const yc = ytCache();
+        const fromYT = ((yc && yc.later) || []).filter(x => Date.parse(x.addedAt) >= laterCutoff() && !own.some(o => o.id === x.id));
+        return [...own, ...fromYT].sort((a, b) => (Date.parse(b.addedAt) || b.savedAt || 0) - (Date.parse(a.addedAt) || a.savedAt || 0));
+    }
+
     function stations() {
         const mine = loadMine();
         const list = STATIONS.slice();
@@ -95,8 +120,9 @@
         if (yc) {
             if (yc.playlists.length) list.unshift({ id: 'yt-lists', name: 'My YouTube playlists', freq: '99.9', blurb: 'Your playlists on YouTube.', items: yc.playlists });
             if (yc.channels.length) list.unshift({ id: 'yt-channels', name: 'My channels', freq: '99.5', blurb: 'Channels you subscribe to on YouTube. Each plays its latest uploads.', items: yc.channels });
-            if (yc.fresh.length) list.unshift({ id: 'yt-new', name: 'New on YouTube', freq: '99.1', blurb: 'Latest videos from the channels you subscribe to.', items: yc.fresh });
         }
+        const later = laterItems();
+        list.unshift({ id: 'later', name: 'Saved for later', freq: '98.7', blurb: later.length ? `What you saved in the last ${LATER_DAYS} days. Older items drop off by themselves.` : `Nothing saved in the last ${LATER_DAYS} days. Tap "Save for later" on anything here, or save videos to a YouTube playlist named "Later".`, items: later });
         const fol = readCache(FOLLOW_KEY), fresh = readCache(NEW_KEY);
         if (fol && fol.items.length) list.unshift({ id: 'following', name: 'Following', freq: '106.2', blurb: 'The shows you follow on Spotify.', items: fol.items });
         if (fresh && fresh.items.length) list.unshift({ id: 'new', name: 'New from your shows', freq: '107.8', blurb: 'Latest episodes from the shows you follow on Spotify.', items: fresh.items });
@@ -143,6 +169,7 @@
             <div class="radio-card-actions">
                 <button class="btn-sm radio-play" data-play="${idx}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play here</button>
                 <a class="btn-sm btn-ghost" href="${openUrl(it)}" target="_blank" rel="noopener">Open in ${it.kind === 'youtube' ? 'YouTube' : 'Spotify'}</a>
+                ${it.addedAt ? '' : `<button class="btn-sm btn-ghost radio-later ${isLater(it.id) ? 'on' : ''}" data-later="${idx}">${isLater(it.id) ? '✓ Saved' : '+ Save for later'}</button>`}
             </div>
         </div>`;
     }
@@ -304,7 +331,17 @@
             } catch (e) { /* skip one channel */ }
         }));
         fresh.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        localStorage.setItem(YT_CACHE_KEY, JSON.stringify({ at: Date.now(), playlists, channels, fresh: fresh.slice(0, 40) }));
+        const later = [];
+        for (const pl of lists.filter(p => LATER_RE.test((p.snippet.title || '').trim()))) {
+            try {
+                const items = await ytAll('playlistItems?part=snippet&maxResults=50&playlistId=' + pl.id, 200, false);
+                items.forEach(v => {
+                    const vid = v.snippet.resourceId?.videoId; if (!vid) return;
+                    later.push({ kind: 'youtube', id: vid, vid, list: '', title: v.snippet.title, by: v.snippet.videoOwnerChannelTitle || '', note: 'Added ' + (v.snippet.publishedAt || '').slice(0, 10) + ' to "' + pl.snippet.title + '"', addedAt: v.snippet.publishedAt || '' });
+                });
+            } catch (e) { /* skip */ }
+        }
+        localStorage.setItem(YT_CACHE_KEY, JSON.stringify({ at: Date.now(), playlists, channels, fresh: fresh.slice(0, 40), later }));
     }
     async function searchYouTube(q) {
         const j = await ytApi('search?' + new URLSearchParams({ part: 'snippet', q, maxResults: '10', type: 'video,playlist,channel', safeSearch: 'moderate' }), true);
@@ -346,7 +383,7 @@
             ytError = '';
             if (b.dataset.yt === 'forget') { localStorage.removeItem(YT_CACHE_KEY); sessionStorage.removeItem(YT_TOKEN_KEY); return render(); }
             b.disabled = true; b.textContent = 'Connecting…';
-            try { await syncYouTube(true); localStorage.setItem(DIAL_KEY, 'yt-new'); }
+            try { await syncYouTube(true); localStorage.setItem(DIAL_KEY, 'later'); }
             catch (e) { ytError = googleErrorText(e); }
             render();
         }));
@@ -367,14 +404,14 @@
             <div class="grow"><span class="radio-kind">${esc(KIND_LABEL[it.kind])}</span><div class="radio-card-title">${esc(it.title)}</div>
             ${it.by ? `<div class="radio-card-by">${esc(it.by)}</div>` : ''}${it.note ? `<div class="radio-card-note">${esc(it.note)}</div>` : ''}</div>
             <div class="radio-result-actions"><button class="btn-sm" data-rplay="${i}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play</button>
-            <button class="btn-sm btn-ghost" data-radd="${i}">+ My picks</button></div></div>`).join('')}</div>`;
+            <button class="btn-sm btn-ghost" data-rlater="${i}">${isLater(it.id) ? '✓ Saved' : '+ Save for later'}</button></div></div>`).join('')}</div>`;
         box.querySelectorAll('[data-rplay]').forEach(b => b.addEventListener('click', () => {
             deck.queue = res.map(x => ({ ...x, station: label })); deck.pos = +b.dataset.rplay;
             deck.load(deck.queue[deck.pos], true);
             document.querySelector('#tab-radio .radio-onair')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }));
-        box.querySelectorAll('[data-radd]').forEach(b => b.addEventListener('click', () => {
-            b.textContent = addToMine(res[+b.dataset.radd]) ? 'Added' : 'Already added'; b.disabled = true;
+        box.querySelectorAll('[data-rlater]').forEach(b => b.addEventListener('click', () => {
+            b.textContent = toggleLater(res[+b.dataset.rlater]) ? '✓ Saved' : '+ Save for later';
         }));
     }
 
@@ -669,6 +706,11 @@
         const yc = ytCache();
         if (yc && Date.now() - yc.at > 6 * 3600 * 1000) syncYouTube(false).then(render).catch(() => { }); // only with a still-valid token, never a popup
         if (SP.connected()) syncFollowing(false).then(() => { if (!readCache(FOLLOW_KEY) || list.length !== stations().length) render(); }).catch(e => { SP.lastError = e.message; });
+        root.querySelectorAll('[data-later]').forEach(b => b.addEventListener('click', () => {
+            const on = toggleLater(st.items[+b.dataset.later]);
+            if (st.id === 'later') return render();
+            b.textContent = on ? '✓ Saved' : '+ Save for later'; b.classList.toggle('on', on);
+        }));
         root.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => {
             const mine = loadMine(); mine.splice(+b.dataset.remove, 1); saveMine(mine); render();
         }));

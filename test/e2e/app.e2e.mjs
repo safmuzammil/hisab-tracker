@@ -78,8 +78,10 @@ console.log('e2e:');
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
     for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal']) {
-        await page.evaluate(t => switchTab(t), t); await page.clock.runFor(500);
-        assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), t), t + ' did not open');
+        await page.evaluate(t => { if (t === 'tasks') setTaskFilter('all'); switchTab(t); }, t); await page.clock.runFor(500);
+        const want = t === 'bad-habits' ? 'tasks' : t; // Habits now live inside Tasks
+        assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), want), t + ' did not open');
+        if (t === 'bad-habits') assert.ok(await page.evaluate(() => document.getElementById('tab-tasks').classList.contains('show-habits') && getComputedStyle(document.getElementById('good-habit-list-container')).display !== 'none' && getComputedStyle(document.getElementById('task-list-container')).display === 'none'), 'habits shown inside Tasks');
     }
     for (const v of ['quran', 'editorials', 'library', 'tracker', 'world', 'notes']) { await page.evaluate(v => setReadView(v), v); await page.clock.runFor(300); }
     for (const v of ['sudoku', 'review', 'crossword']) { await page.evaluate(v => setPlayView(v), v); await page.clock.runFor(300); }
@@ -382,15 +384,24 @@ await check('Play: the news crossword loads, takes typing, files revealed answer
     }
     assert.ok(!(await page.evaluate(() => __t.rd().play['c:2026-12-20'])), 'not done yet');
     await tap(`.cw-clue[data-e="${list.at(-1)}"]`);
+    // With no points, help can't be bought.
+    await tap('.cw-tools [data-act="word"]'); await page.clock.runFor(400);
+    assert.ok(!(await page.evaluate(() => __t.rd().play['c:2026-12-20'])), 'no points, no reveal');
+    // An extra clue (5) and the word (30) bought from 145 points.
+    await page.evaluate(() => { __t.rd().play['c:2026-12-13'] = { done: 1, n: 10, rev: 0, t: 300, pts: 145 }; renderPlay(); }); await page.clock.runFor(300);
+    await tap('.cw-tools [data-act="clue"]'); await page.clock.runFor(200);
+    assert.match(await page.innerText('.cw-bar-clue'), /Extra clue:/);
     await tap('.cw-tools [data-act="word"]'); await page.clock.runFor(400);
     const rec = await page.evaluate(() => __t.rd().play['c:2026-12-20']);
-    assert.ok(rec && rec.done && rec.rev === 1, JSON.stringify(rec));
+    assert.ok(rec && rec.done && rec.rev === 1 && rec.cl === 1, JSON.stringify(rec));
+    const spent = await page.evaluate(() => Object.entries(__t.rd().play).filter(([k]) => k.startsWith('h:')).map(([, v]) => v.pts).sort());
+    assert.deepEqual(spent, [30, 5]);
     assert.match(await page.innerText('#cw-body'), /Read the story/);
     assert.ok(await page.$('.cw-modes [data-mode="recap"]'), 'Sunday recap offered');
     await tap('.cw-modes [data-mode="recap"]'); await page.clock.runFor(200);
     assert.match(await page.innerText('#cw-body'), /This week in the news/);
     await page.evaluate(() => setPlayView('review')); await page.clock.runFor(200);
-    assert.equal(await page.$$eval('.review-item', x => x.length), 1);
+    assert.equal(await page.$$eval('.review-item', x => x.length), 1, await page.evaluate(() => JSON.stringify(Object.keys(__t.rd().play)) + document.getElementById('review-body').innerText.slice(0, 200)));
     await tap('.review-item .review-done'); await page.clock.runFor(200);
     assert.equal(await page.$$eval('.review-item', x => x.length), 0);
     noErrors(errors); await ctx.close();
@@ -421,6 +432,51 @@ await check('Play: True or False runs 60 seconds; points, levels, shield, stats 
     assert.ok(await page.$('.badge.got'), 'some badges earned'); assert.ok(await page.$('.badge.locked'), 'locked badges shown');
     const streak = await page.evaluate(() => [...document.querySelectorAll('.mind-chip b')].map(b => b.textContent));
     assert.equal(streak[0], '2', 'crossword streak kept by the shield over Monday: ' + streak);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Play: wrong Sudoku digits, the Sunday weekly quiz, the daily combo, mystery box, weekly race, double points', async () => {
+    const at = new Date(2026, 11, 27, 10, 0); // Sunday
+    const C = await import('../../lib/crossword.js');
+    const S = await import('../../lib/sudoku.js');
+    const ents = [['Repo rate', 'india'], ['Ukraine', 'world'], ['Gaganyaan', 'india'], ['Netanyahu', 'world'], ['Tariffs', 'world'], ['Assam', 'india']].map(([a, sc]) => ({ answer: C.normAnswer(a), enumr: C.enumOf(a), clue: 'Clue ' + a, scope: sc, topic: 'Economy', link: 'https://www.thehindu.com/x.ece' }));
+    const puzzle = C.buildPuzzle(ents, '2026-12-27');
+    const weekly = C.buildBigQuiz([{ date: '2026-12-22', puzzle }], 8, 'w');
+    const { ctx, page, errors } = await openApp({ at, hash: '#dashboard' });
+    await ctx.route('**/api/crossword**', r => r.fulfill({ json: { ok: true, date: '2026-12-27', today: '2026-12-27', made: 'gemini', keySet: true, puzzle, tf: [], weekly } }));
+    await page.evaluate(() => { __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }); switchTab('play'); setPlayView('sudoku'); }); await page.clock.runFor(1500);
+    // a wrong number turns red at once and is counted
+    const sd = S.dailySudoku('2026-12-27');
+    const i = sd.puzzle.findIndex(v => !v), wrong = sd.solution[i] % 9 + 1;
+    await page.evaluate(([i, d]) => { document.querySelector(`#sd-grid [data-i="${i}"]`).click(); document.querySelector(`.sd-pad [data-d="${d}"]`).click(); }, [i, wrong]); await page.clock.runFor(200);
+    assert.ok(await page.$eval(`#sd-grid [data-i="${i}"]`, el => el.classList.contains('bad')), 'wrong digit red');
+    assert.match(await page.innerText('#sd-body'), /1 mistake \(−5\)/);
+    // Sunday: the quiz pill and banner show; play it through
+    assert.ok(await page.$eval('#pview-quiz-pill', b => !b.hidden), 'quiz pill shown');
+    await page.evaluate(() => setPlayView('quiz')); await page.clock.runFor(300);
+    for (let k = 0; k < weekly.length; k++) {
+        await page.evaluate(a => document.querySelector(`.bq-opt[data-o="${a}"]`).click(), weekly[k].a); await page.clock.runFor(50);
+        await page.evaluate(() => document.querySelector('.bq-next').click()); await page.clock.runFor(50);
+    }
+    const w = await page.evaluate(() => __t.rd().play['w:2026-12-27']);
+    assert.ok(w && w.done && w.c === weekly.length && w.pts === weekly.length * 10 + 30 + 20, JSON.stringify(w));
+    // combo: all three daily games done → +25 in the total
+    const before = await page.evaluate(() => playTotalPts());
+    await page.evaluate(() => { const p = __t.rd().play; p['c:2026-12-27'] = { done: 1, pts: 100 }; p['s:2026-12-27'] = { done: 1, pts: 60 }; p['t:2026-12-27'] = { done: 1, pts: 50 }; });
+    assert.equal(await page.evaluate(() => playTotalPts()), before + 100 + 60 + 50 + 25);
+    // the combo unlocks the mystery box (10–60, fixed for the day)
+    await page.evaluate(() => renderPlay()); await page.clock.runFor(200);
+    await page.$eval('.box-banner', b => b.click()); await page.clock.runFor(200);
+    const box = await page.evaluate(() => __t.rd().play['k:2026-12-27']);
+    assert.ok(box && box.done && box.pts >= 10 && box.pts <= 60, JSON.stringify(box));
+    assert.ok(!(await page.$('.box-banner')), 'box opened once');
+    // weekly race: a past best week of 300; this week is already past it → +50 once
+    await page.evaluate(() => { __t.rd().play['c:2026-12-08'] = { done: 1, pts: 300 }; playAfterResult(); }); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => __t.rd().play['y:2026-12-21']?.pts), 50);
+    assert.match(await page.innerText('#play-streaks'), /Best week beaten/);
+    // the day's double-points answer is marked
+    await page.evaluate(() => setPlayView('crossword')); await page.clock.runFor(300);
+    assert.equal(await page.$$eval('.cw-clue .cw-x2', x => x.length), 1);
     noErrors(errors); await ctx.close();
 });
 

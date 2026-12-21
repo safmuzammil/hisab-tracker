@@ -173,3 +173,20 @@ const sun = await makePuzzle(db, '2026-12-20', now);
 assert.ok(sun.recap && sun.recap.entries.length >= 5, 'Sunday recap made'); checkGrid(sun.recap);
 assert.ok(sun.recap.entries.every(e => e.day), 'recap answers remember their day');
 console.log('crossword api OK; recap answers:', sun.recap.entries.length);
+
+// Sunday weekly quiz and month-end quiz, built from stored days.
+{
+    const { withBigQuiz } = await import('../api/crossword.js');
+    store.clear();
+    const days = Array.from({ length: 31 }, (_, k) => C.shiftDay('2026-12-01', k));
+    days.forEach((day, k) => store.set(day, { date: day, puzzle: C.buildPuzzle(sample.slice(k % 6, (k % 6) + 6), day), tf: [{ s: 'Statement ' + day, a: k % 2 === 0, why: 'w', topic: 'Economy', scope: 'india' }] }));
+    const sunDoc = await withBigQuiz(db, null, store.get('2026-12-27'), '2026-12-27');
+    assert.ok(sunDoc.weekly.length >= 8 && sunDoc.weekly.length <= 15, 'weekly quiz ' + sunDoc.weekly.length);
+    for (const q of sunDoc.weekly) { assert.ok(q.opts.length === 4 || q.opts.length === 2); assert.ok(q.a >= 0 && q.a < q.opts.length); assert.equal(new Set(q.opts).size, q.opts.length, 'options differ'); assert.ok(q.day >= '2026-12-21' && q.day <= '2026-12-27'); }
+    assert.ok(!sunDoc.monthly, 'no month quiz on a normal Sunday');
+    const endDoc = await withBigQuiz(db, null, store.get('2026-12-31'), '2026-12-31');
+    assert.ok(endDoc.monthly.length >= 15 && endDoc.monthly.length <= 40, 'month quiz ' + endDoc.monthly.length); assert.ok(!endDoc.weekly);
+    const mon = await withBigQuiz(db, null, store.get('2026-12-21'), '2026-12-21'); assert.ok(!mon.weekly && !mon.monthly);
+    assert.equal(C.answerText({ answer: 'REPORATE', enumr: '4,4' }), 'Repo Rate');
+    console.log('big quiz OK: weekly', sunDoc.weekly.length, 'monthly', endDoc.monthly.length);
+}

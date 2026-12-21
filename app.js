@@ -3,8 +3,11 @@ let currentTaskFilter = 'all';
 function setTaskFilter(filterType, element) {
     currentTaskFilter = filterType;
     document.querySelectorAll('#task-filter-slider .filter-pill').forEach(btn => btn.classList.remove('active'));
-    if (element) element.classList.add('active');
-    renderTasks();
+    if (!element && filterType === 'habits') element = document.getElementById('task-pill-habits');
+    if (element) { element.classList.add('active'); try { element.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { } }
+    // Habits live inside Tasks: the Habits pill swaps the task list for the habit trackers.
+    document.getElementById('tab-tasks')?.classList.toggle('show-habits', filterType === 'habits');
+    if (filterType === 'habits') renderHabits(); else renderTasks();
 }
 window.setTaskFilter = setTaskFilter;
 
@@ -3173,7 +3176,10 @@ function undoHabitDayLog(habitId, kind, dateKey) {
     openHabit30DayModal(habitId, kind, dateKey);
 }
 
-function renderHabits() { renderGoodHabits(); renderBadHabits(); }
+function renderHabits() {
+    renderGoodHabits(); renderBadHabits();
+    const el = document.getElementById('filter-habits-count'); if (el) el.innerText = (goodHabits.length + badHabits.length) || '';
+}
 
 // ==========================================
 // DEEN TAB DIRECT LOGGING & RENDERING
@@ -6810,6 +6816,8 @@ function triggerHaptic(ms = 12) {
 function switchTab(tabName, element, fromPopState = false) {
     // Editorials now live inside Read.
     let readView = null;
+    // Habits now live inside Tasks (Habits pill).
+    if (tabName === 'bad-habits') { tabName = 'tasks'; setTimeout(() => setTaskFilter('habits'), 0); }
     if (tabName === 'editorials') { tabName = 'read'; readView = 'editorials'; localStorage.setItem('hisab_read_view', 'editorials'); }
     const targetTab = document.getElementById(`tab-${tabName}`);
     if (!targetTab) return;
@@ -13292,7 +13300,7 @@ function playLeftToday() { const rec = playRec(), d = playToday(); return ['s', 
 function playReviewItems() { return Object.entries(playRec()).filter(([k, v]) => k.startsWith('m:') && v && !v.gone).map(([k, v]) => ({ key: k, ...v })).sort((a, b) => (b.at || 0) - (a.at || 0)); }
 
 function setPlayView(v) {
-    if (!['crossword', 'sudoku', 'tf', 'stats', 'review'].includes(v)) v = 'crossword';
+    if (!['crossword', 'sudoku', 'tf', 'quiz', 'stats', 'review'].includes(v)) v = 'crossword';
     playView = v; localStorage.setItem('hisab_play_view', v);
     document.querySelectorAll('#play-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.pview === v));
     document.querySelectorAll('.play-view').forEach(x => x.classList.toggle('active', x.dataset.pview === v));
@@ -13307,6 +13315,7 @@ function renderPlay() {
     if (playView === 'sudoku') renderSudoku();
     else if (playView === 'review') renderPlayReview();
     else if (playView === 'stats') renderPlayStats();
+    else if (playView === 'quiz') { if (currentUser && (!cwData || Date.now() - cwFetchedAt > 120e3) && !cwLoading) loadCrossword(); renderBigQuiz(); }
     else if (playView === 'tf') { if (currentUser && (!cwData || Date.now() - cwFetchedAt > 120e3) && !cwLoading) loadCrossword(); renderTrueFalse(); }
     else if (cwData && currentUser && Date.now() - cwFetchedAt > 120e3) loadCrossword();
     else renderCrossword();
@@ -13357,13 +13366,13 @@ function renderSudoku() {
     let cells = '';
     for (let i = 0; i < 81; i++) {
         const v = st.g[i], given = !!p.puzzle[i], r = Math.floor(i / 9), c = i % 9;
-        const cls = ['sd-cell', given ? 'given' : 'mine', i === sdSel ? 'sel' : '', peers.has(i) ? 'peer' : '', v && v === selV && i !== sdSel ? 'same' : '', bad.has(i) && !given ? 'bad' : '', c % 3 === 2 && c < 8 ? 'br' : '', r % 3 === 2 && r < 8 ? 'bb' : ''].filter(Boolean).join(' ');
+        const cls = ['sd-cell', given ? 'given' : 'mine', i === sdSel ? 'sel' : '', peers.has(i) ? 'peer' : '', v && v === selV && i !== sdSel ? 'same' : '', (bad.has(i) || st.bad?.[i]) && !given ? 'bad' : '', c % 3 === 2 && c < 8 ? 'br' : '', r % 3 === 2 && r < 8 ? 'bb' : ''].filter(Boolean).join(' ');
         const notes = !v && st.n[i] && st.n[i].length ? `<span class="sd-notes">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<i>${st.n[i].includes(d) ? d : ''}</i>`).join('')}</span>` : '';
         cells += `<button type="button" class="${cls}" data-i="${i}" aria-label="Row ${r + 1} column ${c + 1}${v ? ', ' + v : ', empty'}">${v || notes}</button>`;
     }
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     host.innerHTML = `
-        <div class="play-head"><div><b>${escapeHTML(p.level)}</b> <span class="muted">· ${days[p.dow]}'s puzzle · ${p.clues} given</span></div><div class="play-time" id="sd-time">${playFmtTime(st.t)}</div></div>
+        <div class="play-head"><div><b>${escapeHTML(p.level)}</b> <span class="muted">· ${days[p.dow]}'s puzzle · ${p.clues} given</span>${st.mis ? ` <span class="sd-mis">· ${st.mis} mistake${st.mis > 1 ? 's' : ''} (−${st.mis * SD_MISTAKE})</span>` : ''}</div><div class="play-time" id="sd-time">${playFmtTime(st.t)}</div></div>
         ${st.done ? `<div class="play-done">${sealIcon()}<div><b>Solved in ${playFmtTime(st.t)}</b><span>${st.hints ? `${st.hints} hint${st.hints > 1 ? 's' : ''} used · ` : ''}A new puzzle comes at midnight. ${p.dow === 6 ? 'Tomorrow is the hardest of the week.' : p.dow === 0 ? 'Tomorrow the week starts again at Medium.' : 'Tomorrow is a little harder.'}</span></div></div>` : ''}
         <div class="sd-grid" id="sd-grid">${cells}</div>
         ${st.done ? '' : `
@@ -13371,10 +13380,10 @@ function renderSudoku() {
             <button type="button" data-act="undo" ${st.hist.length ? '' : 'disabled'}>Undo</button>
             <button type="button" data-act="erase">Erase</button>
             <button type="button" data-act="notes" class="${sdNotes ? 'on' : ''}" aria-pressed="${sdNotes}">Notes ${sdNotes ? 'on' : 'off'}</button>
-            <button type="button" data-act="hint">Hint</button>
+            <button type="button" data-act="hint" ${playBalance() < SD_HINT_COST ? 'class="poor"' : ''}>Hint <small>${SD_HINT_COST} pts</small></button>
         </div>
         <div class="sd-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button type="button" data-d="${d}" ${counts[d] >= 9 ? 'class="full"' : ''}>${d}<small>${9 - counts[d] > 0 ? 9 - counts[d] : ''}</small></button>`).join('')}</div>
-        <div class="field-hint" style="margin-top:8px;">Red means a number clashes with another in its row, column or box. On a computer you can type numbers, move with the arrow keys and press N for notes.</div>`}`;
+        <div class="field-hint" style="margin-top:8px;">A wrong number turns red straight away and takes ${SD_MISTAKE} points off this Sudoku. A hint costs ${SD_HINT_COST} of your points. On a computer you can type numbers, move with the arrow keys and press N for notes.</div>`}`;
     host.querySelector('#sd-grid').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { sdSel = +b.dataset.i; renderSudoku(); } };
     host.querySelectorAll('.sd-pad [data-d]').forEach(b => b.onclick = () => sdInput(+b.dataset.d));
     host.querySelectorAll('.sd-tools [data-act]').forEach(b => b.onclick = () => sdAct(b.dataset.act));
@@ -13389,6 +13398,11 @@ function sdInput(d) {
         const n = new Set(st.n[i] || []); n.has(d) ? n.delete(d) : n.add(d); st.n[i] = [...n].sort();
     } else {
         st.g[i] = st.g[i] === d ? 0 : d;
+        if (st.bad) delete st.bad[i];
+        if (st.g[i] && st.g[i] !== p.solution[i]) { // checked at once: red, and it costs this Sudoku points
+            st.bad = st.bad || {}; st.bad[i] = 1; st.mis = (st.mis || 0) + 1;
+            triggerHaptic([20, 40, 20]); showToast(`Wrong number · −${SD_MISTAKE} points`, '✗');
+        }
         if (st.g[i]) { delete st.n[i]; Sudoku.PEERS[i].forEach(j => { if (st.n[j]) st.n[j] = st.n[j].filter(x => x !== d); }); }
     }
     triggerHaptic(6);
@@ -13400,12 +13414,15 @@ function sdAct(a) {
     const p = sdPuzzle(), st = sdState();
     if (st.done) return;
     if (a === 'notes') { sdNotes = !sdNotes; return renderSudoku(); }
-    if (a === 'undo') { const h = st.hist.pop(); if (h) { st.g[h.i] = h.v; st.n[h.i] = h.n; sdSel = h.i; } }
-    if (a === 'erase' && sdSel >= 0 && !p.puzzle[sdSel]) { st.hist.push({ i: sdSel, v: st.g[sdSel], n: (st.n[sdSel] || []).slice() }); st.g[sdSel] = 0; delete st.n[sdSel]; }
+    if (a === 'undo') { const h = st.hist.pop(); if (h) { st.g[h.i] = h.v; st.n[h.i] = h.n; sdSel = h.i; if (st.bad) { if (h.v && h.v !== p.solution[h.i]) st.bad[h.i] = 1; else delete st.bad[h.i]; } } }
+    if (a === 'erase' && sdSel >= 0 && !p.puzzle[sdSel]) { st.hist.push({ i: sdSel, v: st.g[sdSel], n: (st.n[sdSel] || []).slice() }); st.g[sdSel] = 0; delete st.n[sdSel]; if (st.bad) delete st.bad[sdSel]; }
     if (a === 'hint') {
         let i = sdSel >= 0 && !p.puzzle[sdSel] && st.g[sdSel] !== p.solution[sdSel] ? sdSel : -1;
         if (i < 0) { const wrong = st.g.findIndex((v, k) => v && v !== p.solution[k]); i = wrong >= 0 ? wrong : st.g.findIndex(v => !v); }
-        if (i >= 0) { st.hist.push({ i, v: st.g[i], n: (st.n[i] || []).slice() }); st.g[i] = p.solution[i]; delete st.n[i]; st.hints = (st.hints || 0) + 1; sdSel = i; }
+        if (i >= 0) {
+            if (!playSpend(SD_HINT_COST, 'A Sudoku hint')) return renderSudoku();
+            st.hist.push({ i, v: st.g[i], n: (st.n[i] || []).slice() }); st.g[i] = p.solution[i]; delete st.n[i]; if (st.bad) delete st.bad[i]; st.hints = (st.hints || 0) + 1; sdSel = i;
+        }
     }
     sdSave(st);
     if (Sudoku.isSolved(st.g, p.solution)) sdFinish(st);
@@ -13414,13 +13431,13 @@ function sdAct(a) {
 function sdFinish(st) {
     const p = sdPuzzle();
     st.done = true; sdSave(st);
-    const v = { done: 1, lvl: p.level, t: st.t || 0, h: st.hints || 0, at: Date.now() };
-    v.pts = playPts('s:' + p.date, v);
+    const v = { done: 1, lvl: p.level, t: st.t || 0, h: st.hints || 0, mis: st.mis || 0, at: Date.now() };
+    v.pts = playPts('s:' + p.date, v, true);
     playRec()['s:' + p.date] = v;
     saveData();
     sealBurst('gain');
     showToast(`Sudoku solved in ${playFmtTime(st.t)} · +${v.pts} points`, '✓');
-    playAfterResult();
+    playAfterResult('s');
 }
 document.addEventListener('keydown', e => {
     if (!playActive() || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
@@ -13497,6 +13514,8 @@ async function loadCrossword(force = false) {
     cwLoading = false;
     if (playActive() && playView === 'crossword') renderCrossword();
     if (playActive() && playView === 'tf') renderTrueFalse();
+    if (playActive() && playView === 'quiz') renderBigQuiz();
+    playQuizPill();
 }
 
 function renderCrossword() {
@@ -13531,15 +13550,17 @@ function renderCrossword() {
     const clueRow = (e, i) => {
         const ok = cwEntrySolved(e, st);
         return `<li class="cw-clue ${i === cwSel.e ? 'cur' : ''} ${ok ? 'ok' : ''}" data-e="${i}">
-            <span class="n">${e.num}</span>
+            <span class="n">${e.num}${cwMode !== 'recap' && i === cwPowerIdx(p) ? '<i class="cw-x2" title="Double points">×2</i>' : ''}</span>
             <span class="t">${escapeHTML(e.clue)} <span class="muted">(${escapeHTML(e.enumr || String(e.answer.length))})</span>
                 <small class="cw-tags"><em class="${e.scope === 'india' ? 'in' : 'wo'}">${e.scope === 'india' ? 'India' : 'World'}</em>${e.topic ? ` · ${escapeHTML(e.topic)}` : ''}${e.day && cwMode === 'recap' ? ` · ${escapeHTML(edFmtDay(e.day).split(',')[0])}` : ''}</small>
                 ${ok ? `<span class="cw-explain">${e.explain && !/___/.test(e.clue) ? escapeHTML(e.explain) + ' ' : ''}${e.link ? `<a href="${escapeHTML(e.link)}" target="_blank" rel="noopener noreferrer">Read the story${e.source ? ' · ' + escapeHTML(e.source) : ''} ↗</a>` : ''}</span>` : ''}
             </span></li>`;
     };
     const across = p.entries.map((e, i) => [e, i]).filter(([e]) => e.dir === 'across'), down = p.entries.map((e, i) => [e, i]).filter(([e]) => e.dir === 'down');
-    const isSunday = !!cwData.recap;
+    const isSunday = !!cwData.recap && !cwData.weekly?.length;
     const curOk = cwEntrySolved(cur, st);
+    const bal = playBalance();
+    const curHint = (st.clues || []).includes(cwSel.e) && !curOk ? cwHintText(cur) : '';
     host.innerHTML = `
         ${isSunday ? `<div class="cw-modes"><button type="button" class="filter-pill ${cwMode === 'daily' ? 'active' : ''}" data-mode="daily">Today’s crossword</button><button type="button" class="filter-pill ${cwMode === 'recap' ? 'active' : ''}" data-mode="recap">Week recap${playRec()['r:' + cwData.date]?.done ? ' ✓' : ''}</button></div>` : ''}
         <div class="play-head"><div><b>${cwMode === 'recap' ? 'This week in the news' : 'Today in the news'}</b> <span class="muted">· ${solvedN}/${p.entries.length} answers</span></div><div class="play-time" id="cw-time">${playFmtTime(st.t)}</div></div>
@@ -13549,18 +13570,21 @@ function renderCrossword() {
         <div class="cw-dock">
         <div class="cw-bar">
             <button type="button" class="cw-nav" data-nav="-1" aria-label="Previous clue">‹</button>
-            <div class="cw-bar-clue"><b>${cur.num} ${cur.dir === 'across' ? 'Across' : 'Down'}</b> ${escapeHTML(cur.clue)} <span class="muted">(${escapeHTML(cur.enumr || String(cur.answer.length))})</span>
+            <div class="cw-bar-clue">${cwMode !== 'recap' && cwSel.e === cwPowerIdx(p) ? '<i class="cw-x2">×2 double points</i> ' : ''}<b>${cur.num} ${cur.dir === 'across' ? 'Across' : 'Down'}</b> ${escapeHTML(cur.clue)} <span class="muted">(${escapeHTML(cur.enumr || String(cur.answer.length))})</span>
+                ${curHint ? `<span class="cw-hint">Extra clue: ${escapeHTML(curHint)}</span>` : ''}
                 ${curOk && cur.link ? `<a class="cw-bar-link" href="${escapeHTML(cur.link)}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''}</div>
             <button type="button" class="cw-nav" data-nav="1" aria-label="Next clue">›</button>
         </div>
         <div class="cw-kb">${PLAY_KEYS_ROWS.map((row, k) => `<div>${row.split('').map(ch => `<button type="button" data-k="${ch}">${ch}</button>`).join('')}${k === 2 ? '<button type="button" data-k="" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>
         </div>
         <div class="cw-tools">
-            <button type="button" data-act="check">Check</button>
-            <button type="button" data-act="letter">Reveal letter</button>
-            <button type="button" data-act="word">Reveal word</button>
+            <button type="button" data-act="check">Check <small>free</small></button>
+            <button type="button" data-act="clue" ${bal < CW_COST.clue ? 'class="poor"' : ''}>Extra clue <small>${CW_COST.clue} pts</small></button>
+            <button type="button" data-act="letter" ${bal < CW_COST.letter ? 'class="poor"' : ''}>Reveal letter <small>${CW_COST.letter} pts</small></button>
+            <button type="button" data-act="word" ${bal < CW_COST.word ? 'class="poor"' : ''}>Reveal word <small>${CW_COST.word} pts</small></button>
             <button type="button" data-act="all">Give up</button>
-        </div>`}
+        </div>
+        <div class="field-hint">You have <b>${bal}</b> points to spend on help. Finishing with no help at all earns the no-hints bonus.</div>`}
         <div class="cw-clues">
             <div><h4>Across</h4><ol>${across.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
             <div><h4>Down</h4><ol>${down.map(([e, i]) => clueRow(e, i)).join('')}</ol></div>
@@ -13642,8 +13666,21 @@ function cwAct(a) {
         for (const [k, v] of Object.entries(st.fill)) { const [r, c] = k.split(',').map(Number); if (g[r]?.[c] && v !== g[r][c].letter) { st.wrong[k] = 1; wrong++; } }
         showToast(wrong ? `${wrong} letter${wrong > 1 ? 's are' : ' is'} wrong (in red)` : 'Everything so far is right', wrong ? '✗' : '✓');
     }
-    if (a === 'letter') reveal(cwSel.r, cwSel.c);
-    if (a === 'word') cwCells(p.entries[cwSel.e]).forEach(([r, c]) => reveal(r, c));
+    if (a === 'clue') {
+        st.clues = st.clues || [];
+        if (cwEntrySolved(p.entries[cwSel.e], st)) { showToast('That word is already solved', '✓'); return; }
+        if (!st.clues.includes(cwSel.e)) { if (!playSpend(CW_COST.clue, 'An extra clue')) return renderCrossword(); st.clues.push(cwSel.e); }
+    }
+    if (a === 'letter') {
+        if (st.fill[cwSel.r + ',' + cwSel.c] === g[cwSel.r][cwSel.c].letter) { showToast('That letter is already right', '✓'); return; }
+        if (!playSpend(CW_COST.letter, 'Revealing a letter')) return renderCrossword();
+        reveal(cwSel.r, cwSel.c);
+    }
+    if (a === 'word') {
+        if (cwEntrySolved(p.entries[cwSel.e], st)) { showToast('That word is already solved', '✓'); return; }
+        if (!playSpend(CW_COST.word, 'Revealing a word')) return renderCrossword();
+        cwCells(p.entries[cwSel.e]).forEach(([r, c]) => reveal(r, c));
+    }
     if (a === 'all') {
         if (!confirmGiveUp()) return;
         p.entries.forEach(e => cwCells(e).forEach(([r, c]) => reveal(r, c)));
@@ -13659,14 +13696,15 @@ function cwCheckDone(st) {
     st.done = true; cwSaveState(st);
     const rec = playRec(), date = cwData.date;
     const tp = {}; p.entries.forEach((e, i) => { if (!e.topic) return; const o = tp[e.topic] || (tp[e.topic] = [0, 0]); o[1]++; if (!st.rev.includes(i)) o[0]++; });
-    const v = { done: 1, n: p.entries.length, rev: st.rev.length, t: st.t || 0, tp, at: Date.now() };
-    v.pts = playPts(cwRecKey(), v);
+    const pw = cwMode !== 'recap' && !st.rev.includes(cwPowerIdx(p)) && !(st.clues || []).includes(cwPowerIdx(p)) ? 1 : 0;
+    const v = { done: 1, n: p.entries.length, rev: st.rev.length, cl: (st.clues || []).length, pw, t: st.t || 0, tp, at: Date.now() };
+    v.pts = playPts(cwRecKey(), v, true);
     rec[cwRecKey()] = v;
     st.rev.forEach(i => { const e = p.entries[i]; if (!e) return; rec['m:' + date + ':' + e.answer] = { clue: e.clue, answer: e.answer, enumr: e.enumr || '', explain: e.explain || '', link: e.link || '', source: e.source || '', scope: e.scope || '', topic: e.topic || '', date: e.day || date, at: Date.now() }; });
     saveData();
-    if (!st.rev.length) { sealBurst('gain'); showToast(`Crossword solved, no reveals! +${v.pts} points`, '✓'); }
+    if (!st.rev.length) { sealBurst('gain'); showToast(`Crossword solved${v.cl ? '' : ' with no help'}! +${v.pts} points`, '✓'); }
     else showToast(`Crossword finished · ${st.rev.length} revealed · +${v.pts} points`, '✓');
-    playAfterResult(); renderCrossword();
+    playAfterResult(cwRecKey()[0]); renderCrossword();
     const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
     return true;
 }
@@ -13679,7 +13717,7 @@ function renderPlayReview() {
     host.innerHTML = `<div class="field-hint" style="margin:0 0 10px;">Answers you revealed. Try to recall each one, then tap to check. Mark it as learnt when you know it.</div>` + items.map(x => `
         <div class="card review-item" data-key="${escapeHTML(x.key)}">
             <div class="review-meta"><em class="${x.scope === 'india' ? 'in' : 'wo'}">${x.scope === 'india' ? 'India' : 'World'}</em>${x.topic ? ' · ' + escapeHTML(x.topic) : ''} · ${escapeHTML(edFmtDay(x.date))}</div>
-            <div class="review-clue">${x.kind === 'tf' ? 'True or false: ' : ''}${escapeHTML(x.clue)}${x.kind === 'tf' ? '' : ` <span class="muted">(${escapeHTML(x.enumr || String(x.answer.length))})</span>`}</div>
+            <div class="review-clue">${x.kind === 'tf' ? 'True or false: ' : ''}${escapeHTML(x.clue)}${x.kind ? '' : ` <span class="muted">(${escapeHTML(x.enumr || String(x.answer.length))})</span>`}</div>
             <details><summary>Show the answer</summary><div class="review-ans">${escapeHTML(x.kind === 'tf' ? (x.answer === 'TRUE' ? 'True' : 'False') : x.answer)}</div>${x.explain && !/___/.test(x.clue) ? `<p>${escapeHTML(x.explain)}</p>` : ''}${x.link ? `<a href="${escapeHTML(x.link)}" target="_blank" rel="noopener noreferrer">Read the story${x.source ? ' · ' + escapeHTML(x.source) : ''} ↗</a>` : ''}</details>
             <button type="button" class="btn-secondary review-done">Learnt it</button>
         </div>`).join('');
@@ -13709,6 +13747,10 @@ const SD_PTS = { Medium: 40, 'Medium+': 50, Hard: 60, 'Hard+': 70, Expert: 85, '
 const SD_PAR = { Medium: 12, 'Medium+': 14, Hard: 17, 'Hard+': 20, Expert: 24, 'Expert+': 28, Master: 32 }; // minutes
 const MIND_LEVELS = [{ name: 'Seeker', at: 0 }, { name: 'Thinker', at: 600 }, { name: 'Scholar', at: 2500 }, { name: 'Sage', at: 7000 }];
 const GAME_KEYS = { c: 'Crossword', s: 'Sudoku', t: 'True or False' };
+const SD_MISTAKE = 5, SD_HINT_COST = 15, COMBO_BONUS = 25;
+const CW_COST = { clue: 5, letter: 15, word: 30 };
+const NOHINT_BONUS = { s: 15, w: 20, o: 50 };
+const BQ = { w: { n: 'Weekly quiz', bonus: 30, fifty: 10 }, o: { n: 'Month quiz', bonus: 100, fifty: 10 } };
 
 function playWeekOf(d) { const x = new Date(d + 'T12:00:00Z'); const dow = (x.getUTCDay() + 6) % 7; return CW.shiftDay(d, -dow); }
 // Streak with a shield: one missed day per Monday–Sunday week doesn't break it (never today).
@@ -13727,16 +13769,69 @@ function playStreakInfo(prefix) {
 }
 function playStreak(prefix) { return playStreakInfo(prefix).n; }
 
-function playPts(key, v) {
+// fresh = scoring a game just finished (new rules); older records keep the points they were given.
+function playPts(key, v, fresh = false) {
     if (!v || !v.done) return 0;
-    if (v.pts != null) return v.pts;
+    if (v.pts != null && !fresh) return v.pts;
     const k = key[0];
-    if (k === 's') { const base = SD_PTS[v.lvl] || 50; return Math.max(10, base - 10 * (v.h || 0)) + (v.t && !v.h && v.t < (SD_PAR[v.lvl] || 20) * 60 ? 20 : 0); }
-    if (k === 'c' || k === 'r') { const solved = Math.max(0, (v.n || 0) - (v.rev || 0)); const p = solved * 10 + (!v.rev ? 30 : 0) + (!v.rev && v.t && v.t < 8 * 60 ? 15 : 0); return k === 'r' ? Math.round(p / 2) : p; }
+    if (k === 's') {
+        if (!fresh) { const base = SD_PTS[v.lvl] || 50; return Math.max(10, base - 10 * (v.h || 0)) + (v.t && !v.h && v.t < (SD_PAR[v.lvl] || 20) * 60 ? 20 : 0); }
+        const p = (SD_PTS[v.lvl] || 50) + (!v.h ? NOHINT_BONUS.s : 0) + (v.t && !v.h && v.t < (SD_PAR[v.lvl] || 20) * 60 ? 20 : 0) - SD_MISTAKE * (v.mis || 0);
+        return Math.max(0, p);
+    }
+    if (k === 'c' || k === 'r') { const solved = Math.max(0, (v.n || 0) - (v.rev || 0)); const clean = !v.rev && !v.cl; const p = solved * 10 + (v.pw ? 10 : 0) + (clean ? 30 : 0) + (clean && v.t && v.t < 8 * 60 ? 15 : 0); return k === 'r' ? Math.round(p / 2) : p; }
+    if ('woky'.includes(k)) return v.pts || 0;
     if (k === 't') return (v.c || 0) * 10 + (v.n && v.c === v.n ? 20 : 0);
     return 0;
 }
-function playResults() { return Object.entries(playRec()).filter(([k, v]) => /^[scrt]:\d{4}-\d{2}-\d{2}$/.test(k) && v && v.done).map(([k, v]) => ({ key: k, g: k[0], date: k.slice(2), v, pts: playPts(k, v) })); }
+function playResults() {
+    const rs = Object.entries(playRec()).filter(([k, v]) => /^[scrtwoky]:\d{4}-\d{2}-\d{2}$/.test(k) && v && v.done).map(([k, v]) => ({ key: k, g: k[0], date: k.slice(2), v, pts: playPts(k, v) }));
+    // Daily combo: all three daily games on the same day.
+    const days = {}; rs.forEach(r => { if ('cst'.includes(r.g)) (days[r.date] = days[r.date] || new Set()).add(r.g); });
+    Object.entries(days).forEach(([d, set]) => { if (set.size === 3) rs.push({ key: 'x:' + d, g: 'x', date: d, v: { done: 1 }, pts: COMBO_BONUS }); });
+    return rs;
+}
+// Points you can spend on help: everything earned minus what you've spent (never below 0).
+function playSpent() { return Object.entries(playRec()).filter(([k, v]) => k.startsWith('h:') && v).reduce((a, [, v]) => a + (+v.pts || 0), 0); }
+function playBalance() { return Math.max(0, playTotalPts() - playSpent()); }
+function playSpend(cost, what) {
+    const bal = playBalance();
+    if (bal < cost) { showToast(`${what} costs ${cost} points. You have ${bal}.`, '✗'); return false; }
+    playRec()['h:' + playToday() + ':' + Date.now().toString(36)] = { pts: cost, what, at: Date.now() };
+    saveData(); renderMindCard();
+    showToast(`${what} · −${cost} points`, '✓');
+    return true;
+}
+// Each day one crossword answer is the double-points question (the same on every device).
+function cwPowerIdx(p) { return p && p.entries.length ? Sudoku.seedOf('power:' + (cwData?.date || '')) % p.entries.length : -1; }
+// Mystery box: opens once the daily combo is done; 10–60 points, fixed for the day.
+const BOX_PRIZES = [10, 15, 20, 25, 30, 40, 50, 60];
+function playBoxPrize(d) { return BOX_PRIZES[Sudoku.seedOf('box:' + d) % BOX_PRIZES.length]; }
+function playOpenBox() {
+    const d = playToday(), rec = playRec();
+    if (!playComboToday() || rec['k:' + d]?.done) return;
+    const pts = playBoxPrize(d);
+    rec['k:' + d] = { done: 1, pts, at: Date.now() }; saveData();
+    sealBurst('gain'); showToast(`Mystery box: +${pts} points!`, '✓');
+    playAfterResult();
+}
+// Weekly race: this week's points against your best week so far; beating it once a week earns +50.
+const RACE_BONUS = 50;
+function playWeekTotals() { const t = {}; playResults().forEach(r => { const w = playWeekOf(r.date); t[w] = (t[w] || 0) + r.pts; }); return t; }
+function playRace() {
+    const wk = playWeekOf(playToday()), t = playWeekTotals();
+    const past = Object.entries(t).filter(([w]) => w < wk).sort((a, b) => b[1] - a[1])[0];
+    return { cur: t[wk] || 0, best: past ? past[1] : 0, bestWk: past ? past[0] : '', wk };
+}
+function playCheckRace() {
+    const r = playRace(), rec = playRec();
+    if (!r.best || rec['y:' + r.wk]) return;
+    if (r.cur > r.best) { rec['y:' + r.wk] = { done: 1, pts: RACE_BONUS, at: Date.now() }; saveData(); setTimeout(() => { sealBurst('gain'); showToast(`New best week! +${RACE_BONUS} points`, '✓'); }, 2600); }
+}
+function cwHintText(e) {
+    if (e.hint) return e.hint;
+    return `Starts with ${e.answer[0]}${e.answer.length > 4 ? ' and ends with ' + e.answer.slice(-1) : ''}${e.source ? ', from a ' + e.source + ' story' : ''}${e.topic ? ' on ' + e.topic : ''}.`;
+}
 function playTotalPts() { return playResults().reduce((a, r) => a + r.pts, 0); }
 function playDayScore(d) { return playResults().filter(r => r.date === d).reduce((a, r) => a + r.pts, 0); }
 function mindLevel(pts) {
@@ -13771,7 +13866,8 @@ function playBadgeDefs() {
     const sdNoHint = cnt(r => r.g === 's' && !r.v.h), sdFast = cnt(r => r.g === 's' && !r.v.h && r.v.t && r.v.t < (SD_PAR[r.v.lvl] || 20) * 60);
     const master = cnt(r => r.g === 's' && r.v.lvl === 'Master'), tfPerfect = cnt(r => r.g === 't' && r.v.n && r.v.c === r.v.n);
     const pts = playTotalPts();
-    const days = {}; rs.forEach(r => { (days[r.date] = days[r.date] || new Set()).add(r.g === 'r' ? 'c' : r.g); });
+    const days = {}; rs.forEach(r => { if ('cst'.includes(r.g)) (days[r.date] = days[r.date] || new Set()).add(r.g); });
+    const noHelp = cnt(r => (r.g === 's' && !r.v.h) || (r.g === 'c' && !r.v.rev && !r.v.cl) || ((r.g === 'w' || r.g === 'o') && !r.v.hints));
     const allThree = Object.values(days).filter(s => s.size >= 3).length;
     const bestDay = Math.max(0, ...Object.keys(days).map(d => playDayScore(d)));
     const topicTop = Math.max(0, ...playTopicStats(90).filter(x => x.n >= 20).map(x => x.pct));
@@ -13786,7 +13882,7 @@ function playBadgeDefs() {
         B('cw-40', 'Forty days', '40-day crossword streak', st.c, 40),
         B('sd-7', 'Grid week', '7-day Sudoku streak', st.s, 7),
         B('sd-21', 'Grid habit', '21-day Sudoku streak', st.s, 21),
-        B('tf-7', 'Sharp week', '7-day True or False streak', st.t, 7),
+        B('tf-7', 'Quick week', '7-day True or False streak', st.t, 7),
         B('clean-1', 'Unaided', 'A crossword with no reveals', clean, 1),
         B('clean-10', 'Well read', '10 crosswords with no reveals', clean, 10),
         B('clean-50', 'Walking newspaper', '50 crosswords with no reveals', clean, 50),
@@ -13799,6 +13895,10 @@ function playBadgeDefs() {
         B('all3-7', 'Seven full sets', 'All three games on 7 days', allThree, 7),
         B('day-250', 'Bright day', 'A Brain score of 250 in a day', bestDay, 250),
         B('topic-80', 'Specialist', '80% right in a topic (20+ answers)', topicTop, 80),
+        B('quiz-w', 'Week in review', 'Finish a Sunday weekly quiz', cnt(r => r.g === 'w'), 1),
+        B('quiz-w-ace', 'Sharp week', '80% or more in a weekly quiz', cnt(r => r.g === 'w' && r.v.n && r.v.c / r.v.n >= 0.8), 1),
+        B('quiz-o', 'Month in review', 'Finish a month-end quiz', cnt(r => r.g === 'o'), 1),
+        B('nohelp-10', 'Self-reliant', '10 games finished with no hints', noHelp, 10),
         B('lvl-thinker', 'Thinker', 'Reach the Thinker level', pts, 600),
         B('lvl-scholar', 'Scholar', 'Reach the Scholar level', pts, 2500),
         B('lvl-sage', 'Sage', 'Reach the Sage level', pts, 7000),
@@ -13818,7 +13918,7 @@ function playCheckBadges(announce = true) {
 // ---------- the Mind card at the top of Play ----------
 function renderMindCard() {
     const host = document.getElementById('play-streaks'); if (!host) return;
-    const pts = playTotalPts(), lv = mindLevel(pts), today = playToday(), rec = playRec();
+    const pts = playTotalPts(), lv = mindLevel(pts), today = playToday(), rec = playRec(), bal = playBalance();
     const score = playDayScore(today);
     const chip = p => {
         const s = playStreakInfo(p), done = !!rec[p + ':' + today]?.done;
@@ -13828,15 +13928,26 @@ function renderMindCard() {
         <div class="mind-card">
             <div class="mind-emblem" aria-hidden="true">${sealIcon()}<b>${lv.i + 1}</b></div>
             <div class="mind-main">
-                <div class="mind-top"><b>${lv.name}</b><span>${pts.toLocaleString()} points</span></div>
+                <div class="mind-top"><b>${lv.name}</b><span>${bal.toLocaleString()} points</span></div>
                 <div class="mind-bar"><i style="width:${lv.pct}%"></i></div>
-                <div class="mind-next">${lv.next ? `${(lv.next.at - pts).toLocaleString()} to ${lv.next.name}` : 'Highest level reached'} · Today’s Brain score <b>${score}</b></div>
+                <div class="mind-next">${lv.next ? `${(lv.next.at - pts).toLocaleString()} more earned to ${lv.next.name}` : 'Highest level reached'} · Today’s Brain score <b>${score}</b>${playComboToday() ? ' · combo ✓' : ''}</div>
             </div>
         </div>
         <div class="mind-chips">${chip('c')}${chip('s')}${chip('t')}</div>
-        <div class="mind-shield">Streak shield: one missed day a week is forgiven automatically.</div>`;
+        <div class="mind-shield">Finish all three today for a +${COMBO_BONUS} combo bonus. Streak shield: one missed day a week is forgiven automatically. Spending points on help never lowers your level.</div>
+        ${playRaceHtml()}
+        ${playComboToday() && !rec['k:' + today]?.done ? `<button type="button" class="quiz-banner box-banner"><span class="box-ic" aria-hidden="true">🎁</span><span><b>Mystery box unlocked</b><small>You finished all three games today. Tap to open it.</small></span></button>` : ''}
+        ${playQuizBanner()}`;
+    host.querySelector('.box-banner')?.addEventListener('click', e => { e.stopPropagation(); playOpenBox(); });
+    host.querySelector('.quiz-banner:not(.box-banner)')?.addEventListener('click', () => setPlayView('quiz'));
 }
-function renderPlayStreaks() { renderMindCard(); }
+function renderPlayStreaks() { renderMindCard(); playQuizPill(); }
+function playRaceHtml() {
+    const r = playRace(); if (!r.best) return '';
+    const won = !!playRec()['y:' + r.wk], pct = Math.min(100, Math.round(r.cur / r.best * 100));
+    return `<div class="race"><div class="race-top"><b>Weekly race</b><span>${won ? `Best week beaten · +${RACE_BONUS}` : `${r.cur} / ${r.best} to beat your best week`}</span></div><div class="race-bar ${won ? 'won' : ''}"><i style="width:${pct}%"></i><em style="left:100%"></em></div></div>`;
+}
+function playComboToday() { const rec = playRec(), d = playToday(); return ['c', 's', 't'].every(g => rec[g + ':' + d]?.done); }
 
 // ---------- Stats ----------
 function renderPlayStats() {
@@ -13878,10 +13989,15 @@ function renderPlayStats() {
         <div class="card play-card">
             <div class="card-head"><h3>How points work</h3></div>
             <ul class="pts-rules">
-                <li>Sudoku: 40 (Medium) up to 120 (Sunday Master), −10 for each hint, +20 for beating par time without hints.</li>
-                <li>Crossword: 10 for each answer you got yourself, +30 with no reveals, +15 more if that took under 8 minutes. Week recap counts half.</li>
+                <li>Sudoku: 40 (Medium) up to 120 (Sunday Master), +${NOHINT_BONUS.s} with no hints, +20 for beating par time without hints, −${SD_MISTAKE} for each wrong number.</li>
+                <li>Crossword: 10 for each answer you got yourself, +30 no-hints bonus (no extra clues or reveals), +15 more if that took under 8 minutes.</li>
                 <li>True or False: 10 for each right answer, +20 for all right.</li>
-                <li>Levels: Seeker → Thinker (600) → Scholar (2,500) → Sage (7,000).</li>
+                <li>Daily combo: +${COMBO_BONUS} for finishing all three on the same day, and it unlocks a mystery box worth 10 to 60 points.</li>
+                <li>Double-points question: one crossword answer a day (marked ×2) is worth 20 if you solve it without help.</li>
+                <li>Weekly race: beat your best week so far for +${RACE_BONUS} (once a week).</li>
+                <li>Sunday weekly quiz: 10 a question, +${BQ.w.bonus} for 80% or more, +${NOHINT_BONUS.w} with no hints. Month-end quiz: 10 a question, +${BQ.o.bonus} for 80% or more, +${NOHINT_BONUS.o} with no hints.</li>
+                <li>Help costs points: extra clue ${CW_COST.clue}, reveal a letter ${CW_COST.letter}, reveal a word ${CW_COST.word}, Sudoku hint ${SD_HINT_COST}, quiz 50:50 ${BQ.w.fifty}. Your points never go below 0, and you can only buy help you can afford.</li>
+                <li>Levels count everything you've earned: Seeker → Thinker (600) → Scholar (2,500) → Sage (7,000).</li>
             </ul>
         </div>`;
 }
@@ -13959,7 +14075,7 @@ function tfFinish(st) {
         saveData();
         if (c === items.length) sealBurst('gain');
         showToast(`${c} of ${items.length} right · +${v.pts} points`, '✓');
-        playAfterResult();
+        playAfterResult('t');
     }
     renderTrueFalse();
 }
@@ -13977,7 +14093,117 @@ document.addEventListener('keydown', e => {
 });
 
 // After any finished game: badges, the Mind card, Today's tile.
-function playAfterResult() { playCheckBadges(); renderMindCard(); updatePlayBadges(); }
+function playAfterResult(g = '') {
+    playCheckRace(); playCheckBadges(); renderMindCard(); updatePlayBadges();
+    // Each daily game finishes once a day, so finishing one of them with all three done means it completed the set.
+    if (g && 'cst'.includes(g) && playComboToday()) { setTimeout(() => { sealBurst('gain'); showToast(`Daily combo! All three games done · +${COMBO_BONUS} points`, '✓'); }, 1600); }
+}
 
-Object.assign(window, { renderPlayStats, renderTrueFalse });
+Object.assign(window, { renderPlayStats, renderTrueFalse, playTotalPts, playBalance, playAfterResult });
 
+
+// ==========================================
+// PLAY: Sunday weekly quiz and month-end quiz (multiple choice from the week's or month's news).
+// Results: 'w:DATE' weekly, 'o:DATE' month. Help: an extra clue (5) and 50:50 (10), bought with points.
+// ==========================================
+let bqKind = 'w';
+function bqAvail() {
+    if (!cwData || cwData.date !== playToday()) return [];
+    return ['w', 'o'].filter(k => (k === 'w' ? cwData.weekly : cwData.monthly)?.length);
+}
+function bqItems(k) { return (k === 'w' ? cwData?.weekly : cwData?.monthly) || []; }
+function playQuizPill() {
+    const b = document.getElementById('pview-quiz-pill'); if (!b) return;
+    const av = bqAvail(), rec = playRec(), d = playToday();
+    b.hidden = !av.length;
+    if (av.length) b.innerHTML = (av.length === 2 ? 'Weekly + month quiz' : BQ[av[0]].n) + (av.every(k => rec[k + ':' + d]?.done) ? ' ✓' : ' <span class="c">new</span>');
+    if (!av.length && playView === 'quiz' && cwData) setPlayView('crossword');
+}
+function playQuizBanner() {
+    const av = bqAvail(), rec = playRec(), d = playToday();
+    const open = av.filter(k => !rec[k + ':' + d]?.done); if (!open.length || playView === 'quiz') return '';
+    const txt = open.map(k => `${BQ[k].n} (${bqItems(k).length} questions)`).join(' and ');
+    return `<button type="button" class="quiz-banner">${sealIcon()}<span><b>${txt} ready</b><small>${open.includes('o') ? 'The whole month’s news, the biggest quiz of all.' : 'Everything from this week’s news.'} Tap to play.</small></span></button>`;
+}
+function bqKey(k) { return 'hisab_bq_' + k + '_' + playToday(); }
+function bqState(k) { let st = null; try { st = JSON.parse(localStorage.getItem(bqKey(k)) || 'null'); } catch (e) { } return st || { i: 0, ans: [], clue: {}, fifty: {}, hints: 0 }; }
+function bqSave(k, st) {
+    try { localStorage.setItem(bqKey(k), JSON.stringify(st)); Object.keys(localStorage).filter(x => x.startsWith('hisab_bq_') && !x.endsWith(playToday())).forEach(x => localStorage.removeItem(x)); } catch (e) { }
+}
+function bqClueText(q) {
+    if (q.hint) return q.hint;
+    const day = q.day ? edFmtDay(q.day).split(',')[0] : '';
+    if (q.tf) return `From ${q.source || 'the news'}${day ? ' on ' + day : ''}${q.topic ? ', about ' + q.topic : ''}.`;
+    const ans = q.opts[q.a] || '';
+    return `Starts with ${ans[0]}${day ? ', in the news on ' + day : ''}${q.topic ? ' (' + q.topic + ')' : ''}.`;
+}
+function renderBigQuiz() {
+    const host = document.getElementById('quiz-body'); if (!host) return;
+    const av = bqAvail();
+    if (!av.length) { host.innerHTML = `<div class="card empty-play"><b>No quiz today</b><p class="muted">The weekly quiz comes every Sunday and the big month quiz on the last day of each month.</p></div>`; return; }
+    if (!av.includes(bqKind)) bqKind = av[0];
+    const k = bqKind, items = bqItems(k), date = playToday(), rec = playRec()[k + ':' + date];
+    let st = bqState(k);
+    if (rec?.done && !st.done) st = { ...st, done: true, ans: rec.ans || st.ans };
+    const modes = av.length > 1 ? `<div class="cw-modes">${av.map(x => `<button type="button" class="filter-pill ${x === k ? 'active' : ''}" data-bq="${x}">${BQ[x].n}${playRec()[x + ':' + date]?.done ? ' ✓' : ''}</button>`).join('')}</div>` : '';
+    const right = st.ans.filter((a, i) => a === items[i]?.a).length;
+    if (st.done) {
+        host.innerHTML = modes + `<div class="play-done">${sealIcon()}<div><b>${right} of ${items.length} right${rec?.pts != null ? ` · +${rec.pts} points` : ''}</b><span>${k === 'w' ? 'Next weekly quiz on Sunday.' : 'Next month quiz on the last day of next month.'} The ones you missed are in Review.</span></div></div>
+            <ol class="tf-review">${items.map((q, i) => { const a = st.ans[i]; const cls = a == null ? 'skip' : a === q.a ? 'ok' : 'no'; return `<li class="${cls}"><div class="tf-rv-head"><b>${escapeHTML(q.opts[q.a])}</b><span>${a == null ? 'not answered' : a === q.a ? 'you got it' : 'you said ' + escapeHTML(q.opts[a] || '')}</span></div><p>${escapeHTML(q.q)}</p>${q.why ? `<small>${escapeHTML(q.why)}</small>` : ''}${q.link ? ` <a href="${escapeHTML(q.link)}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''}</li>`; }).join('')}</ol>`;
+        host.querySelectorAll('[data-bq]').forEach(b => b.onclick = () => { bqKind = b.dataset.bq; renderBigQuiz(); });
+        return;
+    }
+    const i = Math.min(st.i, items.length - 1), q = items[i], answered = st.ans[i] != null;
+    const hide = new Set(st.fifty[i] || []), bal = playBalance();
+    const day = q.day ? edFmtDay(q.day).split(',')[0] : '';
+    host.innerHTML = modes + `
+        <div class="tf-top"><span>${BQ[k].n} · ${i + 1} / ${items.length}</span><span class="tf-right">${right} right</span></div>
+        <div class="tf-time"><i style="width:${(i + (answered ? 1 : 0)) / items.length * 100}%"></i></div>
+        <div class="tf-card bq-card"><small class="cw-tags"><em class="${q.scope === 'india' ? 'in' : 'wo'}">${q.scope === 'india' ? 'India' : 'World'}</em>${q.topic ? ' · ' + escapeHTML(q.topic) : ''}${day ? ' · ' + escapeHTML(day) : ''}</small>
+            <p>${q.tf ? 'True or false: ' : ''}${escapeHTML(q.q)}</p>
+            ${st.clue[i] ? `<div class="cw-hint">Extra clue: ${escapeHTML(bqClueText(q))}</div>` : ''}</div>
+        <div class="bq-opts ${q.opts.length === 2 ? 'two' : ''}">${q.opts.map((o, j) => {
+            const cls = answered ? (j === q.a ? 'ok' : j === st.ans[i] ? 'no' : 'dim') : hide.has(j) ? 'gone' : '';
+            return `<button type="button" class="bq-opt ${cls}" data-o="${j}" ${answered || hide.has(j) ? 'disabled' : ''}>${escapeHTML(o)}</button>`;
+        }).join('')}</div>
+        ${answered ? `<div class="bq-why">${st.ans[i] === q.a ? '<b>Right.</b> ' : `<b>The answer is ${escapeHTML(q.opts[q.a])}.</b> `}${escapeHTML(q.why || '')} ${q.link ? `<a href="${escapeHTML(q.link)}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''}</div>
+            <button type="button" class="tf-start bq-next">${i + 1 >= items.length ? 'See my score' : 'Next question'}</button>`
+        : `<div class="cw-tools bq-help">
+            <button type="button" data-help="clue" ${st.clue[i] ? 'disabled' : bal < CW_COST.clue ? 'class="poor"' : ''}>Extra clue <small>${CW_COST.clue} pts</small></button>
+            ${q.opts.length > 2 ? `<button type="button" data-help="fifty" ${hide.size ? 'disabled' : bal < BQ[k].fifty ? 'class="poor"' : ''}>50:50 <small>${BQ[k].fifty} pts</small></button>` : ''}
+        </div>
+        <div class="field-hint">10 points a question, +${BQ[k].bonus} for 80% or more, +${NOHINT_BONUS[k]} if you use no help. You have ${bal} points to spend.</div>`}`;
+    host.querySelectorAll('[data-bq]').forEach(b => b.onclick = () => { bqKind = b.dataset.bq; renderBigQuiz(); });
+    host.querySelectorAll('.bq-opt').forEach(b => b.onclick = () => {
+        const s2 = bqState(k); if (s2.ans[i] != null) return;
+        s2.ans[i] = +b.dataset.o; triggerHaptic(s2.ans[i] === q.a ? 8 : [20, 40, 20]); bqSave(k, s2); renderBigQuiz();
+    });
+    host.querySelector('.bq-next')?.addEventListener('click', () => { const s2 = bqState(k); s2.i = i + 1; bqSave(k, s2); if (s2.i >= items.length) bqFinish(k, s2); else renderBigQuiz(); });
+    host.querySelectorAll('[data-help]').forEach(b => b.onclick = () => {
+        const s2 = bqState(k);
+        if (b.dataset.help === 'clue') { if (!playSpend(CW_COST.clue, 'An extra clue')) return renderBigQuiz(); s2.clue[i] = 1; }
+        else {
+            if (!playSpend(BQ[k].fifty, '50:50')) return renderBigQuiz();
+            const wrong = q.opts.map((_, j) => j).filter(j => j !== q.a); s2.fifty[i] = wrong.sort(() => Math.random() - 0.5).slice(0, 2);
+        }
+        s2.hints = (s2.hints || 0) + 1; bqSave(k, s2); renderBigQuiz();
+    });
+}
+function bqFinish(k, st) {
+    const items = bqItems(k), date = playToday(), rec = playRec();
+    st.done = true; bqSave(k, st);
+    if (!rec[k + ':' + date]?.done) {
+        const c = items.filter((q, i) => st.ans[i] === q.a).length, n = items.length;
+        const tp = {}; items.forEach((q, i) => { if (!q.topic) return; const o = tp[q.topic] || (tp[q.topic] = [0, 0]); o[1]++; if (st.ans[i] === q.a) o[0]++; });
+        const pts = c * 10 + (n && c / n >= 0.8 ? BQ[k].bonus : 0) + (!st.hints ? NOHINT_BONUS[k] : 0);
+        rec[k + ':' + date] = { done: 1, c, n, hints: st.hints || 0, ans: st.ans, tp, pts, at: Date.now() };
+        items.forEach((q, i) => { if (st.ans[i] !== q.a) rec['m:' + date + ':' + k + i] = { kind: 'mcq', clue: q.q, answer: q.opts[q.a], explain: q.why || '', link: q.link || '', source: q.source || '', scope: q.scope || '', topic: q.topic || '', date: q.day || date, at: Date.now() }; });
+        saveData();
+        if (c / n >= 0.8) sealBurst('gain');
+        showToast(`${BQ[k].n}: ${c} of ${n} right · +${pts} points`, '✓');
+        playAfterResult(k);
+    }
+    renderBigQuiz(); playQuizPill();
+    const rc = document.getElementById('pview-review-count'); if (rc) rc.innerText = playReviewItems().length || '';
+}
+Object.assign(window, { renderBigQuiz });

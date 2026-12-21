@@ -43,6 +43,20 @@ export default async function handler(req, res) {
 
 // Puzzles made before True or False existed (or whose statements came from headlines while a key is set)
 // get the day's statements added without touching the crossword. Retried at most every 15 minutes.
+// Sundays get a 15-question weekly quiz (Monday to Sunday); the last day of a month gets a 40-question month quiz.
+// Built from the stored days, so no extra Gemini call. ref is given when the doc is already saved.
+export async function withBigQuiz(db, ref, doc, date) {
+    if (!doc || !doc.puzzle) return doc;
+    const wantW = C.isSundayKey(date) && !doc.weekly, wantM = C.isMonthEnd(date) && !doc.monthly;
+    if (!wantW && !wantM) return doc;
+    const read = async days => (await Promise.all(days.map(d => d === date ? doc : db.collection('crossword').doc(d).get().then(s => s.data())))).filter(Boolean);
+    const out = { ...doc };
+    if (wantW) { const docs = await read(Array.from({ length: 7 }, (_, k) => C.shiftDay(date, -6 + k))); const q = C.buildBigQuiz(docs, 15, 'w:' + date); out.weekly = q.length >= 8 ? q : []; }
+    if (wantM) { const n = Number(date.slice(8)); const docs = await read(Array.from({ length: n }, (_, k) => C.shiftDay(date, -(n - 1) + k))); const q = C.buildBigQuiz(docs, 40, 'o:' + date); out.monthly = q.length >= 15 ? q : []; }
+    if (ref) { try { await ref.set(out); } catch (e) { } }
+    return out;
+}
+
 async function withTrueFalse(ref, doc, date, today, now) {
     const want = date === today && (!doc.tf || (doc.tfMade !== 'gemini' && !!process.env.GEMINI_API_KEY)) && now - (doc.tfAt || 0) > 15 * 60e3;
     if (!want) return doc;
@@ -69,7 +83,7 @@ export async function getOrMake(db, date, today, now = Date.now()) {
     const keyRetry = !!old && date === today && !old.aiOn && keySet && !!old.upgraded && now - (old.aiTry || old.createdAt || 0) > 15 * 60e3;
     const keyUpgrade = keyFirst || keyRetry;
     const upgrade = keyUpgrade || versionUp;
-    if (old && !upgrade) return withTrueFalse(ref, old, date, today, now);
+    if (old && !upgrade) return withBigQuiz(db, ref, await withTrueFalse(ref, old, date, today, now), date);
     if (!old && date !== today) return null;
     // A remake that failed is not tried again for 10 minutes (each try reads the feeds and asks Gemini).
     if (old && old.remakeTry && now - old.remakeTry < 10 * 60e3) return old;
@@ -91,8 +105,10 @@ export async function getOrMake(db, date, today, now = Date.now()) {
             await ref.set(kept); return kept;
         }
         made.aiTry = now;
+        try { made = await withBigQuiz(db, null, made, date); } catch (e) { }
         await ref.set(made); return made;
     }
+    try { made = await withBigQuiz(db, null, made, date); } catch (e) { console.error('crossword: big quiz failed:', e.message); }
     try { await ref.create(made); return made; }
     catch (e) { const again = (await ref.get()).data(); return again || made; } // someone else made it first
 }

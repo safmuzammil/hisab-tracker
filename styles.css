@@ -1991,7 +1991,7 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 .cw-kb div { display: flex; gap: 4px; justify-content: center; }
 .cw-kb button { width: auto; flex: 1 1 0; max-width: 44px; min-height: 44px; margin: 0; padding: 0; font-size: 15px; background: var(--surface-2); color: var(--text); border-color: var(--border); }
 .cw-kb button.wide { max-width: 64px; flex-grow: 1.5; }
-.cw-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 14px; }
+.cw-tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 6px; }
 .cw-clues { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 6px 0 10px; }
 .cw-clues h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .cw-clues ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -2007,7 +2007,7 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 .cw-tags em.wo, .review-meta em.wo { color: var(--sky); }
 .cw-explain { display: block; font-size: 12.5px; color: var(--text); margin-top: 4px; }
 .cw-explain a, .review-item a { color: var(--brand); font-weight: 600; }
-@media (max-width: 640px) { .cw-clues { grid-template-columns: 1fr; } .cw-tools { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { .cw-clues { grid-template-columns: 1fr; } .cw-tools { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .cw-kb { display: none; } .cw-dock { bottom: 0; } }
 
 /* Review */
@@ -2171,3 +2171,46 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 .bento-tile.tile-play { background: linear-gradient(135deg, #17336e, #0d1a38); border-color: rgba(229,188,92,.35); color: #e8eefc; }
 .bento-tile.tile-play .bento-tile-sub { color: #b4c3e6; }
 .bento-tile.tile-play .ic { background: rgba(229,188,92,.18); color: #f3d58f; }
+
+/* Habits inside Tasks: the Habits pill shows the trackers instead of the task list */
+#tasks-habits { display: none; }
+#tab-tasks.show-habits #tasks-habits { display: block; }
+#tab-tasks.show-habits > :not(.page-head):not(#task-filter-slider):not(#tasks-habits) { display: none !important; }
+#tasks-habits .habits-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
+#tasks-habits .habits-head .actions { display: flex; gap: 6px; }
+
+/* Play round 3: help bought with points, Sudoku mistakes, weekly and month quizzes */
+.sd-tools button small, .cw-tools button small { display: block; font-size: 10.5px; font-weight: 600; opacity: .75; }
+#tab-play .sd-tools button small, #tab-play .cw-tools button small { color: var(--np-gold-2); }
+.sd-tools button.poor, .cw-tools button.poor { opacity: .5; }
+.cw-tools + .field-hint { margin: 0 0 14px; }
+.sd-mis { color: var(--red); font-weight: 700; font-size: 12.5px; }
+.cw-hint { display: block; margin-top: 6px; padding: 6px 9px; border-radius: 8px; background: var(--gold-soft); color: var(--text); font-size: 13px; }
+.tf-card .cw-hint { color: #2b1d02; background: rgba(229,188,92,.45); }
+.quiz-banner { display: flex; gap: 12px; align-items: center; width: 100%; margin: 0 0 12px; padding: 12px 14px; text-align: left; border-radius: var(--r-lg); border: 1px solid rgba(243,213,143,.5); background: linear-gradient(135deg, rgba(229,188,92,.28), rgba(229,188,92,.08)); color: var(--text); cursor: pointer; }
+.quiz-banner svg { width: 34px; height: 34px; flex: none; }
+.quiz-banner b { display: block; color: var(--np-gold-2, var(--gold)); }
+.quiz-banner small { color: var(--text-2); font-size: 12.5px; }
+.pill-quiz .c { background: var(--np-gold, var(--gold)); color: #1b1406; }
+.bq-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 12px; }
+.bq-opt { margin: 0; min-height: 56px; padding: 10px; font-size: 15px; font-weight: 700; border-radius: var(--r-md, 12px); background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+.bq-opt:active { transform: translateY(3px); box-shadow: none; }
+.bq-opt.ok { background: #2f8a5c; color: #fff; border-color: transparent; }
+.bq-opt.no { background: #b2453d; color: #fff; border-color: transparent; }
+.bq-opt.dim, .bq-opt.gone { opacity: .35; }
+.bq-opt.gone { text-decoration: line-through; }
+.bq-why { font-size: 14px; line-height: 1.5; margin: 0 0 12px; color: var(--text-2); }
+.bq-why a { color: var(--np-gold-2, var(--gold)); }
+.bq-help { grid-template-columns: 1fr 1fr !important; }
+.bq-next { display: block; margin: 0 auto 8px; }
+@media (max-width: 420px) { .bq-opts { grid-template-columns: 1fr; } }
+#tab-play .cw-tools button, #tab-play .sd-tools button { flex-direction: column; gap: 1px; line-height: 1.15; }
+#tasks-habits .habits-head .badge { white-space: nowrap; }
+.cw-x2 { display: inline-block; margin-left: 3px; padding: 0 5px; border-radius: 6px; font-style: normal; font-size: 10.5px; font-weight: 800; background: var(--np-gold, var(--gold)); color: #1b1406; vertical-align: middle; }
+.box-banner .box-ic { font-size: 28px; line-height: 1; }
+.race { margin: 0 0 12px; }
+.race-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--text-2); margin-bottom: 5px; }
+.race-top b { color: var(--np-gold-2, var(--gold)); }
+.race-bar { position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.race-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8cc8ff, var(--np-gold, var(--gold))); }
+.race-bar.won i { background: linear-gradient(90deg, var(--np-gold, var(--gold)), #7fe0a8); }

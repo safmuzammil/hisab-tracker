@@ -34,6 +34,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=El+Messiri:wght@500;600;700&family=Noto+Serif+Malayalam:wght@400;600&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="radio.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
@@ -50,6 +51,7 @@
         function switchTab(tabName) {
             closeNavDrawer();
             if (tabName === 'editorials') { localStorage.setItem('hisab_read_view', 'editorials'); tabName = 'read'; }
+            if (tabName === 'bad-habits') { tabName = 'tasks'; document.getElementById('tab-tasks')?.classList.add('show-habits'); }
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
             document.getElementById('tab-' + tabName)?.classList.add('active');
             localStorage.setItem('hisab_active_tab', tabName);
@@ -104,6 +106,7 @@
         <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
         <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
         <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+        <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l10-5"/><circle cx="15.5" cy="14" r="2.5"/><path d="M7 12h3M7 16h3"/></symbol>
         <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></symbol>
         <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></symbol>
         <symbol id="i-quran" viewBox="0 0 24 24"><path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
@@ -158,12 +161,12 @@
 
     <button class="drawer-item active" id="drawer-nav-dashboard" onclick="switchTab('dashboard')"><svg class="icon"><use href="#i-home"/></svg>Today</button>
     <button class="drawer-item" id="drawer-nav-tasks" onclick="switchTab('tasks')"><svg class="icon"><use href="#i-check-square"/></svg>Tasks<span class="count" id="drawer-count-tasks"></span></button>
-    <button class="drawer-item" id="drawer-nav-bad-habits" onclick="switchTab('bad-habits')"><svg class="icon"><use href="#i-shield"/></svg>Habits</button>
     <button class="drawer-item" id="drawer-nav-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg>Deen</button>
     <button class="drawer-item" id="drawer-nav-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg>Budget</button>
     <button class="drawer-item" id="drawer-nav-backlog" onclick="switchTab('backlog')"><svg class="icon"><use href="#i-bookmark"/></svg>Saved</button>
     <button class="drawer-item" id="drawer-nav-read" onclick="switchTab('read')"><svg class="icon"><use href="#i-quran"/></svg>Read</button>
     <button class="drawer-item" id="drawer-nav-play" onclick="switchTab('play')"><svg class="icon"><use href="#i-puzzle"/></svg>Play<span class="count" id="drawer-count-play"></span></button>
+    <button class="drawer-item" id="drawer-nav-radio" onclick="switchTab('radio')"><svg class="icon"><use href="#i-radio"/></svg>Radio</button>
     <button class="drawer-item" id="drawer-nav-journal" onclick="switchTab('journal')"><svg class="icon"><use href="#i-book"/></svg>Journal</button>
 
     <div class="drawer-section">Tools</div>
@@ -349,11 +352,26 @@
 
         <div class="horizontal-pill-slider" id="task-filter-slider">
             <button class="filter-pill active" onclick="setTaskFilter('all', this)">All <span class="c" id="filter-all-count">0</span></button>
+            <button class="filter-pill" id="task-pill-habits" onclick="setTaskFilter('habits', this)">Habits <span class="c" id="filter-habits-count"></span></button>
             <button class="filter-pill" onclick="setTaskFilter('daily', this)">Daily <span class="c" id="filter-daily-count">0</span></button>
             <button class="filter-pill" onclick="setTaskFilter('weekly', this)">Weekly <span class="c" id="filter-weekly-count">0</span></button>
             <button class="filter-pill" onclick="setTaskFilter('monthly', this)">Monthly <span class="c" id="filter-monthly-count">0</span></button>
             <button class="filter-pill" onclick="setTaskFilter('once', this)">One-time <span class="c" id="filter-once-count">0</span></button>
             <button class="filter-pill" onclick="openArchive()">Archived <span class="c" id="archive-count">0</span></button>
+        </div>
+
+        <div id="tasks-habits">
+            <div class="row habits-head">
+                <div class="sub">Build good habits, track the ones you're breaking</div>
+                <div class="actions">
+                    <span class="badge done-badge">Surplus ₹<span id="display-surplus-wallet-habits">0</span></span>
+                    <span class="badge target">Points <span id="display-bonus-points">0</span></span>
+                </div>
+            </div>
+            <div class="section-title"><h3>Good habits</h3><button class="btn-sm btn-soft" onclick="cancelEditGoodHabit(); openModal('good-habit-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
+            <div id="good-habit-list-container"></div>
+            <div class="section-title"><h3>Habits to break</h3><button class="btn-sm btn-soft" style="background:var(--rose-soft); color:var(--rose)" onclick="cancelEditBadHabit(); openModal('bad-habit-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
+            <div id="bad-habit-list-container"></div>
         </div>
 
         <div id="weekly-goal-banner" class="banner" style="display:none;" onclick="openWeeklyReport(0)">
@@ -386,23 +404,6 @@
         <div style="text-align:center; margin-top:18px;">
             <button class="btn-sm btn-ghost" onclick="recoverMissingTasks(false)"><svg class="icon icon-sm"><use href="#i-refresh"/></svg>Restore tasks missing after a sync</button>
         </div>
-    </section>
-
-    <!-- ===================== HABITS ===================== -->
-    <section id="tab-bad-habits" class="tab-content">
-        <div class="page-head">
-            <div><h2>Habits</h2><div class="sub">Build good habits, track the ones you're breaking</div></div>
-            <div class="actions">
-                <span class="badge done-badge">Surplus ₹<span id="display-surplus-wallet-habits">0</span></span>
-                <span class="badge target">Points <span id="display-bonus-points">0</span></span>
-            </div>
-        </div>
-
-        <div class="section-title"><h3>Good habits</h3><button class="btn-sm btn-soft" onclick="cancelEditGoodHabit(); openModal('good-habit-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
-        <div id="good-habit-list-container"></div>
-
-        <div class="section-title"><h3>Habits to break</h3><button class="btn-sm btn-soft" style="background:var(--rose-soft); color:var(--rose)" onclick="cancelEditBadHabit(); openModal('bad-habit-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
-        <div id="bad-habit-list-container"></div>
     </section>
 
     <!-- ===================== DEEN ===================== -->
@@ -630,14 +631,22 @@
             <button class="filter-pill active" data-pview="crossword" onclick="setPlayView('crossword')">News crossword</button>
             <button class="filter-pill" data-pview="sudoku" onclick="setPlayView('sudoku')">Sudoku</button>
             <button class="filter-pill" data-pview="tf" onclick="setPlayView('tf')">True or False</button>
+            <button class="filter-pill pill-quiz" data-pview="quiz" id="pview-quiz-pill" hidden onclick="setPlayView('quiz')">Weekly quiz</button>
             <button class="filter-pill" data-pview="stats" onclick="setPlayView('stats')">Stats &amp; badges</button>
             <button class="filter-pill" data-pview="review" onclick="setPlayView('review')">Review <span class="c" id="pview-review-count"></span></button>
         </div>
         <div class="play-view active" data-pview="crossword"><div id="cw-body"></div></div>
         <div class="play-view" data-pview="sudoku"><div id="sd-body"></div></div>
         <div class="play-view" data-pview="tf"><div id="tf-body"></div></div>
+        <div class="play-view" data-pview="quiz"><div id="quiz-body"></div></div>
         <div class="play-view" data-pview="stats"><div id="stats-body"></div></div>
         <div class="play-view" data-pview="review"><div id="review-body"></div></div>
+    </section>
+
+    <!-- ===================== RADIO ===================== -->
+    <section id="tab-radio" class="tab-content">
+        <div class="page-head"><div><h2>Radio</h2><div class="sub">Your own station of podcast episodes and audiobooks, away from the news cycle</div></div></div>
+        <div id="radio-body"></div>
     </section>
 
     <!-- ===================== BUDGET ===================== -->
@@ -1877,7 +1886,7 @@
     <div class="nav-hub-fab-wrap">
         <button class="nav-hub-fab" id="btn-quick-action" onclick="openQuickActionSheet()" aria-label="Quick add"><svg class="icon"><use href="#i-plus"/></svg></button>
     </div>
-    <button class="nav-hub-item" id="nav-hub-bad-habits" onclick="switchTab('bad-habits')"><svg class="icon"><use href="#i-shield"/></svg><span>Habits</span></button>
+    <button class="nav-hub-item" id="nav-hub-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg><span>Deen</span></button>
     <button class="nav-hub-item" id="nav-hub-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg><span>Budget</span></button>
 </nav>
 
@@ -1918,5 +1927,6 @@
     }
 </script>
 <script type="module" src="app.js"></script>
+<script src="radio.js" defer></script>
 </body>
 </html>

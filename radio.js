@@ -48,6 +48,9 @@
     ];
 
     const MINE_KEY = 'hisab_radio_mine';
+    const FOLLOW_KEY = 'hisab_radio_following';
+    const NEW_KEY = 'hisab_radio_new';
+    function readCache(k) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && Array.isArray(v.items) ? v : null; } catch (e) { return null; } }
     const DIAL_KEY = 'hisab_radio_dial';
     const KIND_LABEL = { show: 'Podcast', episode: 'Episode', audiobook: 'Audiobook' };
 
@@ -72,6 +75,9 @@
     function stations() {
         const mine = loadMine();
         const list = STATIONS.slice();
+        const fol = readCache(FOLLOW_KEY), fresh = readCache(NEW_KEY);
+        if (fol && fol.items.length) list.unshift({ id: 'following', name: 'Following', freq: '106.2', blurb: 'The shows you follow on Spotify.', items: fol.items });
+        if (fresh && fresh.items.length) list.unshift({ id: 'new', name: 'New from your shows', freq: '107.8', blurb: 'Latest episodes from the shows you follow on Spotify.', items: fresh.items });
         if (mine.length) list.unshift({ id: 'mine', name: 'My picks', freq: '104.5', blurb: 'Shows and episodes you added.', items: mine });
         return list;
     }
@@ -116,6 +122,184 @@
     }
 
     let rendered = false;
+
+    // ---------- Spotify account (Web API, PKCE sign-in: no server and no secret needed) ----------
+    // Saf creates a Spotify developer app once and pastes its Client ID here (Client IDs are not secret).
+    const SPOTIFY_CLIENT_ID = '';
+    const CID_KEY = 'hisab_spotify_client_id', AUTH_KEY = 'hisab_spotify_auth', PKCE_KEY = 'hisab_spotify_pkce';
+    const SCOPES = 'user-library-read user-follow-read user-read-playback-position';
+    const SP = {
+        clientId() { return (localStorage.getItem(CID_KEY) || SPOTIFY_CLIENT_ID || '').trim(); },
+        redirectUri() { return location.origin + '/'; },
+        auth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; } },
+        connected() { return !!(this.auth() && this.auth().refresh); },
+        b64url(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+        async connect() {
+            const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(48)));
+            const challenge = this.b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+            const state = this.b64url(crypto.getRandomValues(new Uint8Array(12)));
+            localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state }));
+            const q = new URLSearchParams({ response_type: 'code', client_id: this.clientId(), scope: SCOPES, redirect_uri: this.redirectUri(), state, code_challenge_method: 'S256', code_challenge: challenge });
+            location.assign('https://accounts.spotify.com/authorize?' + q);
+        },
+        async token(body) {
+            const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: this.clientId(), ...body }) });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || ('HTTP ' + r.status));
+            const old = this.auth() || {};
+            const a = { access: j.access_token, refresh: j.refresh_token || old.refresh, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000 };
+            localStorage.setItem(AUTH_KEY, JSON.stringify(a));
+            return a;
+        },
+        // Runs on page load: finishes the sign-in when Spotify sends the browser back with ?code=…
+        async handleRedirect() {
+            const q = new URLSearchParams(location.search);
+            if (!q.has('state') || !(q.has('code') || q.has('error'))) return;
+            let saved = null; try { saved = JSON.parse(localStorage.getItem(PKCE_KEY) || 'null'); } catch (e) { }
+            if (!saved || saved.state !== q.get('state')) return;
+            localStorage.removeItem(PKCE_KEY);
+            history.replaceState(null, '', location.pathname + '#radio');
+            localStorage.setItem('hisab_active_tab', 'radio');
+            if (q.get('error')) { this.lastError = 'Spotify sign-in was cancelled (' + q.get('error') + ').'; }
+            else {
+                try { await this.token({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: this.redirectUri(), code_verifier: saved.verifier }); await syncFollowing(true); }
+                catch (e) { this.lastError = 'Spotify sign-in failed: ' + e.message; }
+            }
+            if (typeof window.switchTab === 'function') window.switchTab('radio');
+            if (rendered) render();
+        },
+        async api(path) {
+            let a = this.auth();
+            if (!a) throw new Error('not connected');
+            if (Date.now() > a.exp) a = await this.token({ grant_type: 'refresh_token', refresh_token: a.refresh });
+            let r = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + a.access } });
+            if (r.status === 401) { a = await this.token({ grant_type: 'refresh_token', refresh_token: a.refresh }); r = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + a.access } }); }
+            if (r.status === 403) throw new Error('Spotify refused (403). The account may need Premium, or be added under User Management in your Spotify developer app.');
+            if (!r.ok) throw new Error('Spotify error ' + r.status);
+            return r.json();
+        },
+        disconnect() { [AUTH_KEY, FOLLOW_KEY, NEW_KEY].forEach(k => localStorage.removeItem(k)); },
+    };
+
+    function clip(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+
+    // Pull followed shows (and their newest episodes) into two stations. Cached for 6 hours.
+    async function syncFollowing(force) {
+        if (!SP.connected()) return;
+        const fol = readCache(FOLLOW_KEY);
+        if (!force && fol && Date.now() - fol.at < 6 * 3600 * 1000) return;
+        const shows = [];
+        for (let off = 0; off < 200; off += 50) {
+            const j = await SP.api('/me/shows?limit=50&offset=' + off);
+            (j.items || []).forEach(x => x.show && shows.push(x.show));
+            if (!j.next) break;
+        }
+        const items = shows.map(sh => ({ kind: 'show', id: sh.id, title: sh.name, by: sh.publisher || '', note: clip(sh.description, 110) }));
+        localStorage.setItem(FOLLOW_KEY, JSON.stringify({ at: Date.now(), items }));
+        const eps = [];
+        await Promise.all(shows.slice(0, 25).map(async sh => {
+            try {
+                const j = await SP.api('/shows/' + sh.id + '/episodes?limit=2');
+                (j.items || []).filter(Boolean).forEach(e => eps.push({ kind: 'episode', id: e.id, title: e.name, by: sh.name, note: (e.release_date || '') + (e.duration_ms ? ' · ' + Math.round(e.duration_ms / 60000) + ' min' : ''), date: e.release_date || '' }));
+            } catch (e) { /* skip one show */ }
+        }));
+        eps.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        localStorage.setItem(NEW_KEY, JSON.stringify({ at: Date.now(), items: eps.slice(0, 30) }));
+    }
+
+    async function searchSpotify(q) {
+        const j = await SP.api('/search?' + new URLSearchParams({ q, type: 'show,episode,audiobook', limit: '10', market: 'from_token' }));
+        const out = [];
+        (j.shows?.items || []).filter(Boolean).forEach(x => out.push({ kind: 'show', id: x.id, title: x.name, by: x.publisher || '', note: clip(x.description, 100) }));
+        (j.episodes?.items || []).filter(Boolean).forEach(x => out.push({ kind: 'episode', id: x.id, title: x.name, by: x.release_date || '', note: clip(x.description, 100) }));
+        (j.audiobooks?.items || []).filter(Boolean).forEach(x => out.push({ kind: 'audiobook', id: x.id, title: x.name, by: (x.authors || []).map(a => a.name).join(', '), note: clip(x.description, 100) }));
+        return out;
+    }
+
+    function spotifyPanelHtml() {
+        if (!SP.connected()) {
+            const cid = SP.clientId();
+            return `<div class="radio-sp">
+                <div class="radio-sp-head"><b>Connect your Spotify</b><span>Search all podcasts and bring in the shows you follow.</span></div>
+                ${SP.lastError ? `<div class="radio-add-msg">${esc(SP.lastError)}</div>` : ''}
+                ${cid ? `<button class="btn-sm radio-sp-connect" data-sp="connect">Connect Spotify</button>
+                         <button class="btn-sm btn-ghost" data-sp="reset-id">Change Client ID</button>`
+                      : `<div class="radio-sp-setup">One-time setup: create an app at developer.spotify.com, add this Redirect URI to it, then paste the app's Client ID.
+                            <code>${esc(SP.redirectUri())}</code>
+                            <div class="radio-add-row"><input id="radio-sp-cid" placeholder="Spotify Client ID" aria-label="Spotify Client ID"><button class="btn-sm" data-sp="save-id">Save</button></div></div>`}
+            </div>`;
+        }
+        const fol = readCache(FOLLOW_KEY);
+        return `<div class="radio-sp">
+            <form class="radio-search" autocomplete="off">
+                <div class="radio-add-row">
+                    <input type="search" id="radio-search-input" placeholder="Search podcasts, episodes and audiobooks" aria-label="Search Spotify">
+                    <button type="submit" class="btn-sm">Search</button>
+                </div>
+            </form>
+            <div id="radio-search-results"></div>
+            <div class="radio-sp-foot">
+                <span>Spotify connected${fol ? ' · ' + fol.items.length + ' followed shows' : ''}</span>
+                <button class="btn-sm btn-ghost" data-sp="refresh">Refresh my shows</button>
+                <button class="btn-sm btn-ghost" data-sp="disconnect">Disconnect</button>
+            </div>
+            ${SP.lastError ? `<div class="radio-add-msg">${esc(SP.lastError)}</div>` : ''}
+        </div>`;
+    }
+
+    function addToMine(it) {
+        const mine = loadMine();
+        if (mine.some(m => m.id === it.id)) return false;
+        mine.unshift({ kind: it.kind, id: it.id, title: it.title, by: it.by || '', note: it.note || '' });
+        saveMine(mine);
+        return true;
+    }
+
+    function bindSpotifyPanel(root) {
+        root.querySelectorAll('[data-sp]').forEach(b => b.addEventListener('click', async () => {
+            const what = b.dataset.sp;
+            SP.lastError = '';
+            if (what === 'save-id') {
+                const v = (document.getElementById('radio-sp-cid').value || '').trim();
+                if (!/^[0-9a-f]{32}$/i.test(v)) { SP.lastError = 'A Client ID is 32 letters and numbers, from your app\'s page on developer.spotify.com.'; return render(); }
+                localStorage.setItem(CID_KEY, v); return render();
+            }
+            if (what === 'reset-id') { localStorage.removeItem(CID_KEY); return render(); }
+            if (what === 'connect') return SP.connect();
+            if (what === 'disconnect') { SP.disconnect(); return render(); }
+            if (what === 'refresh') {
+                b.disabled = true; b.textContent = 'Refreshing…';
+                try { await syncFollowing(true); localStorage.setItem(DIAL_KEY, 'new'); } catch (e) { SP.lastError = e.message; }
+                return render();
+            }
+        }));
+        const form = root.querySelector('.radio-search');
+        if (!form) return;
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const q = document.getElementById('radio-search-input').value.trim();
+            const box = document.getElementById('radio-search-results');
+            if (!q) return;
+            box.innerHTML = '<div class="radio-station-blurb">Searching…</div>';
+            try {
+                const res = await searchSpotify(q);
+                if (!res.length) { box.innerHTML = '<div class="radio-station-blurb">Nothing found.</div>'; return; }
+                box.innerHTML = `<div class="radio-results">${res.map((it, i) => `<div class="radio-result">
+                    <div class="grow"><span class="radio-kind">${esc(KIND_LABEL[it.kind])}</span><div class="radio-card-title">${esc(it.title)}</div>
+                    ${it.by ? `<div class="radio-card-by">${esc(it.by)}</div>` : ''}${it.note ? `<div class="radio-card-note">${esc(it.note)}</div>` : ''}</div>
+                    <div class="radio-result-actions"><button class="btn-sm" data-rplay="${i}"><svg class="icon icon-sm"><use href="#i-play"/></svg>Play</button>
+                    <button class="btn-sm btn-ghost" data-radd="${i}">+ My picks</button></div></div>`).join('')}</div>`;
+                box.querySelectorAll('[data-rplay]').forEach(b => b.addEventListener('click', () => {
+                    deck.queue = res.map(x => ({ ...x, station: 'Search' })); deck.pos = +b.dataset.rplay;
+                    deck.load(deck.queue[deck.pos], true);
+                    document.querySelector('#tab-radio .radio-onair')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }));
+                box.querySelectorAll('[data-radd]').forEach(b => b.addEventListener('click', () => {
+                    b.textContent = addToMine(res[+b.dataset.radd]) ? 'Added' : 'Already added'; b.disabled = true;
+                }));
+            } catch (err) { box.innerHTML = `<div class="radio-add-msg">${esc(err.message)}</div>`; }
+        });
+    }
 
     function fmt(ms) {
         const t = Math.max(0, Math.round((ms || 0) / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
@@ -227,6 +411,7 @@
                 </div>
                 <div class="radio-time" id="radio-time"></div>
             </div>
+            ${spotifyPanelHtml()}
             <div class="radio-dial" role="tablist" aria-label="Stations">
                 ${list.map(s => `<button role="tab" class="radio-freq ${s.id === dial ? 'active' : ''}" data-dial="${s.id}" aria-selected="${s.id === dial}">
                     <span class="f">${s.freq}</span><span class="n">${esc(s.name)}</span></button>`).join('')}
@@ -255,6 +440,8 @@
         if (oldDeck) root.querySelector('.radio-onair').replaceWith(oldDeck);
         else root.querySelectorAll('[data-ctl]').forEach(b => b.addEventListener('click', () => deck.control(b.dataset.ctl)));
         deck.mount(deck.current || air, list);
+        bindSpotifyPanel(root);
+        if (SP.connected()) syncFollowing(false).then(() => { if (!readCache(FOLLOW_KEY) || list.length !== stations().length) render(); }).catch(e => { SP.lastError = e.message; });
         root.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => {
             const mine = loadMine(); mine.splice(+b.dataset.remove, 1); saveMine(mine); render();
         }));
@@ -304,6 +491,7 @@
         maybe();
     }
 
-    window.HisabRadio = { STATIONS, parseSpotifyLink, onAirToday, render, deck, isRendered: () => rendered };
+    window.HisabRadio = { STATIONS, parseSpotifyLink, onAirToday, render, deck, SP, isRendered: () => rendered };
+    SP.handleRedirect().catch(() => { });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
 })();

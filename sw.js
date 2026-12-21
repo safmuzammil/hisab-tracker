@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hisab-v95';
+const CACHE_NAME = 'hisab-v96';
 const urlsToCache = [
     './',
     './index.html',

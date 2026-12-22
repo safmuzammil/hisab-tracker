@@ -516,7 +516,8 @@
                 const prev = window.onYouTubeIframeAPIReady;
                 window.onYouTubeIframeAPIReady = () => { if (typeof prev === 'function') prev(); res(window.YT); };
                 const sc = document.createElement('script');
-                sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; sc.onerror = () => { this.ytLoading = null; rej(new Error('YouTube could not load')); };
+                sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; sc.onerror = () => { this.ytLoading = null; rej(new Error('YouTube script blocked')); };
+                setTimeout(() => { if (!(window.YT && window.YT.Player)) { this.ytLoading = null; rej(new Error('YouTube script timed out')); } }, 12000);
                 document.head.appendChild(sc);
             });
             return this.ytLoading;
@@ -553,7 +554,19 @@
                     if (!this.yt || !this.yt.getCurrentTime) return;
                     this.state.position = (this.yt.getCurrentTime() || 0) * 1000; this.state.duration = (this.yt.getDuration() || 0) * 1000; this.syncUi();
                 }, 1000);
-            }).catch(() => { slot.innerHTML = `<div class="radio-embed radio-embed-wait radio-yt-fail">YouTube couldn't load. <a href="${openUrl(it)}" target="_blank" rel="noopener">Open on YouTube</a></div>`; });
+            }).catch(err => {
+                // The controllable player couldn't start (script blocked, slow network, player error):
+                // fall back to YouTube's plain embed so it still plays; only the skip/speed buttons stop working.
+                if (this.current !== it) return;
+                console.warn('[radio] YouTube API failed, using plain embed:', err);
+                if (this.ytTimer) { clearInterval(this.ytTimer); this.ytTimer = 0; }
+                this.yt = null;
+                const src = it.vid
+                    ? `https://www.youtube.com/embed/${it.vid}?playsinline=1&rel=0${it.list ? '&list=' + it.list : ''}${want ? '&autoplay=1' : ''}`
+                    : `https://www.youtube.com/embed/videoseries?list=${it.list}&playsinline=1&rel=0${want ? '&autoplay=1' : ''}`;
+                slot.innerHTML = `<div class="radio-yt"><iframe title="${esc(it.title)} on YouTube" src="${src}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+                this.syncUi();
+            });
         },
         mount(it, list) {
             if (!it) return;

@@ -90,6 +90,7 @@
 <!-- ============ ICON SPRITE (Lucide, MIT) ============ -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
+        <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
         <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></symbol>
         <symbol id="i-check-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 5-5"/></symbol>
         <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
@@ -164,7 +165,7 @@
     <button class="drawer-item active" id="drawer-nav-dashboard" onclick="switchTab('dashboard')"><svg class="icon"><use href="#i-home"/></svg>Today</button>
     <button class="drawer-item" id="drawer-nav-tasks" onclick="switchTab('tasks')"><svg class="icon"><use href="#i-check-square"/></svg>Tasks<span class="count" id="drawer-count-tasks"></span></button>
     <button class="drawer-item" id="drawer-nav-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg>Deen</button>
-    <button class="drawer-item" id="drawer-nav-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg>Budget</button>
+    <button class="drawer-item" id="drawer-nav-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg>Money</button>
     <button class="drawer-item" id="drawer-nav-backlog" onclick="switchTab('backlog')"><svg class="icon"><use href="#i-bookmark"/></svg>Saved</button>
     <button class="drawer-item" id="drawer-nav-read" onclick="switchTab('read')"><svg class="icon"><use href="#i-quran"/></svg>Read</button>
     <button class="drawer-item" id="drawer-nav-play" onclick="switchTab('play')"><svg class="icon"><use href="#i-puzzle"/></svg>Play<span class="count" id="drawer-count-play"></span></button>
@@ -246,13 +247,14 @@
             </div>
         </div>
 
+        <div class="my" id="dash-prayer"></div>
         <div id="dash-penalty-banner-wrap"></div>
         <div id="backup-nudge"></div>
 
         <!-- Today's agenda -->
         <div class="card" id="today-agenda-card">
             <div class="card-head">
-                <h3><svg class="icon" style="color:var(--brand)"><use href="#i-check-square"/></svg>Today's tasks</h3>
+                <h3><svg class="icon" style="color:var(--brand)"><use href="#i-check-square"/></svg>Left for today</h3>
                 <div style="display:flex; gap:6px;">
                     <button class="btn-sm btn-ghost" onclick="switchTab('tasks')">View all</button>
                     <button class="btn-sm btn-soft" onclick="cancelEdit(); openModal('task-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button>
@@ -267,40 +269,11 @@
             <div id="dash-today-list"></div>
         </div>
 
-        <div class="section-title"><h3>Your spaces</h3></div>
-        <div class="bento-tiles-grid">
-            <div class="bento-tile tile-tasks" onclick="switchTab('tasks')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-check-square"/></svg></span><span class="bento-tile-badge" id="tile-tasks-badge"></span></div>
-                <div><div class="bento-tile-title">Tasks</div><div class="bento-tile-sub" id="tile-tasks-sub">Loading…</div></div>
-            </div>
-            <div class="bento-tile tile-habits" onclick="switchTab('bad-habits')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-shield"/></svg></span><span class="bento-tile-badge" id="tile-habits-badge"></span></div>
-                <div><div class="bento-tile-title">Habits</div><div class="bento-tile-sub" id="tile-habits-sub">Good & bad streaks</div></div>
-            </div>
-            <div class="bento-tile tile-deen" onclick="switchTab('deen')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-moon-star"/></svg></span><span class="bento-tile-badge" id="tile-deen-badge"></span></div>
-                <div><div class="bento-tile-title">Deen</div><div class="bento-tile-sub" id="tile-deen-sub">Prayers & Quran</div></div>
-            </div>
-            <div class="bento-tile tile-budget" onclick="switchTab('budget')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-wallet"/></svg></span><span class="bento-tile-badge" id="tile-budget-badge"></span></div>
-                <div><div class="bento-tile-title">Budget</div><div class="bento-tile-sub" id="tile-budget-sub">Expenses & debts</div></div>
-            </div>
-            <div class="bento-tile tile-backlog" onclick="switchTab('backlog')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-bookmark"/></svg></span><span class="bento-tile-badge" id="tile-saved-badge"></span></div>
-                <div><div class="bento-tile-title">Saved</div><div class="bento-tile-sub" id="tile-saved-sub">Watch & read later</div></div>
-            </div>
-            <div class="bento-tile tile-journal" onclick="switchTab('journal')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-book"/></svg></span><span class="bento-tile-badge" id="tile-journal-badge"></span></div>
-                <div><div class="bento-tile-title">Journal</div><div class="bento-tile-sub" id="tile-journal-sub">Daily reflection</div></div>
-            </div>
-            <div class="bento-tile tile-play" onclick="switchTab('play')">
-                <div class="bento-tile-icon"><span class="ic"><svg class="icon"><use href="#i-puzzle"/></svg></span></div>
-                <div><div class="bento-tile-title">Play</div><div class="bento-tile-sub" id="tile-play-sub">Today's brain games</div></div>
-            </div>
-        </div>
+        <div class="my my-sec" id="dash-money"></div>
+        <div class="my my-sec" id="dash-resume"></div>
 
+        <details class="my-more my" id="charity-fold"><summary>Charity wallet and lifetime totals</summary>
         <div id="spiritual-milestones"></div>
-
         <!-- Charity / penalty wallet -->
         <div class="card" id="charity-dashboard-card">
             <div class="card-head">
@@ -323,6 +296,7 @@
                 <button class="btn-secondary" onclick="deductFromSurplus()">Use surplus</button>
             </div>
         </div>
+        </details>
 
         <!-- Analytics -->
         <div class="card collapsible-card" id="analytics-card">
@@ -521,7 +495,7 @@
         <!-- ---------- Zakat ---------- -->
         <div class="deen-view" data-dview="zakat">
         <div class="card">
-            <div class="card-head"><h3>Zakat</h3><button class="btn-sm btn-soft" onclick="openZakatInBudget()">Open calculator</button></div>
+            <div class="card-head"><h3>Zakat</h3><button class="btn-sm btn-soft" onclick="openZakatInBudget()">Open Zakat</button></div>
             <div id="deen-zakat-summary"></div>
         </div>
         </div>
@@ -660,85 +634,55 @@
 
     <!-- ===================== BUDGET ===================== -->
     <section id="tab-budget" class="tab-content">
-        <div class="page-head">
-            <div><h2>Budget</h2><div class="sub">Spending, people you lend to or borrow from, and zakat</div></div>
-            <div class="actions">
-                <button class="btn-sm" onclick="openExpenseModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Expense</button>
-                <button class="btn-sm btn-soft" onclick="openIncomeModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Income</button>
-                <button class="btn-sm btn-secondary" onclick="openDebtModal()"><svg class="icon icon-sm"><use href="#i-handshake"/></svg>Lend / borrow</button>
-            </div>
+        <div class="page-head my-head">
+            <h2>Money</h2>
+            <button class="btn-sm" onclick="openAdd('out')"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button>
         </div>
 
-        <div class="horizontal-pill-slider" id="budget-view-pills">
-            <button class="filter-pill active" data-bview="overview" onclick="setBudgetView('overview')">Overview</button>
-            <button class="filter-pill" data-bview="expenses" onclick="setBudgetView('expenses')">Transactions</button>
-            <button class="filter-pill" data-bview="people" onclick="setBudgetView('people')">People <span class="c" id="bview-people-count">0</span></button>
-            <button class="filter-pill" data-bview="zakat" onclick="setBudgetView('zakat')">Zakat</button>
+        <div class="my-nav" id="budget-view-pills" role="tablist" aria-label="Money">
+            <button role="tab" class="active" data-bview="overview" onclick="setBudgetView('overview')">Overview</button>
+            <button role="tab" data-bview="expenses" onclick="setBudgetView('expenses')">Activity</button>
+            <button role="tab" data-bview="invest" onclick="setBudgetView('invest')">Invest</button>
+            <button role="tab" data-bview="people" onclick="setBudgetView('people')">People <span class="c" id="bview-people-count">0</span></button>
+            <button role="tab" data-bview="zakat" onclick="setBudgetView('zakat')">Zakat</button>
         </div>
 
         <!-- ---------- Overview ---------- -->
-        <div class="budget-view active" data-bview="overview">
-        <div class="snap-grid" id="budget-snapshot"></div>
-        <button class="report-cta" onclick="openMonthlyReport(0)"><svg class="icon"><use href="#i-chart"/></svg><span><b>Monthly report</b><span class="muted" id="report-cta-sub">Income, spending, savings, Deen and tasks</span></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>
-        <div id="budget-upcoming"></div>
-
-        <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:12px;">
-                <div>
-                    <div style="font-weight:750; font-size:15px;" id="budget-month-title">This month</div>
-                    <div class="muted" style="font-size:13px;" id="budget-limit-line">Limit ₹<span id="budget-limit-display">0</span> · <a href="#" onclick="toggleLimitForm(); return false;">change</a></div>
-                </div>
-                <div style="text-align:right;">
-                    <div class="big-figure" style="color:var(--indigo)">₹<span id="budget-spent">0</span></div>
-                    <div class="muted" style="font-size:12px;">spent</div>
-                </div>
+        <div class="budget-view active my" data-bview="overview">
+            <div class="my-cols">
+                <div class="my-col1"><div id="mo-hero"></div><div id="budget-recent" class="my-sec"></div></div>
+                <div class="my-col2"><div id="mo-own"></div><div id="budget-upcoming"></div></div>
             </div>
-            <div class="progress-bar-container"><div id="budget-progress-fill" class="progress-bar-fill" style="width:0%; background:var(--indigo)"></div></div>
-            <div style="display:flex; justify-content:space-between; font-size:12.5px;" class="muted">
-                <span>₹0</span><span id="budget-remaining-text">₹0 remaining</span>
-            </div>
-            <div class="month-money" id="month-money-line"></div>
-            <div id="budget-limit-form" style="margin-top:14px;">
-                <label class="field-label" for="budget-set-limit">Monthly spending limit (optional)</label>
-                <div class="inline-form">
-                    <input type="number" id="budget-set-limit" placeholder="e.g. 30000" inputmode="decimal">
-                    <button class="btn-secondary" onclick="setBudgetLimit()">Save</button>
-                </div>
+            <button class="my-row my-report" onclick="openMonthlyReport(0)"><span class="my-ico"><svg class="icon"><use href="#i-chart"/></svg></span><span class="my-g"><b>Monthly report</b><small id="report-cta-sub">Income, spending, savings, Deen and tasks</small></span><svg class="icon icon-sm"><use href="#i-chevron-right"/></svg></button>
+            <div class="dashboard-grid">
+                <div class="card" id="category-breakdown-list"></div>
+                <div id="savings-goal-card"></div>
             </div>
         </div>
 
-        <div class="card" id="budget-recent"></div>
-
-        <div id="savings-goal-card"></div>
-
-        <div class="dashboard-grid">
-            <div class="card">
-                <div class="card-head"><h3>Spending by category</h3></div>
-                <div style="height:200px;"><canvas id="expenseCategoryChart"></canvas></div>
-            </div>
-            <div class="card" id="category-breakdown-list"></div>
-        </div>
-        </div>
+        <!-- ---------- Invest ---------- -->
+        <div class="budget-view my" data-bview="invest"><div id="invest-main"></div></div>
 
         <!-- ---------- Expenses ---------- -->
-        <div class="budget-view" data-bview="expenses">
+        <div class="budget-view my" data-bview="expenses">
         <div class="month-nav">
             <button class="btn-icon" onclick="shiftExpenseMonth(-1)" aria-label="Previous month"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
             <div class="mn-mid"><div class="mn-title" id="expense-month-label">This month</div><div class="muted" style="font-size:12.5px;" id="expense-month-total"></div></div>
             <button class="btn-icon" onclick="shiftExpenseMonth(1)" aria-label="Next month"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
         </div>
-        <div class="tx-sum" id="tx-sum"></div>
-        <div class="copy-month-row"><span class="cm-l"><svg class="icon icon-sm"><use href="#i-copy"/></svg>Copy this month:</span><button class="btn-sm btn-secondary" onclick="copyMonth('all')">All transactions</button><button class="btn-sm btn-secondary" onclick="copyMonth('out')">Only expenses</button><button class="btn-sm btn-secondary" onclick="copyMonth('in')">Only income</button></div>
+        <div class="my-3 my-sums" id="tx-sum"></div>
         <div class="horizontal-pill-slider" id="tx-filter-pills" style="margin-bottom:10px;">
             <button class="filter-pill active" data-tf="all" onclick="setTxFilter('all')">All</button>
-            <button class="filter-pill" data-tf="in" onclick="setTxFilter('in')">Income</button>
-            <button class="filter-pill" data-tf="out" onclick="setTxFilter('out')">Spending</button>
-            <button class="filter-pill" data-tf="people" onclick="setTxFilter('people')">Lend / borrow</button>
+            <button class="filter-pill" data-tf="in" onclick="setTxFilter('in')">Received</button>
+            <button class="filter-pill" data-tf="out" onclick="setTxFilter('out')">Spent</button>
+            <button class="filter-pill" data-tf="inv" onclick="setTxFilter('inv')">Invested</button>
+            <button class="filter-pill" data-tf="people" onclick="setTxFilter('people')">Lent or borrowed</button>
             <button class="filter-pill" data-tf="zakat" onclick="setTxFilter('zakat')">Zakat</button>
         </div>
         <div class="tx-note" id="tx-other-line"></div>
         <input type="search" id="expense-search" placeholder="Search by name, note or category" oninput="renderTransactions()" style="margin-bottom:12px;">
         <div id="expense-list-container" style="margin-bottom:8px;"></div>
+        <div class="copy-month-row"><span class="cm-l"><svg class="icon icon-sm"><use href="#i-copy"/></svg>Copy this month:</span><button class="btn-sm btn-secondary" onclick="copyMonth('all')">All transactions</button><button class="btn-sm btn-secondary" onclick="copyMonth('out')">Only expenses</button><button class="btn-sm btn-secondary" onclick="copyMonth('in')">Only income</button></div>
 
         <div class="section-title"><h3>Monthly income</h3><button class="btn-sm btn-soft" onclick="openIncomeModal({ recurring: true })"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
         <div class="card" style="padding:6px 16px;"><div id="recurring-income-list"></div></div>
@@ -767,7 +711,7 @@
         </div>
 
         <!-- ---------- Zakat (Shafi'i hawl on the Hijri calendar) ---------- -->
-        <div class="budget-view" data-bview="zakat">
+        <div class="budget-view my" data-bview="zakat">
         <div id="zakat-main"></div>
         </div>
     </section>
@@ -1039,6 +983,17 @@
             <button class="btn-secondary btn-danger-soft" id="expense-delete-btn" onclick="deleteExpense(document.getElementById('expense-edit-id').value)" style="display:none;">Delete</button>
             <button onclick="addExpense()">Save expense</button>
         </div>
+    </div>
+</div>
+
+<!-- Investments: form, upload, halal check -->
+<div id="inv-modal" class="modal-overlay" onclick="if(event.target === this) closeModal('inv-modal')">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="inv-title">
+        <div class="modal-head">
+            <h2 id="inv-title">Add to Money</h2>
+            <button class="btn-icon" onclick="closeModal('inv-modal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="inv-body" class="my"></div>
     </div>
 </div>
 
@@ -1714,7 +1669,7 @@
             <button class="hist-filter-btn" onclick="filterHistory('tasks', this)">Tasks</button>
             <button class="hist-filter-btn" onclick="filterHistory('habits', this)">Habits</button>
             <button class="hist-filter-btn" onclick="filterHistory('deen', this)">Deen</button>
-            <button class="hist-filter-btn" onclick="filterHistory('budget', this)">Budget</button>
+            <button class="hist-filter-btn" onclick="filterHistory('budget', this)">Money</button>
             <button class="hist-filter-btn" onclick="filterHistory('backlog', this)">Saved</button>
         </div>
         <div id="history-list"></div>
@@ -1896,7 +1851,7 @@
         <button class="nav-hub-fab" id="btn-quick-action" onclick="openQuickActionSheet()" aria-label="Quick add"><svg class="icon"><use href="#i-plus"/></svg></button>
     </div>
     <button class="nav-hub-item" id="nav-hub-deen" onclick="switchTab('deen')"><svg class="icon"><use href="#i-moon-star"/></svg><span>Deen</span></button>
-    <button class="nav-hub-item" id="nav-hub-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg><span>Budget</span></button>
+    <button class="nav-hub-item" id="nav-hub-budget" onclick="switchTab('budget')"><svg class="icon"><use href="#i-wallet"/></svg><span>Money</span></button>
 </nav>
 
 <!-- Quick actions -->
@@ -1917,8 +1872,9 @@
     <div style="font-weight:750; font-size:16px; margin:0 2px 14px;">Quick add</div>
     <div class="quick-action-grid">
         <div class="quick-action-tile tile-tasks" onclick="closeQuickActionSheet(); cancelEdit(); openModal('task-modal');"><span class="ic"><svg class="icon"><use href="#i-check-square"/></svg></span>Task</div>
-        <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openExpenseModal();"><span class="ic"><svg class="icon"><use href="#i-receipt"/></svg></span>Expense</div>
-        <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openIncomeModal();"><span class="ic"><svg class="icon"><use href="#i-wallet"/></svg></span>Income</div>
+        <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openExpenseModal();"><span class="ic"><svg class="icon"><use href="#i-receipt"/></svg></span>Spent</div>
+        <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openIncomeModal();"><span class="ic"><svg class="icon"><use href="#i-wallet"/></svg></span>Received</div>
+        <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openInvForm();"><span class="ic"><svg class="icon"><use href="#i-trend"/></svg></span>Invested</div>
         <div class="quick-action-tile tile-budget" onclick="closeQuickActionSheet(); openDebtModal();"><span class="ic"><svg class="icon"><use href="#i-handshake"/></svg></span>Lend / borrow</div>
         <div class="quick-action-tile tile-habits" onclick="closeQuickActionSheet(); cancelEditGoodHabit(); openModal('good-habit-modal');"><span class="ic"><svg class="icon"><use href="#i-shield"/></svg></span>Habit</div>
         <div class="quick-action-tile tile-deen" onclick="closeQuickActionSheet(); switchTab('deen');"><span class="ic"><svg class="icon"><use href="#i-moon-star"/></svg></span>Deen log</div>

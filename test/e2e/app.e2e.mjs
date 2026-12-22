@@ -27,12 +27,13 @@ async function route(r) {
         if (!f.startsWith(ROOT) || !existsSync(f)) return r.fulfill({ status: 404, body: '' });
         if (p === 'app.js' && process.env.HISAB_TEST_HOOKS !== '0') {
             // Give the test a handle on a few internals; the shipped file is unchanged.
-            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,history:()=>activityHistory,deen:()=>deenData,toDateKey,render,getTaskStatus,dailyDeenMap,extra:()=>extraData,rd:()=>rd(),loadSurahList,setUser:u=>{currentUser=u}}});\n';
+            const body = readFileSync(f, 'utf8') + '\n;Object.assign(window,{__t:{getTasks:()=>tasks,budget:()=>budgetData,balances:()=>accountBalances(),zakat:()=>zakatEngine(),history:()=>activityHistory,deen:()=>deenData,toDateKey,render,getTaskStatus,dailyDeenMap,extra:()=>extraData,rd:()=>rd(),loadSurahList,setUser:u=>{currentUser=u}}});\n';
             return r.fulfill({ body, headers: { 'content-type': 'text/javascript' } });
         }
         return r.fulfill({ path: f, headers: { 'content-type': TYPES[p.split('.').pop()] || 'application/octet-stream' } });
     }
     for (const [name, body] of Object.entries(STUB)) if (u.includes(name)) return r.fulfill({ body, headers: { 'content-type': 'text/javascript' } });
+    if (process.env.SHOTS && /fonts\.(googleapis|gstatic)\.com/.test(u)) return r.continue(); // real fonts in screenshots
     if (process.env.OFFLINE_CDN === '1' || !/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com/.test(u)) return r.fulfill({ status: 503, body: '' });
     return r.continue();
 }
@@ -52,10 +53,11 @@ function seed(now) {
 
 let browser, failures = 0, passed = 0;
 async function check(name, fn) {
+    if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // ONLY='Money' runs just those
     try { await fn(); passed++; console.log('  ✓ ' + name); }
     catch (e) { failures++; console.log('  ✗ ' + name + '\n      ' + String(e && e.message || e).split('\n').slice(0, 6).join('\n      ')); }
 }
-async function openApp({ at = new Date(2026, 11, 7, 10, 0), hash = '#dashboard', viewport = { width: 1280, height: 900 } } = {}) {
+async function openApp({ at = new Date(2026, 11, 7, 10, 0), hash = '#dashboard', viewport = { width: 1280, height: 900 }, more = {} } = {}) {
     const ctx = await browser.newContext({ serviceWorkers: 'block', viewport });
     await ctx.route('**/*', route);
     const page = await ctx.newPage();
@@ -64,7 +66,7 @@ async function openApp({ at = new Date(2026, 11, 7, 10, 0), hash = '#dashboard',
     page.on('console', m => { if (m.type() === 'error' && !IGNORE.test(m.text())) errors.push('console: ' + m.text()); });
     page.on('dialog', d => d.dismiss().catch(() => { }));
     await page.clock.install({ time: at });
-    const s = seed(at.getTime());
+    const s = { ...seed(at.getTime()), ...more };
     await page.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in s) localStorage.setItem(k, typeof s[k] === 'string' ? s[k] : JSON.stringify(s[k])); } }, s);
     await page.goto('http://app.test/index.html' + hash);
     await page.clock.runFor(3000);
@@ -531,6 +533,89 @@ await check('Kitab: signed out it asks you to sign in; home shows examples and t
     await page.click('.kb-ex >> nth=1'); await page.clock.runFor(300);
     assert.match(await page.innerText('#kb-out'), /Sign in/);
     noErrors(errors); await ctx.close();
+});
+
+// ---------- Money ----------
+const NOW = new Date(2026, 11, 22, 14, 0);
+const at = (m, d) => new Date(2026, m - 1, d, 12).getTime();
+function moneySeed() {
+    const prices = {}; for (let t = Date.UTC(2025, 11, 20); t < NOW.getTime(); t += DAY) prices[new Date(t).toISOString().slice(0, 10)] = { s: 124.45, g: 10700, u: 84 };
+    return { hisab_prayer_times: { date: '2026-12-22', timings: { Fajr: '05:28', Dhuhr: '12:21', Asr: '15:42', Maghrib: '18:06', Isha: '19:20' } }, hisab_price_fetch: String(NOW.getTime()), hisab_budget: { limit: 35000, bills: [], people: [], incomeRecurring: [],
+        income: [{ id: 'i1', desc: 'December salary', source: 'salary', amount: 52000, date: at(12, 1), accountId: 'bank' }, { id: 'i2', desc: 'Freelance work', source: 'freelance', amount: 8000, date: at(12, 19), accountId: 'bank' }],
+        expenses: [{ id: 'e1', desc: 'Rent', category: 'bills', amount: 9000, date: at(12, 1), accountId: 'bank' }, { id: 'e2', desc: 'Groceries', category: 'food', amount: 14400, date: at(12, 22), accountId: 'bank' }],
+        debts: [{ id: 'd1', type: 'lent', desc: 'Faris', amount: 18000, date: at(11, 3), payments: [], repaid: 0, accountId: 'bank', dueDate: '2026-12-25' }],
+        zakat: { version: 2, startKey: '2026-02-01', mode: 'single', accounts: [{ id: 'bank', name: 'Bank', type: 'bank' }], defaultAccount: 'bank', openings: [{ id: 'o', accountId: 'bank', amount: 130000, heldSince: '2026-01-29' }], adjust: [], payments: [], assets: [{ id: 'g', cat: 'gold', name: 'Gold coins', mode: 'grams', grams: 4, karat: 24, heldSince: '2026-01-29' }], prices, overrides: {}, premiumPct: 10, nisabGrams: 595 } } };
+}
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }); };
+const fits = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page is wider than the screen');
+async function openMoney(o) { const a = await openApp(o); await a.page.evaluate(() => switchTab('budget')); await a.page.clock.runFor(300); return a; }
+const PHONE = { width: 390, height: 844 };
+
+await check('Money: buying from a salary lowers the bank, is not spending, keeps the salary\'s year; then selling', async () => {
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: moneySeed() });
+    await shot(page, 'overview-before');
+    const before = await page.evaluate(() => __t.balances().bank);
+    await page.evaluate(() => openAdd('out')); await page.click('#expense-modal .my-types button:has-text("Invested")');
+    await page.fill('#ivf-name', 'Sample Tech'); await page.fill('#ivf-symbol', 'SAMPLE'); await page.fill('#ivf-qty', '6'); await page.fill('#ivf-price', '1560');
+    await page.selectOption('#ivf-src', 'i:i1'); await page.clock.runFor(500);
+    assert.match(await page.innerText('#ivf-total'), /9,360/); assert.match(await page.innerText('#ivf-zakat'), /about ₹234 a year/); assert.match(await page.innerText('#ivf-foot'), /goes down ₹9,360/);
+    await shot(page, 'add'); await page.click('text=Save investment'); await page.clock.runFor(400);
+    assert.equal(await page.evaluate(() => __t.balances().bank), before - 9360);
+    const lot = await page.evaluate(() => __t.zakat().tranches.find(t => t.hid)); assert.equal(lot.amount, 9360);
+    for (const v of ['overview', 'expenses', 'invest', 'people', 'zakat']) { await page.evaluate(v => setBudgetView(v), v); await page.clock.runFor(300); await fits(page); await shot(page, v); }
+    assert.match(await page.innerText('#mo-hero'), /₹11,600/); // 35,000 limit − 23,400 spent: the shares aren't in it
+    await page.evaluate(() => openInvForm({ hid: __t.budget().holdings[0].id, type: 'sell' }));
+    await page.fill('#ivf-qty', '7'); await page.fill('#ivf-price', '2000'); await page.click('text=Save sale'); assert.equal(await page.evaluate(() => __t.budget().invTx.length), 1, 'sold more than held');
+    await page.fill('#ivf-qty', '2'); await page.click('text=Save sale'); await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => __t.balances().bank), before - 9360 + 4000);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Money: a SIP fills in dated instalments you can change', async () => {
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: moneySeed() });
+    await page.evaluate(() => openInvForm()); await page.click('#ivf-markets [data-v="MF"]'); await page.fill('#ivf-name', 'Sample Fund'); await page.click('text=SIP, bought regularly');
+    await page.fill('#ivs-start', '2025-12-05'); await page.fill('#ivs-amount', '1000'); await page.fill('#ivs-total', '96.5'); await page.press('#ivs-total', 'Tab'); await page.clock.runFor(500);
+    assert.equal(await page.locator('.my-sip').count(), 13);
+    await page.locator('.my-sip button').nth(3).click(); await page.locator('.my-sip input[type=date]').nth(0).fill('2025-12-08'); await page.clock.runFor(400);
+    await shot(page, 'sip');
+    await page.selectOption('#ivf-src', 'out'); await page.click('text=Save investment'); await page.clock.runFor(400);
+    const b = await page.evaluate(() => ({ tx: __t.budget().invTx.map(t => [t.hijri, t.qty, t.amount, t.accountId]), sip: __t.budget().sips[0], bank: __t.balances().bank }));
+    assert.equal(b.tx.length, 12); assert.ok(Math.abs(b.tx.reduce((s, t) => s + t[1], 0) - 96.5) < 1e-6); assert.ok(b.tx.every(t => t[2] === 1000 && t[3] === ''));
+    assert.equal(b.sip.lastKey, '2026-12-05'); assert.equal(b.bank, 130000 + 60000 - 23400 - 18000);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Money: uploading a file adds dated trades, asks for missing dates, and skips repeats', async () => {
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: moneySeed() });
+    const up = async (name, text) => { await page.evaluate(() => openInvUpload()); await page.setInputFiles('#ivu-file', { name, mimeType: 'text/csv', buffer: Buffer.from(text) }); await page.waitForSelector('.my-big, #inv-body .modal-actions'); };
+    const csv = 'Date,Company,Scrip Code,Side,Quantity,Price\n03-03-2026,Sample Tech,SAMPLE,Buy,14,1500\n17-06-2026,Sample Tech,SAMPLE,Sell,4,1600\n';
+    await page.evaluate(() => openInvUpload()); await shot(page, 'upload');
+    await up('trades.csv', csv); assert.match(await page.innerText('#inv-body'), /2 entries found/); await page.click('text=Add all 2'); await page.clock.runFor(300);
+    await up('trades.csv', csv); assert.match(await page.innerText('#inv-body'), /already in Hisab/);
+    await up('holdings.csv', 'Stock name,ISIN,Quantity,Average buy price,Closing price\nSample Motors,INE000000001,10,800,900\nSample Foods,INE000000002,12,100,110\n');
+    assert.match(await page.innerText('#inv-body'), /0 have a date. 2 need one/);
+    await page.locator('.my-item').nth(0).locator('input[type=date]').fill('2026-08-05'); await page.clock.runFor(200);
+    await page.locator('.my-item').nth(1).locator('text=It was a SIP').click(); await page.locator('#ivu1-start').fill('2026-07-10'); await page.press('#ivu1-start', 'Tab'); await page.clock.runFor(200);
+    assert.equal(await page.locator('#ivu1-rows .my-sip').count(), 6); await shot(page, 'review');
+    await page.click('text=Add all 2'); await page.clock.runFor(300);
+    const b = await page.evaluate(() => __t.budget()); assert.equal(b.holdings.length, 3); assert.equal(b.invTx.length, 2 + 1 + 6);
+    await page.evaluate(id => openHalal(id), b.holdings[0].id); await page.click('text=Type the figures');
+    for (const [k, v] of Object.entries({ revenue: 1000, haramIncome: 14, debt: 120, deposits: 90, marketValue: 1000 })) await page.fill('#hc-' + k, String(v));
+    await page.click('#hc-fig button'); assert.match(await page.innerText('.my-verdict'), /Needs checking/, 'business not confirmed'); await page.click('text=Type the figures');
+    for (const [k, v] of Object.entries({ revenue: 1000, haramIncome: 14, debt: 120, deposits: 90, marketValue: 1000 })) await page.fill('#hc-' + k, String(v));
+    await page.selectOption('#hc-business', 'pass'); await page.click('#hc-fig button'); assert.match(await page.innerText('.my-verdict'), /Passes/); await shot(page, 'halal');
+    await page.evaluate(() => { closeModal('inv-modal'); setBudgetView('invest'); }); await page.click('.my-hold-top'); await page.clock.runFor(200); await fits(page); await shot(page, 'invest-many');
+    noErrors(errors); await ctx.close();
+});
+
+await check('Money and Today at computer size, and dark', async () => {
+    const m = moneySeed(); m.hisab_budget.holdings = [{ id: 'h', market: 'IN', symbol: 'SAMPLE', name: 'Sample Tech', cur: 'INR', intent: 'long', count: 'full' }]; m.hisab_budget.invTx = [{ id: 't', hid: 'h', type: 'buy', qty: 20, price: 1500, amount: 30000, date: at(12, 5), accountId: 'bank', fromIncomeId: 'i1' }]; m.hisab_budget.zakat.hpx = { 'h|2026-12-21': 1582 };
+    for (const [viewport, dark] of [[{ width: 1280, height: 900 }, false], [PHONE, true], [PHONE, false]]) {
+        const { ctx, page, errors } = await openMoney({ at: NOW, viewport, more: { ...m, hisab_theme_mode: dark ? 'dark' : 'light' } }); const n = `${viewport.width}${dark ? 'd' : ''}`;
+        for (const v of ['overview', 'zakat', 'invest']) { await page.evaluate(v => setBudgetView(v), v); await page.clock.runFor(300); await fits(page); await shot(page, `${v}-${n}`); }
+        await page.evaluate(() => switchTab('dashboard')); await page.clock.runFor(600); await fits(page); await shot(page, `today-${n}`);
+        noErrors(errors); await ctx.close();
+    }
 });
 
 await browser.close();

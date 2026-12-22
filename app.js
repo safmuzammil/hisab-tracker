@@ -82,6 +82,7 @@ function openNavDrawer() {
 function scrollToCharity() {
     const card = document.getElementById('charity-dashboard-card');
     if (card) {
+        const fold = document.getElementById('charity-fold'); if (fold) fold.open = true;
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         card.style.transition = 'box-shadow 0.4s ease, border-color 0.4s ease';
         card.style.borderColor = 'var(--amber)';
@@ -323,6 +324,7 @@ import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, Google
 import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 import * as Core from "./lib/core.js";
+import * as Inv from "./lib/invest.js";
 import { EDITORIAL_SOURCES, SUMMARY_LINKS, summaryUrl } from "./lib/editorials-config.js";
 import { dateKeyInTz as edDateKey } from "./lib/editorials.js";
 import * as Sudoku from "./lib/sudoku.js";
@@ -3812,7 +3814,7 @@ function updateDashboard() {
     const pendingSaved = (backlogData || []).filter(b => !b.completed).length;
     setText('tile-saved-sub', pendingSaved > 0 ? `${pendingSaved} to watch/read` : 'Library is clear');
     setText('tile-journal-sub', hasTodayJournal ? 'Written today ✓' : 'Write today\'s entry');
-    updatePlayBadges();
+    renderDashPrayer(); renderDashMoney(); renderDashResume();
 
     renderDashboardCharts(dPct, wPct, mPct, oPct);
 }
@@ -4144,7 +4146,7 @@ function setBudgetLimit() {
     const newLimit = parseFloat(limitInput);
     if (!isNaN(newLimit) && newLimit >= 0) {
         budgetData.limit = newLimit;
-        document.getElementById('budget-set-limit').value = '';
+        document.getElementById('budget-set-limit').blur();
         const f = document.getElementById('budget-limit-form'); if (f) f.dataset.open = '';
         saveData(); renderBudget();
     } else { alert("Please enter a valid amount."); }
@@ -4323,6 +4325,7 @@ function openDebtModal(name, type, editId) {
     debtForOtherChanged();
     hijriHint('debt-date', 'debt-hijri');
     fillAccountSelect('debt-account', 'debt-acct-wrap', ed && ed.accountId);
+    showAddTypes('debt-modal', 'debt', !!ed || !!name);
     openModal('debt-modal');
     focusSoon(name ? 'debt-amount' : 'debt-desc');
 }
@@ -4803,32 +4806,21 @@ function reapplyPickedContact() {
 
 // ---------- Sub-tabs, snapshot and upcoming ----------
 function setBudgetView(v) {
-    if (!['overview', 'expenses', 'people', 'zakat'].includes(v)) v = 'overview';
+    if (!['overview', 'expenses', 'invest', 'people', 'zakat'].includes(v)) v = 'overview';
     localStorage.setItem('hisab_budget_view', v);
-    document.querySelectorAll('#budget-view-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.bview === v));
+    document.querySelectorAll('#budget-view-pills button').forEach(b => { b.classList.toggle('active', b.dataset.bview === v); b.setAttribute('aria-selected', b.dataset.bview === v); if (b.dataset.bview === v) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     document.querySelectorAll('.budget-view').forEach(s => s.classList.toggle('active', s.dataset.bview === v));
-    if (v === 'overview' && typeof expenseCategoryChart !== 'undefined' && expenseCategoryChart) { try { expenseCategoryChart.resize(); } catch (e) { } }
+    if (v === 'invest' && budgetViewInit) renderInvest();
     if (v === 'zakat' && budgetViewInit) renderZakat();
 }
 function shiftExpenseMonth(d) { expenseMonthOffset = Math.min(0, expenseMonthOffset + d); renderBudget(); }
 function openZakatInBudget() { switchTab('budget'); setBudgetView('zakat'); }
 
-function renderBudgetSnapshot() {
-    const el = document.getElementById('budget-snapshot'); if (!el) return;
-    const t = debtTotals();
-    const z = zakatCalc();
-    const tile = (label, value, color, view, sub) => `<button class="snap-tile" onclick="setBudgetView('${view}')"><div class="l">${label}</div><div class="v" style="color:${color}">${value}</div>${sub ? `<div class="s">${sub}</div>` : ''}</button>`;
-    el.innerHTML = [
-        tile('Owed to you', inr(t.lent), 'var(--green)', 'people'),
-        tile('You owe', inr(t.borrowed), 'var(--rose)', 'people'),
-        tile('Wealth', z.hasAssets ? inr(z.net) : '—', 'var(--indigo)', 'zakat', z.hasAssets ? (z.aboveNisab === false ? 'below nisab' : 'above nisab') : 'set up zakat'),
-        tile('Zakat due', z.hasAssets ? inr(Math.max(0, z.outstanding)) : '—', 'var(--brand)', 'zakat', z.hasAssets ? (z.next ? 'next ' + z.next.hijri.replace(/ \d{4}$/, '') : (z.outstanding < 0 ? 'paid ahead' : '')) : ''),
-    ].join('');
-}
 function renderBudgetUpcoming() {
     const el = document.getElementById('budget-upcoming'); if (!el) return;
     const ctx = Core.ctxFromLocalDate(new Date());
     const items = [];
+    for (const { s, h, n } of sipsWaiting()) items.push({ days: n.days, html: `<b>${escapeHTML(h.name)} SIP</b> — ${inr(s.amount)} · ${Core.dueLabel(n.days)}${n.waiting ? ` <button class="btn-sm" onclick="event.stopPropagation(); addSipInstalment('${s.id}')" style="margin:0 0 0 6px; padding:4px 10px; min-height:0;">Add</button> <button class="btn-sm btn-ghost" onclick="event.stopPropagation(); skipSip('${s.id}')" style="margin:0; padding:4px 10px; min-height:0;">Skip</button>` : ''}`, view: 'invest' });
     for (const d of budgetData.debts || []) {
         const st = Core.debtStatus(d, ctx);
         if (st.active && st.daysLeft <= 7) items.push({ days: st.daysLeft, html: `<b>${escapeHTML(d.desc)}</b> — ${d.type === 'lent' ? 'owes you' : 'you owe'} ${inr(st.pending)} · ${Core.dueLabel(st.daysLeft)}`, view: 'people' });
@@ -4837,11 +4829,8 @@ function renderBudgetUpcoming() {
         try { const bs = Core.billStatus(b, ctx); if (bs.inWindow) items.push({ days: bs.daysLeft, html: `<b>${escapeHTML(b.name)}</b> — ${inr(b.amount)} · ${Core.dueLabel(bs.daysLeft)}`, view: 'expenses' }); } catch (e) { }
     }
     for (const r of expectedIncomes()) items.push({ days: -0.5, html: `<b>${escapeHTML(r.name)}</b> — expected ₹${Number(r.amount).toLocaleString('en-IN')} <button class="btn-sm" onclick="event.stopPropagation(); openIncomeModal({ recId: '${r.id}' })" style="margin:0 0 0 6px; padding:4px 10px; min-height:0;">Log</button>`, view: 'expenses' });
-    const ze = zakatEngine();
-    if (ze && ze.outstanding > 0.5) items.push({ days: -1, html: `<b>Zakat due</b> — ₹${Math.round(ze.outstanding).toLocaleString('en-IN')}`, view: 'zakat' });
-    else if (ze && ze.upcoming[0] && Core.daysBetweenKeys(toDateKey(Date.now()), ze.upcoming[0].key) <= 30) items.push({ days: Core.daysBetweenKeys(toDateKey(Date.now()), ze.upcoming[0].key), html: `<b>Zakat</b> — about ₹${Math.round(ze.upcoming[0].zakat).toLocaleString('en-IN')} on ${ze.upcoming[0].hijri}`, view: 'zakat' });
     items.sort((a, b) => a.days - b.days);
-    el.innerHTML = items.length ? `<div class="card"><div class="card-head"><h3>Coming up</h3></div>${items.slice(0, 6).map(i => `<div class="up-row" onclick="setBudgetView('${i.view}')">${i.html}</div>`).join('')}</div>` : '';
+    el.innerHTML = items.length ? `<h3 class="my-h">Coming up</h3>${items.slice(0, 6).map(i => `<div class="up-row" onclick="setBudgetView('${i.view}')">${i.html}</div>`).join('')}` : '';
 }
 
 // ==========================================
@@ -4934,6 +4923,7 @@ function openExpenseModal(id) {
     document.getElementById('expense-date').value = toDateKey(e ? e.date : Date.now());
     hijriHint('expense-date', 'expense-hijri');
     fillAccountSelect('expense-account', 'expense-acct-wrap', e && e.accountId);
+    showAddTypes('expense-modal', 'out', !!e);
     openModal('expense-modal');
     if (!e) focusSoon('expense-desc');
 }
@@ -4954,6 +4944,7 @@ function openIncomeModal(opts = {}) {
     document.getElementById('income-repeat').checked = !!opts.recurring;
     document.getElementById('income-repeat-row').style.display = r || ed ? 'none' : '';
     document.getElementById('income-modal-title').innerText = ed ? 'Edit income' : r ? `Log ${r.name}` : (opts.recurring ? 'Add monthly income' : 'Add income');
+    showAddTypes('income-modal', 'in', !!(ed || r || opts.recurring));
     openModal('income-modal');
     focusSoon('income-amount');
 }
@@ -5045,16 +5036,18 @@ function moneyRows(inYm) {
     }
     const zp = (budgetData.zakat && Array.isArray(budgetData.zakat.payments)) ? budgetData.zakat.payments : [];
     for (const p of zp) if (inYm(p.date)) { zakatM += Number(p.amount) || 0; rows.push({ k: 'zakat', sign: -1, desc: 'Zakat paid' + (p.to ? ` · ${p.to}` : ''), sub: p.kind === 'advance' ? 'Paid in advance' : 'Zakat', amount: Number(p.amount) || 0, date: p.date, open: `openZakatPay(null, '${p.id}')` }); }
+    const holds = new Map((budgetData.holdings || []).map(h => [h.id, h]));
+    for (const t of budgetData.invTx || []) {
+        const h = holds.get(t.hid); if (!h || !inYm(t.date)) continue;
+        const inc = t.fromIncomeId && (budgetData.income || []).find(i => i.id === t.fromIncomeId);
+        rows.push({ k: 'inv', sign: t.type === 'sell' ? 1 : -1, funded: !!t.accountId, desc: `${t.type === 'sell' ? 'Sold' : 'Bought'} ${h.name}`, sub: `${qtyTxt(t.qty)} ${unitWord(h, t.qty)}${inc ? ` from ${inc.desc}` : t.accountId ? '' : ', outside your accounts'}`, amount: Number(t.amount) || 0, date: t.date, open: `openInvForm({ txId: '${t.id}' })` });
+    }
     return { rows, lentM, borrowedM, backIn, backOut, zakatM };
 }
-function txRowHTML(r) {
-    const dd = new Date(r.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    return `<button class="tx-row ${r.k} ${r.kind || ''}" onclick="${escapeHTML(r.open)}">
-        <span class="tx-ico">${r.k === 'in' ? '↓' : r.k === 'out' ? '↑' : r.k === 'zakat' ? '🕌' : r.kind === 'repay' ? '↩' : '🤝'}</span>
-        <span class="tx-main"><span class="tx-desc">${escapeHTML(r.desc)}</span><span class="tx-sub">${dd} · ${escapeHTML(hijriText(r.date))} · ${escapeHTML(r.sub)}</span></span>
-        <span class="tx-amt">${r.sign > 0 ? '+' : '−'}₹${r.amount.toLocaleString('en-IN')}</span>
-        <svg class="icon icon-sm tx-edit" aria-hidden="true"><use href="#i-pen"/></svg>
-    </button>`;
+function moneyRowHTML(r, inDay) {
+    const ic = r.k === 'in' ? 'down' : r.k === 'out' ? 'up' : r.k === 'inv' ? 'trend' : r.k === 'zakat' ? 'moon-star' : 'handshake';
+    const day = new Date(r.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    return `<button type="button" class="my-row tx ${r.k}" onclick="${escapeHTML(r.open)}"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${escapeHTML(r.desc)}</b><small>${escapeHTML(String(r.sub).replace(/^\p{Extended_Pictographic}[\u200d\ufe0f\p{Extended_Pictographic}]*\s*/u, ''))}${inDay ? '' : `, ${day}`}</small></span><b class="${r.k === 'in' ? 'pos' : ''}">${r.k === 'inv' && !r.funded ? '' : r.sign > 0 ? '+' : ''}₹${r.amount.toLocaleString('en-IN')}</b></button>`;
 }
 function renderTransactions() {
     const list = document.getElementById('expense-list-container'); if (!list) return;
@@ -5066,23 +5059,26 @@ function renderTransactions() {
     const q = (document.getElementById('expense-search')?.value || '').trim().toLowerCase();
     const inYm = ms => toDateKey(ms).slice(0, 7) === ym;
     const { rows, lentM, borrowedM, backIn, backOut, zakatM } = moneyRows(inYm);
-    const dd = ms => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     const mm = Core.monthMoney(budgetData, ym, toDateKey);
     const sumEl = document.getElementById('tx-sum');
-    if (sumEl) sumEl.innerHTML = `<div><span class="l">Income</span><span class="v pos">₹${mm.income.toLocaleString('en-IN')}</span></div><div><span class="l">Spent</span><span class="v neg">₹${mm.spent.toLocaleString('en-IN')}</span></div><div><span class="l">Saved</span><span class="v ${mm.saved < 0 ? 'neg' : ''}">₹${mm.saved.toLocaleString('en-IN')}</span></div>`;
+    if (sumEl) sumEl.innerHTML = [['Received', mm.income, 'pos'], ['Spent', mm.spent, ''], ['Invested', mm.invested, 'inv']].map(([n, v, c]) => `<div><small>${n}</small><b class="${c}">${inr(v)}</b></div>`).join('');
     const other = document.getElementById('tx-other-line');
     if (other) {
         const bits = [];
         if (lentM) bits.push(`lent ${inr(lentM)}`); if (borrowedM) bits.push(`borrowed ${inr(borrowedM)}`);
         if (backIn) bits.push(`got back ${inr(backIn)}`); if (backOut) bits.push(`paid back ${inr(backOut)}`);
-        if (zakatM) bits.push(`zakat ${inr(zakatM)}`);
-        other.innerHTML = bits.length ? `Also this month: ${bits.join(' · ')}. <span class="muted">Lending, borrowing and zakat aren't counted as spending.</span>` : '';
+        if (zakatM) bits.push(`zakat ${inr(zakatM)}`); if (mm.soldBack) bits.push(`sold investments ${inr(mm.soldBack)}`);
+        other.innerHTML = bits.length ? `Also this month: ${bits.join(' · ')}. <span class="muted">Lending, borrowing, investing and zakat aren't counted as spending.</span>` : '';
     }
     const tot = document.getElementById('expense-month-total');
     if (tot) tot.innerText = mm.rate != null ? `${mm.rate}% of income saved` : '';
     const shown = rows.filter(r => (txFilter === 'all' || r.k === txFilter) && (!q || String(r.desc || '').toLowerCase().includes(q) || String(r.sub).toLowerCase().includes(q))).sort((a, b) => b.date - a.date);
     if (!shown.length) { list.innerHTML = `<p style="color:var(--muted); text-align:center;">${q ? 'Nothing matches your search.' : 'Nothing logged for this month.'}</p>`; }
-    else list.innerHTML = shown.map(txRowHTML).join('');
+    else {
+        const days = new Map(); for (const r of shown) { const k = toDateKey(r.date); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
+        const today = toDateKey(Date.now());
+        list.innerHTML = [...days].map(([k, rs]) => `<div class="my-day"><b>${k === today ? 'Today' : new Date(k + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</b><span>${hl(k).replace(/ \d{4}$/, '')}</span></div>${rs.map(r => moneyRowHTML(r, true)).join('')}`).join('');
+    }
     const ri = document.getElementById('recurring-income-list');
     if (ri) {
         const recs = budgetData.incomeRecurring || [];
@@ -5094,24 +5090,14 @@ function renderTransactions() {
 function renderBudgetRecent() {
     const el = document.getElementById('budget-recent'); if (!el) return;
     const rows = moneyRows(() => true).rows.sort((a, b) => b.date - a.date).slice(0, 6);
-    el.innerHTML = rows.length
-        ? `<div class="card-head"><h3>Recent</h3><button class="btn-sm btn-ghost" onclick="setBudgetView('expenses')">See all</button></div>${rows.map(txRowHTML).join('')}<div class="field-hint" style="margin-top:2px;">Tap any entry to change or delete it.</div>`
-        : `<div class="card-head"><h3>Recent</h3></div><div class="muted" style="font-size:13px;">Nothing logged yet. Use <b>+ Expense</b>, <b>+ Income</b> or <b>Lend / borrow</b> above.</div>`;
+    el.innerHTML = `<div class="my-line"><h3>Latest</h3>${rows.length ? `<button type="button" class="my-link" onclick="setBudgetView('expenses')">See all</button>` : ''}</div>${rows.length ? rows.map(r => moneyRowHTML(r)).join('') : `<p class="my-sub">Nothing added yet.</p><button type="button" class="my-b2" onclick="openAdd('out')">Add your first entry</button>`}`;
 }
 function toggleLimitForm() {
     const f = document.getElementById('budget-limit-form'); if (!f) return;
     const open = f.style.display === 'none';
-    f.style.display = open ? '' : 'none'; f.dataset.open = open ? '1' : '';
+    f.style.display = open ? '' : 'none';
     if (open) { const i = document.getElementById('budget-set-limit'); i.value = budgetData.limit || ''; i.focus(); }
 }
-function renderMonthMoneyLine() {
-    const el = document.getElementById('month-money-line'); if (!el) return;
-    const mm = Core.monthMoney(budgetData, toDateKey(Date.now()).slice(0, 7), toDateKey);
-    el.innerHTML = mm.income > 0
-        ? `<span>Income <b class="pos">₹${mm.income.toLocaleString('en-IN')}</b></span><span>Saved <b class="${mm.saved < 0 ? 'neg' : 'pos'}">₹${mm.saved.toLocaleString('en-IN')}</b>${mm.rate != null ? ` (${mm.rate}%)` : ''}</span>`
-        : `<span class="muted">Log your income to see what you really save. <a href="#" onclick="openIncomeModal(); return false;">Add income</a></span>`;
-}
-
 // ==========================================
 // MONTHLY REPORT — money, Deen and tasks for one month
 // ==========================================
@@ -5166,6 +5152,7 @@ function renderMonthlyReport() {
             <div class="stat-box"><div class="l">Spent</div><div class="v neg">${r(mm.spent)}</div>${delta(mm.spent, pm.spent, true)}</div>
             <div class="stat-box"><div class="l">Saved</div><div class="v ${mm.saved < 0 ? 'neg' : ''}">${r(mm.saved)}</div><span class="mr-d">${mm.rate != null ? mm.rate + '% of income' : 'log income to see your rate'}</span></div>
         </div>
+        ${mm.invested ? `<div class="mr-line">${r(mm.invested)} of what you saved went into investments.</div>` : ''}
         ${budgetData.limit ? `<div class="mr-line">${mm.spent > budgetData.limit ? `Over your ₹${Number(budgetData.limit).toLocaleString('en-IN')} limit by ${r(mm.spent - budgetData.limit)}.` : `${r(budgetData.limit - mm.spent)} under your ₹${Number(budgetData.limit).toLocaleString('en-IN')} limit.`}</div>` : ''}
         ${catRows.length ? `<div class="mr-sub">Where it went</div>${catRows.map(([c, v]) => `<div class="mr-bar"><span class="n">${escapeHTML(BILL_CATS[c] || c)}</span><span class="b"><i style="width:${Math.max(3, v / maxCat * 100)}%"></i></span><span class="a">${r(v)}</span></div>`).join('')}` : ''}
         ${mm.top.length ? `<div class="mr-sub">Biggest expenses</div>${mm.top.map(t => `<div class="mr-line">${escapeHTML(t.desc)} — <b>${r(t.amount)}</b></div>`).join('')}` : ''}
@@ -5251,16 +5238,16 @@ function zakatEngine(mode) {
         zakatEngine(); // brings the shared signature up to date
         const c = zakatEngineByMode[other];
         if (c && c.sig === zakatEngineSig) return c.e;
-        const e = Core.hawlEngine({ ...Core.zakatInputsFromBudget(budgetData, toDateKey), mode: other }, toDateKey(Date.now()));
+        const e = Core.hawlEngine({ ...zakatInputs(), mode: other }, toDateKey(Date.now()));
         zakatEngineByMode[other] = { sig: zakatEngineSig, e };
         return e;
     }
     const today = toDateKey(Date.now());
     const row = x => `${x.id}:${x.amount}:${x.date}:${x.accountId || ''}`;
-    const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.monthStarts, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
+    const sig = today + '|' + z.startKey + '|' + z.mode + '|' + JSON.stringify([z.openings, z.adjust, z.assets, z.payments, z.premiumPct, z.hijriAdj, z.monthStarts, z.nisabGrams, z.overrides, Object.keys(z.prices).length, budgetData.debts, budgetData.holdings, budgetData.invTx, z.hpx, invQuotes]) + (budgetData.income || []).map(row).join() + '|' + (budgetData.expenses || []).map(row).join();
     if (sig === zakatEngineSig && zakatEngineCache) return zakatEngineCache;
     zakatEngineSig = sig;
-    zakatEngineCache = Core.hawlEngine(Core.zakatInputsFromBudget(budgetData, toDateKey), today);
+    zakatEngineCache = Core.hawlEngine(zakatInputs(), today);
     return zakatEngineCache;
 }
 // Older name used by the Overview tiles.
@@ -5295,6 +5282,7 @@ async function ensurePrices(force) {
     let from = z.startKey;
     for (const a of z.assets) if (a.heldSince && a.heldSince < from) from = a.heldSince;
     for (const o of z.openings) if (o.heldSince && o.heldSince < from) from = o.heldSince;
+    for (const t of budgetData.invTx || []) { const k = toDateKey(t.date); if (k < from) from = k; } // dollar rate on the day you bought
     const floor = Core.addDaysKey(today, -400); if (from < floor) from = floor;
     const need = [];
     for (let k = from; k < today; k = Core.addDaysKey(k, 1)) if (!z.prices[k]) need.push(k);
@@ -5337,6 +5325,7 @@ function accountBalances() {
     for (const i of budgetData.income || []) if (toDateKey(i.date) >= start) addTo(i.accountId, Number(i.amount) || 0);
     for (const e of budgetData.expenses || []) if (toDateKey(e.date) >= start) addTo(e.accountId, -(Number(e.amount) || 0));
     for (const p of z.payments) if (toDateKey(p.date) >= start) addTo(p.accountId, -(Number(p.amount) || 0));
+    for (const t of budgetData.invTx || []) if (t.accountId && toDateKey(t.date) >= start) addTo(t.accountId, (t.type === 'sell' ? 1 : -1) * (Number(t.amount) || 0));
     for (const d of budgetData.debts || []) {
         if (d.forName) continue; // someone else's money: never in your accounts
         const sign = d.type === 'lent' ? -1 : 1;
@@ -5357,6 +5346,22 @@ function forOthersNote() {
     if (l) bits.push(`${inrD(l)} of other people's money you lent out`);
     return `<div class="zk-note">Not counted as your wealth: ${bits.join(' and ')}. It never became yours, so it doesn't affect your nisab or zakat years.</div>`;
 }
+function toggleZakatSettings() { const d = document.getElementById('zk-settings'); if (!d) return; d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+// Today's wealth, line by line, as zakat counts it. The lines always add up to the engine's total.
+function countedHTML(e) {
+    const z = zakatData(), rows = [], hv = holdingViews().filter(v => v.qty > 0 && v.value > 0), bal = Object.values(accountBalances()).reduce((a, b) => a + b, 0);
+    if (Math.abs(bal) > 0.5) rows.push(['Cash and bank', '', bal]);
+    for (const a of z.assets) { const v = assetValueNow(a); if (v > 0.5) rows.push([a.name || ZAKAT_CATS[a.cat].label, a.mode === 'grams' ? `${a.grams} g at today’s price` : 'Value you typed', v]); }
+    for (const [k, M] of Object.entries(Inv.MARKETS)) {
+        const list = hv.filter(v => v.h.market === k); if (!list.length) continue;
+        const v = list.reduce((s, x) => s + x.counted, 0), full = list.every(x => Core.holdingShare(x.h) === 1);
+        rows.push([M.plural, (full ? 'Full value' : 'As you chose for each') + (k === 'US' ? ', at today’s dollar rate' : ''), v]);
+    }
+    if (e.receivable > 0.5) rows.push(['Owed to you', 'Lent money stays yours', e.receivable]);
+    const diff = e.wealth - rows.reduce((s, r) => s + r[2], 0);
+    if (Math.abs(diff) > 2) rows.push(['Other corrections', '', diff]);
+    return `<h3 class="my-h">What it is counted on</h3>${rows.map(([n, s, v]) => `<div class="my-row slim"><span class="my-g"><b>${escapeHTML(n)}</b>${s ? `<small>${s}</small>` : ''}</span><b>${inr(v)}</b></div>`).join('')}<div class="my-line my-sum"><b>Total today</b><b>${inr(e.wealth)}</b></div><div class="my-line gold"><b>2.5% of it</b><b>${inr(e.wealth * 0.025)}</b></div>`;
+}
 function renderZakat() {
     const z = zakatData();
     const host = document.getElementById('zakat-main'); if (!host) { renderDeenZakatSummary(); return; }
@@ -5374,25 +5379,23 @@ function renderZakat() {
     const bal = accountBalances();
     const adj = hijriAdj();
     const today = toDateKey(Date.now());
+    const setOpen = document.getElementById('zk-settings')?.open;
     const nextUp = e.upcoming[0];
     const margin = e.nisab != null ? e.wealth - e.nisab : null;
-    const hero = `<div class="card zk-hero">
-        <div class="zk-today">Today · ${hl(today)}</div>
-        ${e.outstanding > 0.5
-            ? `<div class="zk-due due"><div><div class="l">Zakat due now</div><div class="big-figure">${inrD(e.outstanding)}</div></div><button onclick="openZakatPay()">Record payment</button></div>`
-            : `<div class="zk-due"><div><div class="l">${e.outstanding < -0.5 ? `Paid ${inrD(-e.outstanding)} in advance` : 'Nothing due right now'}</div><div style="font-weight:650; margin-top:2px;">${nextUp ? `Next: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}${e.outstanding < -0.5 ? ` · ${inrD(Math.max(0, nextUp.zakat + e.outstanding))} left after your advance` : ''}` : 'No amount is on its way to a full year yet.'}</div></div>${e.above ? `<button class="btn-secondary" onclick="openZakatPay('advance')">Pay in advance</button>` : ''}</div>`}
-        ${zakatBothWays(e)}
-        ${e.outstanding > 0.5 && nextUp ? `<div class="zk-note">After that: ${nextUp.hijri} (${gl(nextUp.key)}) — about ${inrD(Math.round(nextUp.zakat))}.</div>` : ''}
-        <div class="zk-grid">
-            <div><div class="l">Your wealth</div><div class="v">${inrD(Math.round(e.wealth))}</div></div>
-            <div><div class="l">Nisab (595 g silver)</div><div class="v">${e.nisab != null ? inrD(e.nisab) : '—'}</div></div>
-            <div><div class="l">Status</div><div class="v ${e.above ? 'pos' : 'neg'}">${e.nisab == null ? 'no price' : e.above ? 'Above' : 'Below'}</div></div>
-        </div>
-        ${e.nisab != null ? `<div class="zk-note">Silver today ₹${(Math.round(e.silverToday * 100) / 100).toLocaleString('en-IN')}/g${z.overrides[today] && z.overrides[today].s ? ' (your rate)' : ` (international + ${z.premiumPct}%)`}. ${margin >= 0 ? `You're ${inrD(Math.round(margin))} above nisab.` : `You need ${inrD(Math.round(-margin))} more to reach nisab.`}</div>` : '<div class="zk-note warn">Silver prices are still loading. Without them every day is treated as above nisab.</div>'}
-        ${e.minMargin && e.minMargin.margin >= 0 && e.series.length > 30 ? `<div class="zk-note">Lowest point since ${gl(e.fromKey)}: ${inrD(Math.round(e.minMargin.margin))} above nisab on ${hl(e.minMargin.key)}.</div>` : ''}
-        ${e.breaks.length ? `<div class="zk-note warn">Dropped below nisab on ${e.breaks.slice(-3).map(b => hl(b.key)).join(', ')} — every zakat year restarted the next day you were back above it.</div>` : ''}
-        <div class="zk-price-status muted" id="zakat-price-status"></div>
-    </div>`;
+    const daysTo = nextUp ? Core.daysBetweenKeys(today, nextUp.key) : 0, months = e.outstanding > 0.5 ? 12 : nextUp ? hawlMonths(nextUp.key) : 0, full = Math.floor(months);
+    const toPay = nextUp ? Math.max(0, nextUp.zakat + Math.min(0, e.outstanding)) : 0;
+    const centre = e.outstanding > 0.5 ? `<small>Zakat to pay now</small><b>${inr(e.outstanding)}</b>${nextUp ? `<span>Next on ${nextUp.hijri.replace(/ \d{4}$/, '')}</span>` : ''}`
+        : nextUp ? `<small>Zakat to pay</small><b>${inr(toPay)}</b><span>on ${nextUp.hijri.replace(/ \d{4}$/, '')}</span><small>${dayTxt(nextUp.key)}, in ${daysTo} day${daysTo === 1 ? '' : 's'}</small>`
+        : `<small>Zakat</small><b>None</b><span>${e.above ? 'No year running yet' : 'Below the nisab'}</span>`;
+    const scale = Math.max(e.wealth, e.nisab || 0, 1);
+    const hero = `<div class="my-ring">${moonRing(months)}<div>${centre}</div></div>
+        ${nextUp && e.outstanding <= 0.5 ? `<p class="my-sub mid">${full} month${full === 1 ? '' : 's'} of your zakat year ${full === 1 ? 'has' : 'have'} passed.${e.outstanding < -0.5 ? ` You already paid ${inr(-e.outstanding)} in advance.` : ''}</p>` : ''}
+        <div class="my-btns">${e.outstanding > 0.5 ? `<button onclick="openZakatPay()">Record payment</button>` : `<button onclick="openZakatPay('advance')" ${e.above ? '' : 'disabled'}>Pay zakat early</button>`}<button class="my-b2" onclick="toggleZakatSettings()">Settings</button></div>
+        ${e.nisab != null ? `<h3 class="my-h">${e.above ? 'You are above the nisab' : 'You are below the nisab'}</h3><p class="my-sub">Nisab is ${inr(e.nisab)} today: 595 g of silver at ${inrD(e.silverToday)}${z.overrides[today] && z.overrides[today].s ? ' (your rate)' : ''}. ${margin >= 0 ? '' : `You need ${inr(-margin)} more.`}</p>
+        <div class="my-bar"><div class="my-split"><i style="flex:${Math.max(0, e.wealth)};background:var(--brand)"></i>${e.wealth < scale ? `<i style="flex:${scale - e.wealth};background:var(--surface-3)"></i>` : ''}</div>${nisabMark(e.nisab / scale * 100, 'Nisab')}</div>` : '<div class="my-msg">Silver prices are still loading. Until then every day counts as above the nisab.</div>'}
+        ${e.breaks.length ? `<div class="my-msg">You dropped below the nisab on ${e.breaks.slice(-3).map(b => hl(b.key)).join(', ')}. The year of your money restarted when you were back above it. Shares, funds and crypto keep their year.</div>` : ''}
+        ${countedHTML(e)}
+        <div class="zk-price-status muted" id="zakat-price-status"></div>`;
 
     const chart = `<div class="card"><div class="card-head"><h3>Wealth vs nisab</h3><span class="muted" style="font-size:12px;">since ${hl(e.fromKey, true)}</span></div><div style="height:190px;"><canvas id="zakatWealthChart"></canvas></div></div>`;
 
@@ -5419,8 +5422,8 @@ function renderZakat() {
         const detail = a.mode === 'grams' ? `${a.grams} g${a.cat === 'gold' ? ' · ' + (a.karat || 24) + 'K' : ''}` : a.cur === 'USD' ? `$${(Number(a.amount) || 0).toLocaleString()}` : '';
         return `<button class="zk-item" onclick="openAssetModal('${a.id}')"><span class="n">${c.icon} ${escapeHTML(a.name || c.label)}<span class="d">${detail ? detail + ' · ' : ''}held since ${hl(a.heldSince, true)}</span></span><span class="a">${v ? inrD(Math.round(v)) : 'needs price'}</span></button>`;
     }).join('');
-    const assetCard = `<div class="card"><div class="card-head"><h3>Gold, silver and investments</h3><button class="btn-sm" onclick="openAssetModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
-        ${assetRows || '<div class="muted" style="font-size:13px;">Add gold and silver by weight (valued at each day\'s price), shares, mutual funds, crypto and trade goods — each with the Hijri date you got it.</div>'}</div>`;
+    const assetCard = `<div class="card"><div class="card-head"><h3>Gold, silver and things added by value</h3><button class="btn-sm" onclick="openAssetModal()"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button></div>
+        ${assetRows || '<div class="muted" style="font-size:13px;">Add gold and silver by weight, valued at each day\'s price, or trade goods and property for sale. Shares, funds and crypto go in Invest.</div>'}</div>`;
 
     const lent = (budgetData.debts || []).filter(d => d.type === 'lent').reduce((s, d) => s + Math.max(0, d.amount - (d.repaid || 0)), 0);
     const borrowed = (budgetData.debts || []).filter(d => d.type === 'borrowed').reduce((s, d) => s + Math.max(0, d.amount - (d.repaid || 0)), 0);
@@ -5443,7 +5446,11 @@ function renderZakat() {
         <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;"><button class="btn-sm btn-secondary" onclick="ensurePrices(true)" style="margin:0;">Refresh prices</button><button class="btn-sm btn-ghost" onclick="resetZakatStart()" style="margin:0;">Change start date</button></div>
         <div class="field-hint">Tracking since ${hl(z.startKey)} (${gl(z.startKey)}). Nisab: 595 g silver.</div></div>`;
 
-    host.innerHTML = hero + chart + dueCard + upCard + zakatCheckCard() + acctCard + assetCard + loansCard + method + settings;
+    host.innerHTML = hero + acctCard + assetCard + dueCard + (e.mode === 'strict' ? upCard : '')
+        + `<details class="my-more"><summary>Wealth and nisab over time</summary>${chart}</details>`
+        + `<details class="my-more"><summary>Loans and other checks</summary>${loansCard}${zakatCheckCard()}</details>`
+        + `<details class="my-more" id="zk-settings" ${setOpen ? 'open' : ''}><summary>Method, calendar and silver price</summary>${zakatBothWays(e)}${method}${settings}</details>`;
+    host.querySelector('details').addEventListener('toggle', () => { if (zakatWealthChart) zakatWealthChart.resize(); });
     drawZakatChart(e);
     renderDeenZakatSummary();
 }
@@ -5695,6 +5702,7 @@ function openZakatPay(mode, editId) {
         document.getElementById('zpay-date').value = toDateKey(ed.date);
         hijriHint('zpay-date', 'zpay-hijri');
     }
+    showAddTypes('zakat-pay-modal', 'zakat', !!ed);
     openModal('zakat-pay-modal');
 }
 function saveZakatPay() {
@@ -5739,31 +5747,709 @@ function zpayForChanged() {
     document.getElementById('zpay-adv-hint').style.display = v === 'advance' ? '' : 'none';
 }
 
+// ==========================================
+// INVESTMENTS — shares, funds and crypto as money moves.
+// budgetData.holdings: what you hold. budgetData.invTx: every purchase and sale, each with its own date.
+// budgetData.sips: instalments to remind about. Rules live in lib/invest.js and lib/core.js.
+// ==========================================
+const QUOTE_KEY = 'hisab_quotes';
+let invQuotes = (() => { try { return JSON.parse(localStorage.getItem(QUOTE_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+let invOpenId = null, invQuoteErrors = {};
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function invData() {
+    for (const k of ['holdings', 'invTx', 'sips']) if (!Array.isArray(budgetData[k])) budgetData[k] = [];
+    return budgetData;
+}
+// One copy of your money data from before investments, kept on this device in case anything looks wrong.
+function invBackupOnce() {
+    try { if (!localStorage.getItem('hisab_budget_before_invest')) localStorage.setItem('hisab_budget_before_invest', JSON.stringify(budgetData)); } catch (e) { }
+}
+// Saved prices plus the newest ones fetched on this device.
+function hpxNow() {
+    const out = { ...(zakatData().hpx || {}) };
+    for (const [hid, q] of Object.entries(invQuotes)) if (q && q.p > 0 && !(out[`${hid}|${q.d}`] > 0)) out[`${hid}|${q.d}`] = q.p;
+    return out;
+}
+function zakatInputs(extraTx) {
+    const b = { ...budgetData, zakat: { ...zakatData(), hpx: hpxNow() } };
+    if (extraTx) { b.holdings = [...(b.holdings || []).filter(h => h.id !== extraTx.h.id), extraTx.h]; b.invTx = [...(b.invTx || []).filter(t => !extraTx.tx.some(x => x.id === t.id)), ...extraTx.tx]; }
+    return Core.zakatInputsFromBudget(b, toDateKey);
+}
+function usdRate(key) { const z = zakatData(); return Core.makePriceLookup(z.prices, z.overrides, 0).usd(key || toDateKey(Date.now())); }
+function holdingViews() {
+    invData();
+    const today = toDateKey(Date.now()), hpx = hpxNow(), price = Core.makeHoldingPrice(budgetData.invTx, hpx, toDateKey), usd = usdRate();
+    const lastKey = {};
+    for (const k of Object.keys(hpx)) { const i = k.lastIndexOf('|'), h = k.slice(0, i), d = k.slice(i + 1); if (d <= today && (!lastKey[h] || d > lastKey[h])) lastKey[h] = d; }
+    return budgetData.holdings.map(h => {
+        const s = Inv.summariseHolding(h, budgetData.invTx, price(h.id, today), usd);
+        return { h, ...s, priceKey: lastKey[h.id] || '', counted: s.value * Core.holdingShare(h) };
+    }).sort((a, b) => b.value - a.value);
+}
+const qtyTxt = n => (Math.round((Number(n) || 0) * 1e6) / 1e6).toLocaleString('en-IN', { maximumFractionDigits: 6 });
+const curAmt = (n, cur) => cur === 'USD' ? '$' + (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }) : inrD(n);
+const dayTxt = (key, year) => new Date(key + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) });
+const unitWord = (h, n) => { const w = (Inv.MARKETS[h.market] || Inv.MARKETS.OTHER).unit.toLowerCase(); return h.market === 'CRYPTO' ? h.symbol || 'coins' : Number(n) === 1 ? w.replace(/s$/, '') : w; };
+
+// ---------- Prices ----------
+function quoteId(h) { return h.market === 'MF' ? (h.isin ? 'MF:' + h.isin : '') : (h.symbol && h.market !== 'OTHER' ? `${h.market}:${h.symbol}` : ''); }
+async function refreshQuotes(force) {
+    if (!currentUser) { if (force) showToast('Sign in to load prices', '⚠️'); return; }
+    const last = Number(localStorage.getItem('hisab_quotes_at')) || 0;
+    if (!force && Date.now() - last < 3 * 3600e3) return;
+    const list = invData().holdings.filter(quoteId); if (!list.length) return;
+    localStorage.setItem('hisab_quotes_at', String(Date.now()));
+    try {
+        const r = await fetch('/api/market?q=' + encodeURIComponent([...new Set(list.map(quoteId))].join(',')), { headers: await edAuthHeaders() });
+        const j = await r.json(); if (!j.ok) throw new Error(j.error);
+        invQuoteErrors = j.errors || {};
+        const z = zakatData(), hpx = z.hpx || (z.hpx = {}); let saved = false, n = 0;
+        for (const h of list) {
+            const q = j.prices[quoteId(h)]; if (!q) continue;
+            const p = h.cur === 'USD' && q.cur === 'INR' ? q.usd : q.p; if (!(p > 0)) continue;
+            invQuotes[h.id] = { p, d: q.d }; n++;
+            // Keep a point only when the price moved or a week has passed, so the saved history stays small.
+            const lastK = Object.keys(hpx).filter(k => k.startsWith(h.id + '|')).sort().pop();
+            if (!lastK || (q.d > lastK.slice(h.id.length + 1) && (Math.abs(p / hpx[lastK] - 1) >= 0.02 || Core.daysBetweenKeys(lastK.slice(h.id.length + 1), q.d) >= 7))) { hpx[`${h.id}|${q.d}`] = p; saved = true; }
+        }
+        localStorage.setItem(QUOTE_KEY, JSON.stringify(invQuotes));
+        if (saved) saveData();
+        if (n) renderBudget();
+        if (force) showToast(n ? `${n} price${n === 1 ? '' : 's'} updated` : 'No new prices found', n ? '✅' : '⚠️');
+    } catch (e) { if (force) showToast('Prices couldn’t be loaded. Type them in for now.', '⚠️'); }
+}
+function setHoldingPrice(id, v) {
+    const n = parseFloat(v); if (!(n > 0)) return;
+    const z = zakatData(), today = toDateKey(Date.now()); (z.hpx || (z.hpx = {}))[`${id}|${today}`] = n;
+    invQuotes[id] = { p: n, d: today }; localStorage.setItem(QUOTE_KEY, JSON.stringify(invQuotes));
+    saveData(); renderBudget(); showToast('Price saved for today', '✅');
+}
+
+// ---------- One Add form: the row of types on top of every money form ----------
+const ADD_TYPES = [['out', 'up', 'Spent', 'expense-modal'], ['in', 'down', 'Received', 'income-modal'], ['inv', 'trend', 'Invested', 'inv-modal'], ['debt', 'handshake', 'Lent or borrowed', 'debt-modal'], ['zakat', 'moon-star', 'Zakat paid', 'zakat-pay-modal']];
+function addTypesHTML(on) {
+    return `<div class="my-types" role="tablist" aria-label="What are you adding?">${ADD_TYPES.map(([k, ic, n]) => `<button type="button" role="tab" aria-selected="${k === on}" class="${k === on ? 'on' : ''}" onclick="openAdd('${k}')"><span>${svgIcon(ic)}</span>${n}</button>`).join('')}</div>`;
+}
+function openAdd(k) {
+    for (const t of ADD_TYPES) closeModal(t[3]);
+    if (k === 'out') openExpenseModal(); else if (k === 'in') openIncomeModal(); else if (k === 'debt') openDebtModal(); else if (k === 'zakat') openZakatPay(); else openInvForm();
+}
+// Shows the types while adding, hides them while editing an entry.
+function showAddTypes(modalId, k, editing) {
+    const c = document.querySelector(`#${modalId} .modal-content`); if (!c) return;
+    c.querySelector('.my-types')?.remove();
+    if (editing) return;
+    c.querySelector('.modal-head h2').innerText = 'Add to Money';
+    c.querySelector('.modal-head').insertAdjacentHTML('afterend', addTypesHTML(k));
+}
+
+// ---------- Add, edit or sell an investment ----------
+let invForm = null;
+function invSheet(title, html, cls = '') {
+    document.getElementById('inv-title').innerText = title;
+    const b = document.getElementById('inv-body'); b.className = 'my ' + cls; b.innerHTML = html;
+    openModal('inv-modal');
+    b.closest('.modal-content').scrollTop = 0;
+}
+function openInvForm(opts = {}) {
+    invData();
+    const tx = opts.txId ? budgetData.invTx.find(t => t.id === opts.txId) : null;
+    const hid = tx ? tx.hid : opts.hid;
+    const h = hid ? budgetData.holdings.find(x => x.id === hid) : null;
+    const type = tx ? tx.type : opts.type || 'buy';
+    invForm = { tx, h, type, market: h ? h.market : opts.market || localStorage.getItem('hisab_inv_market') || 'IN', intent: h ? h.intent || 'long' : 'long', count: h ? h.count || 'full' : 'full', sip: false, rows: [], sipId: opts.sipId || '' };
+    const key = tx ? toDateKey(tx.date) : opts.key || toDateKey(Date.now());
+    const title = tx ? (type === 'sell' ? 'Edit sale' : 'Edit purchase') : type === 'sell' ? `Sell ${h.name}` : h ? `Buy more ${h.name}` : 'Add to Money';
+    const v = x => escapeHTML(x == null ? '' : String(x));
+    invSheet(title, `
+        ${!tx && !h ? addTypesHTML('inv') : ''}
+        ${h ? '' : `<div class="my-chips" id="ivf-markets">${Object.entries(Inv.MARKETS).map(([k, m]) => `<button type="button" data-v="${k}" onclick="invSetMarket('${k}')">${m.label}</button>`).join('')}</div>
+        <div class="field-row"><div style="flex:2"><label class="field-label" for="ivf-name">Name</label><input type="text" id="ivf-name" placeholder="Company or fund" autocomplete="off" oninput="invPreviewSoon()"></div>
+        <div><label class="field-label" for="ivf-symbol" id="ivf-symbol-l">Symbol</label><input type="text" id="ivf-symbol" autocomplete="off" autocapitalize="characters"></div></div>`}
+        ${type === 'buy' && !tx ? `<div class="seg-toggle" id="ivf-how"><button type="button" class="active" data-v="0" onclick="invSetSip(false)">Bought once</button><button type="button" data-v="1" onclick="invSetSip(true)">SIP, bought regularly</button></div>` : ''}
+        <div id="ivf-once">
+            <div class="field-row my-qty"><div><label class="field-label" for="ivf-qty" id="ivf-qty-l">Shares</label><input type="number" id="ivf-qty" inputmode="decimal" step="any" value="${tx ? tx.qty : ''}" oninput="invPreviewSoon()"></div>
+            <div><label class="field-label" for="ivf-price" id="ivf-price-l">Price each</label><input type="number" id="ivf-price" inputmode="decimal" step="any" value="${tx ? tx.price : opts.price || ''}" oninput="invPreviewSoon()"></div>
+            <div class="my-pay"><span>${type === 'sell' ? 'You get' : 'You pay'}</span><b id="ivf-total">₹0</b></div></div>
+            <div onchange="invPreviewSoon()">${hijriPickerHTML('ivd', key, type === 'sell' ? 'Date you sold' : 'Date you bought')}</div>
+        </div>
+        <div id="ivf-sip" hidden></div>
+        <label class="field-label" for="ivf-src">${type === 'sell' ? 'Where did the money go?' : 'Which money paid for it?'}</label>
+        <select id="ivf-src" onchange="invSrcChanged()"></select>
+        <div class="acct-pick" id="ivf-acct-wrap"><label class="field-label" for="ivf-account">Account</label><select id="ivf-account"></select></div>
+        ${type === 'buy' && !tx ? `<div class="field-label" style="margin-top:4px">Why are you buying it?</div>
+        <div class="my-opts" id="ivf-intent"><button type="button" data-v="trade" onclick="invSetIntent('trade')"><b>To sell for profit</b><span>Zakat on the full value</span></button><button type="button" data-v="long" onclick="invSetIntent('long')"><b>To keep long term</b><span>Full value too, unless you change it</span></button></div>
+        <div id="ivf-count-wrap"><label class="field-label" for="ivf-count">Zakat counts</label><select id="ivf-count" onchange="invSetCount(this.value)">${countOptions(invForm.count)}</select></div>` : ''}
+        <div class="my-zk" id="ivf-zakat" hidden></div>
+        <div class="modal-actions">${tx ? `<button class="btn-secondary btn-danger-soft" onclick="deleteInvTx('${tx.id}')">Delete</button>` : ''}<button onclick="saveInv()">${tx ? 'Save changes' : type === 'sell' ? 'Save sale' : 'Save investment'}</button></div>
+        <div class="my-foot" id="ivf-foot"></div>`);
+    if (!h) { document.getElementById('ivf-name').value = opts.name || ''; }
+    invFillSources(tx);
+    invSetMarket(invForm.market); if (type === 'buy' && !tx) invSetIntent(invForm.intent);
+    invPreview();
+}
+function countOptions(cur) {
+    return [['full', 'The full value (recommended)'], ['quarter', 'A quarter of the value'], ['profit', 'Only the profit it pays you']].map(([k, n]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${n}</option>`).join('');
+}
+function invSetMarket(m) {
+    invForm.market = m; if (!invForm.h) localStorage.setItem('hisab_inv_market', m);
+    document.querySelectorAll('#ivf-markets button').forEach(b => b.classList.toggle('on', b.dataset.v === m));
+    const M = Inv.MARKETS[m], cur = invForm.h ? invForm.h.cur : M.cur;
+    invForm.cur = cur;
+    const set = (id, t) => { const e = document.getElementById(id); if (e) e.innerText = t; };
+    set('ivf-qty-l', M.unit); set('ivf-price-l', `Price each (${cur === 'USD' ? '$' : '₹'})`);
+    set('ivf-symbol-l', m === 'MF' ? 'ISIN' : 'Symbol');
+    const s = document.getElementById('ivf-symbol'); if (s) s.placeholder = { IN: 'NSE code', US: 'Ticker', CRYPTO: 'BTC', MF: 'INF…', OTHER: 'Optional' }[m];
+    if (invForm.sip) invSipFields();
+    invPreviewSoon();
+}
+function invSetCount(v) { invForm.count = v; invPreviewSoon(); }
+function invSetIntent(v) {
+    invForm.intent = v;
+    document.querySelectorAll('#ivf-intent button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); });
+    const c = document.getElementById('ivf-count-wrap'); if (c) c.hidden = v !== 'long';
+    invPreviewSoon();
+}
+// Incomes you can say paid for it, then money you already had, then "not from Hisab".
+function invFillSources(tx) {
+    const sel = document.getElementById('ivf-src'); if (!sel) return;
+    const sell = invForm.type === 'sell', has = zAccounts().length > 0;
+    const incs = sell ? [] : (budgetData.income || []).filter(i => toDateKey(i.date) >= (zakatData().startKey || '9')).sort((a, b) => b.date - a.date).slice(0, 15);
+    if (tx && tx.fromIncomeId && !incs.some(i => i.id === tx.fromIncomeId)) { const i = (budgetData.income || []).find(x => x.id === tx.fromIncomeId); if (i) incs.push(i); }
+    sel.innerHTML = incs.map(i => `<option value="i:${i.id}">${escapeHTML(i.desc || 'Income')}, ${inr(i.amount)} on ${dayTxt(toDateKey(i.date))}</option>`).join('')
+        + `<option value="acct">${sell ? 'Into an account in Hisab' : 'Money I already had in an account'}</option><option value="out">${sell ? 'It stayed outside Hisab' : 'I bought it before using Hisab, or from outside it'}</option>`;
+    sel.value = tx ? (!tx.accountId ? 'out' : tx.fromIncomeId ? 'i:' + tx.fromIncomeId : 'acct') : !has ? 'out' : incs.length && !sell ? 'i:' + incs[0].id : 'acct';
+    if (sel.selectedIndex < 0) sel.value = 'acct';
+    invSrcChanged(tx);
+}
+function invSrcChanged(tx) {
+    const v = document.getElementById('ivf-src').value, inc = v.startsWith('i:') ? (budgetData.income || []).find(i => i.id === v.slice(2)) : null;
+    document.getElementById('ivf-acct-wrap').hidden = v === 'out';
+    fillAccountSelect('ivf-account', null, tx && tx.accountId ? tx.accountId : inc ? inc.accountId : '');
+    invPreviewSoon();
+}
+let invPreviewTimer = null;
+function invPreviewSoon() { clearTimeout(invPreviewTimer); invPreviewTimer = setTimeout(invPreview, 220); invTotals(); }
+function invTotals() {
+    const el = document.getElementById('ivf-total'); if (!el || !invForm) return 0;
+    const q = parseFloat(document.getElementById('ivf-qty').value) || 0, p = parseFloat(document.getElementById('ivf-price').value) || 0;
+    el.innerText = curAmt(q * p, invForm.cur); return q * p;
+}
+// Reads the form. Returns { h, tx: [...], sip } or an error message.
+function invRead() {
+    const F = invForm, val = id => (document.getElementById(id)?.value || '').trim();
+    const name = F.h ? F.h.name : val('ivf-name');
+    const sym = F.h ? '' : val('ivf-symbol').toUpperCase().replace(/\s+/g, '');
+    if (!name && !sym) return 'Type the name of what you bought.';
+    let h = F.h;
+    if (!h) {
+        const probe = { market: F.market, name: name || sym, symbol: F.market === 'MF' ? '' : sym, isin: F.market === 'MF' ? sym : '' };
+        h = budgetData.holdings.find(x => Inv.sameHolding(x, probe)) || { id: F.newId || (F.newId = uid('h')), ...probe, cur: F.cur, intent: F.intent, count: F.count };
+    }
+    const src = val('ivf-src'), start = zakatData().startKey || '9999', today = toDateKey(Date.now());
+    const make = (id, key, qty, price, rupees) => {
+        const fx = h.cur === 'USD' ? usdRate(key) : 0;
+        const funded = src !== 'out' && key >= start;
+        const o = { id, hid: h.id, type: F.type, date: keyToMs(key), hijri: Core.hijriKey(key, hijriAdj()), qty, price, amount: Math.round((rupees || qty * price * (h.cur === 'USD' ? fx : 1)) * 100) / 100, accountId: funded ? chosenAccount('ivf-account') : '' };
+        if (fx) o.fx = fx;
+        if (funded && src.startsWith('i:')) o.fromIncomeId = src.slice(2);
+        return o;
+    };
+    if (F.sip) {
+        const rows = F.rows.filter(r => r.key && r.amount > 0);
+        if (!rows.length) return 'Fill in the start date and the amount to see the instalments.';
+        const total = parseFloat(val('ivs-total')) || 0;
+        if (!total) return `Type how many ${unitWord(h, 2)} the SIP has bought so far.`;
+        if (rows.some(r => r.key > today)) return 'An instalment can’t be in the future.';
+        // Amounts are what you paid in rupees; the price keeps the holding's own currency.
+        const parts = Inv.sipInstalments(rows, 0, { totalQty: total });
+        const tx = parts.map((r, i) => make(uid('iv') + i, r.key, r.qty, r.price / (h.cur === 'USD' ? usdRate(r.key) || 1 : 1), r.amount));
+        const last = rows.map(r => r.key).sort().pop();
+        const sip = document.getElementById('ivs-remind')?.checked ? { id: uid('sp'), hid: h.id, every: val('ivs-every') || 'month', day: Number(val('ivs-day')) || Number(last.slice(8)), startKey: rows[0].key, lastKey: last, amount: rows[rows.length - 1].amount, accountId: src !== 'out' ? chosenAccount('ivf-account') : '' } : null;
+        return { h, tx, sip };
+    }
+    const qty = parseFloat(val('ivf-qty')), price = parseFloat(val('ivf-price')), key = hpValue('ivd');
+    if (!(qty > 0)) return `Type how many ${unitWord(h, 2)}.`;
+    if (!(price > 0)) return 'Type the price of one.';
+    if (key > today) return 'The date can’t be in the future.';
+    if (h.cur === 'USD' && !usdRate(key)) return 'The dollar rate hasn’t loaded yet. Check your connection and try again.';
+    if (F.type === 'sell') {
+        const others = budgetData.invTx.filter(t => t.hid === h.id && t.id !== F.tx?.id && toDateKey(t.date) <= key);
+        const have = others.reduce((s, t) => s + (t.type === 'sell' ? -1 : 1) * t.qty, 0);
+        if (qty > have + 1e-6) return `You held ${qtyTxt(have)} on that day, so you can’t sell ${qtyTxt(qty)}.`;
+    }
+    return { h, tx: [make(F.tx ? F.tx.id : F.txId || (F.txId = uid('iv')), key, qty, price)] };
+}
+function invPreview() {
+    const box = document.getElementById('ivf-zakat'), foot = document.getElementById('ivf-foot'); if (!box || !invForm) return;
+    invTotals();
+    const r = invRead();
+    if (typeof r === 'string' || !zakatData().startKey) { box.hidden = true; foot.innerText = typeof r === 'string' ? '' : 'Add an account in Zakat to follow the zakat year of this investment.'; return; }
+    const moved = r.tx.filter(t => t.accountId).reduce((s, t) => s + t.amount, 0), acct = r.tx.find(t => t.accountId), an = acct ? (zAccounts().find(a => a.id === acct.accountId) || {}).name || 'Your account' : '';
+    if (invForm.type === 'sell') { box.hidden = true; foot.innerText = moved ? `${an} goes up ${inrD(moved)}. The money you put in keeps its zakat year; the profit starts its own.` : 'No account in Hisab changes.'; return; }
+    foot.innerText = moved ? `${an} goes down ${inrD(moved)}. It isn’t counted as spending.` : 'Your balances in Hisab stay the same.';
+    const h = invForm.h || invForm.tx ? r.h : { ...r.h, intent: invForm.intent, count: invForm.count };
+    const e = Core.hawlEngine(zakatInputs({ h, tx: r.tx }), toDateKey(Date.now()));
+    const lots = e.tranches.filter(t => t.hid === h.id && t.due), share = Core.holdingShare(h);
+    const now = r.tx.reduce((s, t) => s + t.amount, 0) * share;
+    if (!share) { box.innerHTML = '<b>No zakat on the shares themselves</b><p>Only the profit it pays you is counted, with your other money.</p>'; box.hidden = false; return; }
+    const due = lots.map(t => t.due).sort()[0], own = r.tx.map(t => toDateKey(t.date)).sort()[0];
+    if (!due) { box.hidden = true; return; }
+    const days = Core.daysBetweenKeys(toDateKey(Date.now()), due), since = r.tx.length === 1 ? (lots.map(t => t.since).filter(Boolean).sort()[0] || own) : own;
+    box.innerHTML = `<b>Zakat on this: about ${inrD(Math.round(now * 0.025))} a year</b><p>${e.mode === 'single' ? 'Paid with the rest on' : 'First paid on'} ${hl(due)}, ${gl(due)}${days > 0 ? `, in ${days} day${days === 1 ? '' : 's'}` : ''}, if you have the nisab then.${r.tx.length > 1 ? ` Each of the ${r.tx.length} instalments has its own year.` : ` Its year is counted from ${hl(since)}.`}</p>`;
+    box.hidden = false;
+}
+function saveInv() {
+    const r = invRead(); if (typeof r === 'string') return showToast(r, '⚠️');
+    invBackupOnce(); invData();
+    if (!budgetData.holdings.some(x => x.id === r.h.id)) budgetData.holdings.push(r.h);
+    for (const t of r.tx) { const i = budgetData.invTx.findIndex(x => x.id === t.id); if (i >= 0) budgetData.invTx[i] = t; else budgetData.invTx.push(t); }
+    if (r.sip) { budgetData.sips = budgetData.sips.filter(s => s.hid !== r.h.id); budgetData.sips.push(r.sip); }
+    if (invForm.sipId) { const s = budgetData.sips.find(x => x.id === invForm.sipId); if (s) s.lastKey = invForm.dueKey || toDateKey(r.tx[0].date); }
+    if (!zakatData().startKey) zakatData().startKey = toDateKey(Date.now());
+    const sell = invForm.type === 'sell', edited = !!invForm.tx;
+    invOpenId = r.h.id; closeModal('inv-modal'); saveData(); localStorage.removeItem('hisab_quotes_at'); renderBudget(); refreshQuotes();
+    showToast(edited ? 'Saved' : sell ? `Sold ${r.h.name}` : r.tx.length > 1 ? `${r.tx.length} instalments added` : `${r.h.name} added`, '✅');
+}
+function deleteInvTx(id) {
+    showConfirmSheet('Delete this entry? Your account balance and zakat are worked out again without it.', { title: 'Delete entry', icon: '🗑️', okText: 'Delete', danger: true }).then(ok => {
+        if (!ok) return;
+        const t = budgetData.invTx.find(x => x.id === id); if (!t) return;
+        budgetData.invTx = budgetData.invTx.filter(x => x.id !== id);
+        if (!budgetData.invTx.some(x => x.hid === t.hid)) removeHolding(t.hid);
+        closeModal('inv-modal'); saveData(); renderBudget();
+    });
+}
+function removeHolding(id) {
+    budgetData.holdings = budgetData.holdings.filter(h => h.id !== id); budgetData.invTx = budgetData.invTx.filter(t => t.hid !== id); budgetData.sips = budgetData.sips.filter(s => s.hid !== id);
+}
+function deleteHolding(id) {
+    showConfirmSheet('Delete this investment and all its purchases and sales? If you sold it, use Sell instead.', { title: 'Delete investment', icon: '🗑️', okText: 'Delete', danger: true }).then(ok => {
+        if (!ok) return; removeHolding(id); closeModal('inv-modal'); saveData(); renderBudget();
+    });
+}
+function invDividend(id) {
+    const h = budgetData.holdings.find(x => x.id === id); if (!h) return;
+    openIncomeModal(); document.getElementById('income-source').value = 'profit'; document.getElementById('income-desc').value = 'Dividend from ' + h.name;
+}
+
+// ---------- SIP: every instalment with its own date ----------
+function invSetSip(on) {
+    invForm.sip = on;
+    document.querySelectorAll('#ivf-how button').forEach(b => b.classList.toggle('active', (b.dataset.v === '1') === on));
+    document.getElementById('ivf-once').hidden = on; document.getElementById('ivf-sip').hidden = !on;
+    if (on) invSipFields(); invPreviewSoon();
+}
+function sipFieldsHTML(p, d = {}) {
+    const today = toDateKey(Date.now());
+    return `<div class="field-row"><div><label class="field-label" for="${p}-start">First instalment</label><input type="date" id="${p}-start" max="${today}" value="${d.start || ''}"></div><div><label class="field-label" for="${p}-end">Last instalment so far</label><input type="date" id="${p}-end" max="${today}" value="${d.end || today}"></div></div>
+        <div class="field-row"><div><label class="field-label" for="${p}-every">How often</label><select id="${p}-every"><option value="month">Every month</option><option value="week">Every week</option><option value="day">Every market day</option></select></div><div><label class="field-label" for="${p}-day">Day of the month</label><input type="number" id="${p}-day" min="1" max="31" inputmode="numeric" placeholder="Same as first"></div></div>`;
+}
+function invSipFields() {
+    const box = document.getElementById('ivf-sip'), M = Inv.MARKETS[invForm.market];
+    if (box.dataset.m === invForm.market) return; box.dataset.m = invForm.market;
+    box.innerHTML = `<div onchange="invSipFill()">${sipFieldsHTML('ivs')}
+        <div class="field-row"><div><label class="field-label" for="ivs-amount">Amount each time (₹)</label><input type="number" id="ivs-amount" inputmode="decimal" step="any"></div><div><label class="field-label" for="ivs-total">${M.unit} bought in total</label><input type="number" id="ivs-total" inputmode="decimal" step="any" placeholder="From your app"></div></div></div>
+        <div class="field-hint">Your app shows the total you own now. Hisab shares it over the instalments.</div>
+        <div id="ivs-rows"></div>
+        <label class="check-row"><input type="checkbox" id="ivs-remind" checked><span>Remind me to add the next instalments</span></label>`;
+}
+function invSipFill() {
+    const v = id => document.getElementById(id)?.value || '';
+    const amount = parseFloat(v('ivs-amount')) || 0;
+    const sig = ['ivs-start', 'ivs-end', 'ivs-every', 'ivs-day', 'ivs-amount'].map(v).join('|');
+    if (sig !== invForm.sipSig) { invForm.sipSig = sig; invForm.rows = amount > 0 ? Inv.sipDates({ every: v('ivs-every'), startKey: v('ivs-start'), endKey: v('ivs-end'), day: v('ivs-day') }).map(key => ({ key, amount })) : []; }
+    invSipRows(); invPreviewSoon();
+}
+const sipRowHTML = (r, i, edit, remove) => `<div class="my-sip"><input type="date" value="${r.key}" max="${toDateKey(Date.now())}" aria-label="Date of instalment ${i + 1}" onchange="${edit}'key', this.value)"><input type="number" inputmode="decimal" step="any" value="${Math.round(r.amount * 100) / 100}" aria-label="Amount of instalment ${i + 1}" onchange="${edit}'amount', this.value)"><button type="button" class="btn-icon" onclick="${remove}" aria-label="Remove instalment ${i + 1}">${svgIcon('x', 'icon icon-sm')}</button></div>`;
+function invSipRows() {
+    const el = document.getElementById('ivs-rows'); if (!el) return;
+    const R = invForm.rows, sum = R.reduce((s, r) => s + r.amount, 0);
+    el.innerHTML = R.length ? `<div class="my-line"><b>${R.length} instalment${R.length === 1 ? '' : 's'}</b><b>${inrD(sum)}</b></div><div class="field-hint">Change a date or amount, or remove a month you skipped.</div><div class="my-scroll">${R.map((r, i) => sipRowHTML(r, i, `invSipEdit(${i}, `, `invSipRemove(${i})`)).join('')}</div>` : '';
+}
+function invSipEdit(i, k, v) { invForm.rows[i][k] = k === 'amount' ? parseFloat(v) || 0 : v; invSipRows(); invPreviewSoon(); }
+function invSipRemove(i) { invForm.rows.splice(i, 1); invSipRows(); invPreviewSoon(); }
+// Instalments whose day has come and that aren't in Hisab yet.
+function sipsWaiting() {
+    const today = toDateKey(Date.now());
+    return (budgetData.sips || []).map(s => ({ s, h: (budgetData.holdings || []).find(h => h.id === s.hid), n: Inv.sipNext(s, today) })).filter(x => x.h && x.n && (x.n.waiting || x.n.days <= 7));
+}
+function addSipInstalment(id) {
+    const s = budgetData.sips.find(x => x.id === id); if (!s) return;
+    const n = Inv.sipNext(s, toDateKey(Date.now())), v = holdingViews().find(x => x.h.id === s.hid); if (!n || !v) return;
+    openInvForm({ hid: s.hid, key: n.key, price: v.price || '', sipId: s.id });
+    invForm.dueKey = n.key;
+    const rupee = v.price * (v.h.cur === 'USD' ? usdRate(n.key) : 1);
+    if (rupee > 0) document.getElementById('ivf-qty').value = Math.round(s.amount / rupee * 1e6) / 1e6;
+    if (!s.accountId) { document.getElementById('ivf-src').value = 'out'; invSrcChanged(); }
+    invPreview();
+}
+function skipSip(id) { const s = budgetData.sips.find(x => x.id === id), n = s && Inv.sipNext(s, toDateKey(Date.now())); if (!n) return; s.lastKey = n.key; saveData(); renderBudget(); showToast('Skipped this one', '✅'); }
+function stopSip(id) { budgetData.sips = budgetData.sips.filter(s => s.id !== id); saveData(); renderBudget(); showToast('You won’t be reminded about this SIP', '✅'); }
+
+// ---------- Upload a broker file ----------
+let invUp = null;
+function openInvUpload() {
+    invData();
+    invUp = { trades: [], market: '', order: '' };
+    const li = (ic, t, s) => `<div class="my-row"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${t}</b><small>${s}</small></span></div>`;
+    invSheet('Upload a file', `<p class="my-lead">Bring in what you already own, from the trade or holdings file of your broker or crypto app.</p>
+        <label class="my-drop"><input type="file" id="ivu-file" accept=".xlsx,.xlsm,.csv,.txt,.tsv,.pdf,.xls" onchange="invFilePicked(this.files[0])"><span class="my-ico">${svgIcon('upload')}</span><b>Choose a file</b><small>Excel, CSV or PDF</small></label>
+        <div id="ivu-msg" role="status"></div>
+        <h3 class="my-h">Which file to use</h3>
+        ${li('calendar', 'Trade history', 'Best. It has the date of every purchase, SIP instalments too')}${li('receipt', 'Holdings list', 'Often has no dates, so you add them')}${li('lock', 'PDF with a password', 'Hisab asks for it and doesn’t save it')}
+        <div class="my-zk"><b>Your file stays on this device</b><p>Hisab reads it here. Only the investments you approve are saved.</p></div>`);
+}
+function ivuMsg(html, bad) { const el = document.getElementById('ivu-msg'); if (el) el.innerHTML = html ? `<div class="my-msg ${bad ? 'bad' : ''}">${html}</div>` : ''; }
+async function invFilePicked(file, password) {
+    if (!file) return;
+    invUp.file = file; ivuMsg('Reading the file…');
+    try {
+        const tables = await fileTables(file, password);
+        invUp.tables = tables; invUp.market = ''; invUp.order = '';
+        if (!invParse()) return ivuMsg('Hisab couldn’t find a list of investments in this file. It needs columns for the name, the quantity and the price. Try the trade history from your broker, as Excel or CSV.', true);
+        invReview();
+    } catch (e) {
+        if (e && e.name === 'PasswordException') return ivuMsg(`<b>${password ? 'That password didn’t open it' : 'This PDF has a password'}</b><div class="inline-form"><input type="password" id="ivu-pw" autocomplete="off" aria-label="PDF password"><button onclick="invFilePicked(invUpFile(), document.getElementById('ivu-pw').value)">Open</button></div>`, !!password);
+        ivuMsg(e && e.friendly ? escapeHTML(e.message) : 'This file couldn’t be opened. Save it again as Excel (.xlsx) or CSV and retry.', true);
+    }
+}
+function invUpSrc(v) { invUp.src = v; }
+function invUpFile() { return invUp && invUp.file; }
+function friendlyError(m) { const e = new Error(m); e.friendly = true; return e; }
+// Any supported file → a list of tables (rows of cells).
+async function fileTables(file, password) {
+    if (file.size > 15e6) throw friendlyError('This file is too big. Choose one under 15 MB.');
+    const buf = await file.arrayBuffer(), b = new Uint8Array(buf.slice(0, 8));
+    if (b[0] === 0x25 && b[1] === 0x50) return pdfTables(buf, password);
+    if (b[0] === 0x50 && b[1] === 0x4b) return xlsxTables(buf);
+    if (b[0] === 0xd0 && b[1] === 0xcf) throw friendlyError('This is an old Excel file, or one with a password. Open it, save it as .xlsx or CSV without a password, and choose it again.');
+    const text = new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(buf);
+    if (/^\s*</.test(text)) return [...new DOMParser().parseFromString(text, 'text/html').querySelectorAll('table')].map(t => [...t.rows].map(r => [...r.cells].map(c => c.textContent.trim())));
+    return [Inv.parseCSV(text)];
+}
+async function xlsxTables(buf) {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const zip = await window.JSZip.loadAsync(buf);
+    const xml = async p => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+    const all = (n, tag) => [...n.getElementsByTagNameNS('*', tag)];
+    const ss = await xml('xl/sharedStrings.xml');
+    const strings = ss ? all(ss, 'si').map(si => all(si, 't').map(t => t.textContent).join('')) : [];
+    const out = [];
+    for (const name of Object.keys(zip.files).filter(n => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()) {
+        const doc = await xml(name), rows = [];
+        for (const r of all(doc, 'row')) {
+            const row = [];
+            for (const c of all(r, 'c')) {
+                const ref = (c.getAttribute('r') || '').match(/^[A-Z]+/);
+                const i = ref ? [...ref[0]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 : row.length;
+                const t = c.getAttribute('t'), v = all(c, 'v')[0];
+                const val = t === 'inlineStr' ? all(c, 't').map(x => x.textContent).join('') : v ? v.textContent : '';
+                row[i] = t === 's' ? strings[Number(val)] || '' : val;
+            }
+            rows.push(Array.from(row, x => x == null ? '' : x));
+        }
+        out.push(rows);
+    }
+    return out;
+}
+async function pdfTables(buf, password) {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await lib.getDocument({ data: buf, ...(password ? { password } : {}) }).promise;
+    const pages = []; let chars = 0;
+    for (let p = 1; p <= Math.min(pdf.numPages, 80); p++) {
+        const tc = await (await pdf.getPage(p)).getTextContent();
+        const items = tc.items.map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 }));
+        chars += items.reduce((s, i) => s + i.s.trim().length, 0);
+        pages.push(items);
+    }
+    if (chars < 30) throw friendlyError('This PDF is a picture, so Hisab can’t read the text. Use the Excel or CSV file instead.');
+    // A table can run over several pages with its header only on the first.
+    const first = pages.findIndex(i => Inv.findHeader(Inv.pdfRows(i)));
+    if (first < 0) return pages.map(Inv.pdfRows);
+    const H = 5000;
+    return [Inv.pdfRows(pages.slice(first).flatMap((items, n) => items.map(i => ({ ...i, y: i.y - n * H }))))];
+}
+function invParse() {
+    const all = [], info = { skipped: 0, unsure: false };
+    for (const t of invUp.tables) { const r = Inv.readTable(t, { market: invUp.market, order: invUp.order }); if (r) { all.push(...r.trades); info.skipped += r.skipped; info.unsure = info.unsure || r.unsure; } }
+    if (!all.length) return false;
+    const marked = Inv.markDuplicates(all, budgetData.holdings, budgetData.invTx, toDateKey);
+    invUp.trades = marked.filter(t => !t.dup).map(t => ({ ...t, rid: uid('r') }));
+    Object.assign(invUp, info, { dups: marked.length - invUp.trades.length });
+    return true;
+}
+function invReparse(k, v) { invUp[k] = v; invParse(); invReview(); }
+const invNeedsDate = t => !t.key && !(t.sip && t.sip.rows.length);
+function invUpCounts() {
+    const n = invUp.trades.length, need = invUp.trades.filter(invNeedsDate).length, ready = n - need;
+    return { need, ready, label: need ? `Add the ${ready} with dates` : n === 1 ? 'Add it' : `Add all ${n}`, lead: need ? `${ready} ${ready === 1 ? 'has' : 'have'} a date. ${need} ${need === 1 ? 'needs' : 'need'} one from you.` : 'All of them have dates.' };
+}
+function invUpSipShow(i) {
+    document.getElementById(`ivu${i}-rows`).innerHTML = invUpSipRowsHTML(i);
+    const c = invUpCounts(), b = document.getElementById('ivu-save'); b.innerText = c.label; b.disabled = !c.ready; document.getElementById('ivu-lead').innerText = c.lead;
+}
+function invReview() {
+    const T = invUp.trades, { need, ready, label, lead } = invUpCounts();
+    const row = (t, i) => {
+        const unit = unitWord(t, t.qty), money = t.price ? ` at ${curAmt(t.price, t.cur)}` : '';
+        const head = `<div class="my-line"><b>${escapeHTML(t.name)}</b><b>${qtyTxt(t.qty)} ${escapeHTML(unit)}</b></div>`;
+        const del = `<button type="button" class="my-link" onclick="invUpRemove(${i})">Leave out</button>`;
+        if (t.sip) return `<div class="my-item">${head}<div class="my-sub">SIP${money}</div><div onchange="invUpSipFill(${i})">${sipFieldsHTML('ivu' + i, t.sip)}</div><div id="ivu${i}-rows">${invUpSipRowsHTML(i)}</div><button type="button" class="my-link" onclick="invUpSip(${i}, false)">Use one date instead</button> ${del}</div>`;
+        const date = `<input type="date" value="${t.key || ''}" max="${toDateKey(Date.now())}" aria-label="Date for ${escapeHTML(t.name)}" onchange="invUpDate(${i}, this.value)">`;
+        if (!t.key) return `<div class="my-item">${head}<div class="my-sub need">No date in the file${money ? `, bought${money}` : ''}</div><label class="field-label">${t.type === 'sell' ? 'When did you sell it?' : 'When did you buy it?'}</label>${date}${t.type === 'buy' ? `<button type="button" class="my-link" onclick="invUpSip(${i}, true)">It was a SIP</button> ` : ''}${del}</div>`;
+        return `<div class="my-item">${head}<div class="my-sub">${t.type === 'sell' ? 'Sold' : 'Bought'} ${gl(t.key)}${money}, ${hl(t.key)}</div>${t.type === 'buy' ? `<div class="my-sub gold">Zakat year ends ${hl(Core.hijriAddYears(t.key, 1, hijriAdj()))}</div>` : ''}<details class="my-edit"><summary>Change</summary>${date}${t.type === 'buy' ? `<button type="button" class="my-link" onclick="invUpSip(${i}, true)">It was a SIP</button> ` : ''}${del}</details></div>`;
+    };
+    const top = document.querySelector('#inv-modal .modal-content')?.scrollTop || 0;
+    invSheet('Check the list', !T.length ? `<p class="my-lead">Everything in this file is already in Hisab.</p><div class="modal-actions"><button onclick="closeModal('inv-modal')">Done</button></div>` : `
+        <p class="my-big">${T.length} ${T.length === 1 ? 'entry' : 'entries'} found</p>
+        <p class="my-lead"><span id="ivu-lead">${lead}</span>${invUp.dups ? ` ${invUp.dups} already in Hisab ${invUp.dups === 1 ? 'was' : 'were'} skipped.` : ''}${invUp.skipped ? ` ${invUp.skipped} row${invUp.skipped === 1 ? '' : 's'} couldn’t be used, such as cancelled orders.` : ''}</p>
+        <label class="field-label" for="ivu-market">These are</label><select id="ivu-market" onchange="invReparse('market', this.value)"><option value="">As Hisab read them</option>${Object.entries(Inv.MARKETS).filter(([k]) => k !== 'OTHER').map(([k, m]) => `<option value="${k}" ${invUp.market === k ? 'selected' : ''}>${m.plural}</option>`).join('')}</select>
+        ${invUp.unsure ? `<label class="field-label" for="ivu-order">Dates like 03/04 in this file mean</label><select id="ivu-order" onchange="invReparse('order', this.value)"><option value="dmy">3 April (day first)</option><option value="mdy" ${invUp.order === 'mdy' ? 'selected' : ''}>4 March (month first)</option></select>` : ''}
+        <div class="my-list">${T.map(row).join('')}</div>
+        <label class="field-label" for="ivu-src">Did this money leave an account in Hisab?</label><select id="ivu-src" onchange="invUpSrc(this.value)"><option value="">No, I bought these before or outside Hisab</option>${zAccounts().map(a => `<option value="${a.id}" ${invUp.src === a.id ? 'selected' : ''}>Yes, from ${escapeHTML(a.name)}</option>`).join('')}</select>
+        <div class="field-hint">Purchases from before ${zakatData().startKey ? gl(zakatData().startKey) : 'today'}, when Hisab started counting, never change your balances.</div>
+        <div class="modal-actions"><button id="ivu-save" onclick="invUpSave()" ${ready ? '' : 'disabled'}>${label}</button></div>`);
+    const mc = document.querySelector('#inv-modal .modal-content'); if (mc) mc.scrollTop = invUp.seen ? top : 0; invUp.seen = true;
+}
+function invUpDate(i, v) { invUp.trades[i].key = v; invReview(); }
+function invUpRemove(i) { invUp.trades.splice(i, 1); invReview(); }
+function invUpSip(i, on) { const t = invUp.trades[i]; if (on) { t.sip = { rows: [], start: t.key || '' }; t.key = ''; } else delete t.sip; invReview(); }
+function invUpSipFill(i) {
+    const t = invUp.trades[i], v = k => document.getElementById(`ivu${i}-${k}`)?.value || '';
+    if (!document.getElementById(`ivu${i}-start`)) return;
+    const sig = ['start', 'end', 'every', 'day'].map(v).join('|'); if (t.sip.sig === sig) return;
+    const dates = Inv.sipDates({ every: v('every'), startKey: v('start'), endKey: v('end'), day: v('day') });
+    t.sip = { sig, start: v('start'), end: v('end'), every: v('every'), day: v('day'), rows: dates.map(key => ({ key, amount: t.qty * t.price / dates.length })) };
+    invUpSipShow(i);
+}
+function invUpSipRowsHTML(i) {
+    const t = invUp.trades[i], R = t.sip.rows; if (!R.length) return '<div class="field-hint">Choose the first date. Hisab fills in the rest.</div>';
+    return `<div class="my-line"><b>${R.length} instalment${R.length === 1 ? '' : 's'}</b><b>${curAmt(R.reduce((s, r) => s + r.amount, 0), t.cur)}</b></div><div class="field-hint">Change a date, or remove a month you skipped.</div><div class="my-scroll">${R.map((r, n) => sipRowHTML(r, n, `invUpSipEdit(${i}, ${n}, `, `invUpSipRemove(${i}, ${n})`)).join('')}</div>`;
+}
+function invUpSipEdit(i, n, k, v) { invUp.trades[i].sip.rows[n][k] = k === 'amount' ? parseFloat(v) || 0 : v; invUpSipShow(i); }
+function invUpSipRemove(i, n) { invUp.trades[i].sip.rows.splice(n, 1); invUpSipShow(i); }
+function invUpSave() {
+    const T = invUp.trades, take = T.filter(t => t.key || (t.sip && t.sip.rows.length)), start = zakatData().startKey || toDateKey(Date.now());
+    if (!take.length) return showToast('Add a date first', '⚠️');
+    if (take.some(t => t.cur === 'USD') && !usdRate()) return showToast('The dollar rate hasn’t loaded yet. Try again in a moment.', '⚠️');
+    invBackupOnce(); const today = toDateKey(Date.now()); let n = 0;
+    for (const t of take) {
+        let h = budgetData.holdings.find(x => Inv.sameHolding(x, t));
+        if (!h) { h = { id: uid('h'), market: t.market, symbol: t.symbol || '', isin: t.isin || '', name: t.name, cur: t.cur, intent: 'long', count: 'full' }; budgetData.holdings.push(h); }
+        else { if (!h.symbol && t.symbol) h.symbol = t.symbol; if (!h.isin && t.isin) h.isin = t.isin; }
+        const parts = t.sip ? Inv.sipInstalments(t.sip.rows.filter(r => r.key && r.amount > 0), 0, { totalQty: t.qty }) : [{ key: t.key, qty: t.qty, price: t.price }];
+        for (const p of parts) {
+            const fx = t.cur === 'USD' ? usdRate(p.key) : 0, funded = invUp.src && p.key >= start;
+            budgetData.invTx.push({ id: uid('iv') + n, hid: h.id, type: t.type, date: keyToMs(p.key), hijri: Core.hijriKey(p.key, hijriAdj()), qty: p.qty, price: p.price, amount: Math.round(p.qty * p.price * (fx || 1) * 100) / 100, accountId: funded ? invUp.src : '', ...(fx ? { fx } : {}) }); n++;
+        }
+        if (t.nowPrice) { const z = zakatData(); (z.hpx || (z.hpx = {}))[`${h.id}|${today}`] = t.nowPrice; }
+        if (t.sip) { budgetData.sips = budgetData.sips.filter(s => s.hid !== h.id); const R = t.sip.rows; budgetData.sips.push({ id: uid('sp'), hid: h.id, every: t.sip.every || 'month', day: Number(t.sip.day) || Number(t.sip.start.slice(8)), startKey: R[0].key, lastKey: R[R.length - 1].key, amount: Math.round(R[R.length - 1].amount * (t.cur === 'USD' ? usdRate() : 1)), accountId: '' }); }
+    }
+    if (!zakatData().startKey) zakatData().startKey = today;
+    invUp.trades = T.filter(t => !take.includes(t));
+    saveData(); localStorage.removeItem('hisab_quotes_at'); renderBudget(); refreshQuotes();
+    showToast(`${n} ${n === 1 ? 'entry' : 'entries'} added`, '✅');
+    if (invUp.trades.length) invReview(); else { closeModal('inv-modal'); setBudgetView('invest'); }
+}
+
+// ---------- Halal check ----------
+const HALAL_TXT = { pass: 'Passes', fail: 'Does not pass', check: 'Needs checking' };
+function halalLine(h) {
+    const x = h.halal; if (!x || !x.status) return 'Halal check not done';
+    return x.by === 'me' ? (x.status === 'pass' ? 'You marked it halal' : x.status === 'fail' ? 'You marked it not halal' : 'Needs checking') : { pass: 'Halal check passed', fail: 'Halal check not passed', check: 'Halal: needs checking' }[x.status];
+}
+function openHalal(id) {
+    const h = budgetData.holdings.find(x => x.id === id); if (!h) return;
+    const x = h.halal || {}, L = Inv.HALAL_LIMITS, st = x.status || 'check';
+    const bar = (name, sub, k) => {
+        const v = (x.ratios || {})[k], t = (x.tests || {})[k] || 'check';
+        return `<div class="my-ratio"><div class="my-line"><b>${name}</b><b>${v == null ? 'Not found' : v + '%'}</b></div><div class="my-sub">${sub}</div><div class="my-meter"><i class="${t}" style="width:${v == null ? 0 : Math.min(100, v / L[k] * 70)}%"></i><span>Limit ${L[k]}%</span></div></div>`;
+    };
+    const mus = h.symbol && (h.market === 'US' || h.market === 'IN') ? `https://musaffa.com/stock/${encodeURIComponent(h.symbol + (h.market === 'IN' ? '.NS' : ''))}/` : 'https://musaffa.com/';
+    const why = h.market === 'CRYPTO' ? 'These tests are for companies, so they can’t judge a coin. Ask your ustad, then mark it here.'
+        : h.market === 'MF' ? 'A fund holds many companies. Look at its own Shariah certificate, then mark it here.'
+        : h.market === 'IN' ? 'No free source has all the figures for Indian companies. Type them from the yearly report, or compare on Musaffa and mark it here.'
+        : { 'no-report': 'This company doesn’t file the US yearly report that Hisab reads.', 'old-report': 'The newest yearly report found is too old to use.', 'not-found': 'This ticker isn’t in the US company list. It may be a fund.' }[x.reason] || '';
+    const tests = x.tests && x.by !== 'me';
+    invSheet('Halal check', `<p class="my-lead">${escapeHTML(h.name)}, ${(Inv.MARKETS[h.market] || Inv.MARKETS.OTHER).label}</p>
+        <div class="my-hero my-verdict ${st}"><span>${svgIcon(st === 'pass' ? 'check' : st === 'fail' ? 'x' : 'search')}</span><div><b>${x.by === 'me' ? { pass: 'You marked it halal', fail: 'You marked it not halal', check: 'Needs checking' }[st] : HALAL_TXT[st]}</b><small>${x.at ? `Checked ${dayTxt(toDateKey(x.at), true)}` : 'Not checked yet'}</small></div></div>
+        ${why && x.by !== 'typed' ? `<p class="my-lead">${why}</p>` : ''}
+        ${h.market === 'US' && h.symbol ? `<button type="button" id="hc-run" onclick="runHalal('${h.id}')">${x.at && x.by !== 'me' ? 'Check again' : 'Check with the AAOIFI limits'}</button>` : ''}
+        ${tests ? `<div class="my-ratio"><div class="my-line"><b>Main business</b><b>${{ pass: 'Nothing banned found', fail: 'Not allowed', check: 'Look closer' }[x.business]}</b></div><div class="my-sub">${escapeHTML(x.industry || '')}</div></div>
+        ${bar('Loans with interest', 'Compared with the company’s market value', 'debt')}${bar('Deposits with interest', 'Compared with the company’s market value', 'deposits')}${bar('Income from interest', 'Compared with all its income', 'income')}
+        <p class="field-hint">${x.reportDate ? `From the yearly report to ${gl(x.reportDate)}. Market value is the average the company gave in its last three yearly reports. ` : ''}Reports don’t list every haram income, so compare a pass on Musaffa too.</p>` : ''}
+        <div class="my-btns"><a class="my-b2" href="${mus}" target="_blank" rel="noopener">Compare on Musaffa</a>${h.market === 'IN' || h.market === 'US' ? `<button type="button" class="my-b2" onclick="halalFigures('${h.id}')">Type the figures</button>` : ''}</div>
+        <div id="hc-fig"></div>
+        <div class="field-label" style="margin-top:14px">Set it myself</div>
+        <div class="my-btns">${[['pass', 'Halal'], ['fail', 'Not halal'], ['check', 'Not sure']].map(([k, n]) => `<button type="button" class="my-b2 ${x.by === 'me' && st === k ? 'on' : ''}" onclick="setHalal('${h.id}', '${k}')">${n}</button>`).join('')}</div>`);
+}
+async function runHalal(id) {
+    const h = budgetData.holdings.find(x => x.id === id), b = document.getElementById('hc-run'); if (!h) return;
+    if (!currentUser) return showToast('Sign in to run the check', '⚠️');
+    if (b) { b.disabled = true; b.innerText = 'Reading the yearly report…'; }
+    try {
+        const r = await fetch('/api/market?halal=' + encodeURIComponent('US:' + h.symbol), { headers: await edAuthHeaders() }); const j = await r.json();
+        if (!j.ok) throw new Error(j.error);
+        const { ok, checkedAt, company, ...v } = j; h.halal = { ...v, by: 'hisab', at: Date.now() };
+        saveData(); renderBudget(); openHalal(id);
+    } catch (e) { if (b) { b.disabled = false; b.innerText = 'Try again'; } showToast('The company’s report couldn’t be read right now.', '⚠️'); }
+}
+function halalFigures(id) {
+    const f = [['revenue', 'All its income in the year'], ['haramIncome', 'Interest and other haram income'], ['debt', 'Loans with interest'], ['deposits', 'Deposits with interest'], ['marketValue', 'Market value, 3-year average']];
+    document.getElementById('hc-fig').innerHTML = `<p class="field-hint">Use the same unit for all of them, such as ₹ crore. Leave out what you can’t find.</p>${f.map(([k, n]) => `<label class="field-label" for="hc-${k}">${n}</label><input type="number" inputmode="decimal" step="any" id="hc-${k}">`).join('')}
+        <label class="field-label" for="hc-business">Main business</label><select id="hc-business"><option value="check">Not sure</option><option value="pass">Halal</option><option value="fail">Bank, alcohol, pork, gambling, tobacco or similar</option></select><button type="button" onclick="saveHalalFigures('${id}')">Check</button>`;
+    document.getElementById('hc-revenue').focus();
+}
+function saveHalalFigures(id) {
+    const h = budgetData.holdings.find(x => x.id === id), g = k => document.getElementById('hc-' + k).value;
+    h.halal = { ...Inv.halalVerdict({ business: g('business'), revenue: g('revenue'), haramIncome: g('haramIncome'), debt: g('debt'), deposits: g('deposits'), marketValue: g('marketValue') }), by: 'typed', at: Date.now() };
+    saveData(); renderBudget(); openHalal(id);
+}
+function setHalal(id, status) { const h = budgetData.holdings.find(x => x.id === id); h.halal = { ...(h.halal || {}), status, by: 'me', at: Date.now() }; saveData(); renderBudget(); openHalal(id); }
+
+// ---------- Invest view ----------
+function toggleHolding(id) { invOpenId = invOpenId === id ? null : id; renderInvest(); }
+function setHoldingOpt(id, k, v) { const h = budgetData.holdings.find(x => x.id === id); if (!h) return; h[k] = v; saveData(); renderBudget(); }
+function saveHoldingSymbol(id, v) { const h = budgetData.holdings.find(x => x.id === id); if (!h) return; h[h.market === 'MF' ? 'isin' : 'symbol'] = v.trim().toUpperCase(); saveData(); refreshQuotes(true); }
+const OLD_INV = new Set(['stock_in', 'stock_us', 'mf', 'crypto', 'realestate', 'trade', 'other']);
+function assetValueNow(a) {
+    const z = zakatData(), t = toDateKey(Date.now()), P = Core.makePriceLookup(z.prices, z.overrides, z.premiumPct);
+    return a.mode === 'grams' ? (a.cat === 'gold' ? (Number(a.grams) || 0) * ((Number(a.karat) || 24) / 24) * P.gold(t) : (Number(a.grams) || 0) * P.silver(t)) : a.cur === 'USD' ? (Number(a.amount) || 0) * P.usd(t) : Number(a.amount) || 0;
+}
+function renderInvest() {
+    const el = document.getElementById('invest-main'); if (!el) return;
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const V = holdingViews(), held = V.filter(v => v.qty > 0), sold = V.filter(v => !(v.qty > 0)), old = zakatData().assets.filter(a => OLD_INV.has(a.cat));
+    const actions = `<div class="my-btns"><button onclick="openInvForm()">Add investment</button><button class="my-b2" onclick="openInvUpload()">Upload a file</button></div>`;
+    if (!V.length && !old.length) {
+        el.innerHTML = `<div class="my-empty"><span class="my-ico">${svgIcon('trend')}</span><h3>Your shares, funds and crypto</h3><p>Add what you bought, or upload the file from your broker. Hisab follows the zakat year of every purchase.</p>${actions}</div>`; return;
+    }
+    const value = held.reduce((s, v) => s + v.value, 0), cost = held.reduce((s, v) => s + v.cost, 0), gain = value - cost, total = value + old.reduce((s, a) => s + assetValueNow(a), 0);
+    const today = toDateKey(Date.now()), dates = held.map(v => v.priceKey).filter(Boolean).sort(), stale = held.filter(v => !v.priceKey || Core.daysBetweenKeys(v.priceKey, today) > 7);
+    const usNoKey = invQuoteErrors.US === 'no-key' && stale.some(v => v.h.market === 'US');
+    const card = v => {
+        const h = v.h, M = Inv.MARKETS[h.market] || Inv.MARKETS.OTHER, open = invOpenId === h.id, sip = budgetData.sips.find(s => s.hid === h.id), lab = h.intent === 'trade' ? 'Full value' : { quarter: 'A quarter', profit: 'Only its profit' }[h.count] || 'Full value';
+        const txs = budgetData.invTx.filter(t => t.hid === h.id).sort((a, b) => b.date - a.date);
+        return `<div class="my-hold ${open ? 'open' : ''}"><button type="button" class="my-hold-top" aria-expanded="${open}" onclick="toggleHolding('${h.id}')"><span class="my-g"><b>${escapeHTML(h.name)}</b><small>${M.label}, ${halalLine(h).replace(/^[A-Z]/, c => c.toLowerCase())}</small></span><span class="my-r"><b>${v.qty > 0 ? inr(v.value) : 'Sold'}</b>${v.qty > 0 ? Math.abs(v.gain) < 0.5 ? '' : `<small class="${v.gain >= 0 ? 'pos' : 'neg'}">${v.gain >= 0 ? '+' : '−'}${inr(Math.abs(v.gain))}</small>` : `<small>${v.realised >= 0 ? '+' : '−'}${inr(Math.abs(v.realised))}</small>`}</span></button>
+            ${open ? `<div class="my-3"><div><small>${M.unit}</small><b>${qtyTxt(v.qty)}</b></div><div><small>Average cost</small><b>${curAmt(v.avg, h.cur)}</b></div><div><small>${v.priceKey ? `Price, ${dayTxt(v.priceKey)}` : 'Last trade price'}</small><b>${curAmt(v.price, h.cur)}</b></div></div>
+            ${v.oversold ? '<div class="my-msg bad">More was sold than bought. A purchase is missing: add it, or check the dates.</div>' : ''}
+            <div class="my-btns three"><button class="my-b2" onclick="openInvForm({ hid: '${h.id}' })">Buy more</button><button class="my-b2" onclick="openInvForm({ hid: '${h.id}', type: 'sell' })">Sell</button><button class="my-b2" onclick="invDividend('${h.id}')">Dividend</button></div>
+            <button type="button" class="my-row" onclick="openHalal('${h.id}')"><span class="my-g"><b>Halal check</b><small>${halalLine(h)}</small></span>${svgIcon('chevron-right', 'icon icon-sm')}</button>
+            <div class="my-buys"><b>Purchases and sales</b>${txs.map(t => `<button type="button" class="my-row" onclick="openInvForm({ txId: '${t.id}' })"><span class="my-g"><span>${t.type === 'sell' ? 'Sold' : 'Bought'} ${qtyTxt(t.qty)} at ${curAmt(t.price, h.cur)}</span><small>${gl(toDateKey(t.date))}, ${hl(toDateKey(t.date))}</small></span><span>${inr(t.amount)}</span></button>`).join('')}</div>
+            <details class="my-edit"><summary>Price, zakat and other settings</summary>
+                <label class="field-label" for="hp-${h.id}">Price today (${h.cur === 'USD' ? '$' : '₹'})</label><input type="number" inputmode="decimal" step="any" id="hp-${h.id}" value="${Math.round(v.price * 100) / 100}" onchange="setHoldingPrice('${h.id}', this.value)">
+                ${h.market !== 'OTHER' ? `<label class="field-label" for="hs-${h.id}">${h.market === 'MF' ? 'ISIN' : h.market === 'IN' ? 'NSE code' : 'Symbol'}, used to find the price</label><input type="text" id="hs-${h.id}" value="${escapeHTML((h.market === 'MF' ? h.isin : h.symbol) || '')}" onchange="saveHoldingSymbol('${h.id}', this.value)">` : ''}
+                <label class="field-label" for="hi-${h.id}">You hold it</label><select id="hi-${h.id}" onchange="setHoldingOpt('${h.id}', 'intent', this.value)"><option value="long" ${h.intent !== 'trade' ? 'selected' : ''}>To keep long term</option><option value="trade" ${h.intent === 'trade' ? 'selected' : ''}>To sell for profit</option></select>
+                ${h.intent !== 'trade' ? `<label class="field-label" for="hc-${h.id}">Zakat counts</label><select id="hc-${h.id}" onchange="setHoldingOpt('${h.id}', 'count', this.value)">${countOptions(h.count || 'full')}</select>` : ''}
+                ${sip ? `<button type="button" class="my-link" onclick="stopSip('${sip.id}')">Stop SIP reminders</button> ` : ''}<button type="button" class="my-link bad" onclick="deleteHolding('${h.id}')">Delete investment</button></details>` : ''}
+            ${v.qty > 0 ? `<div class="my-tag">${svgIcon('moon-star', 'icon icon-sm')}${lab}. Zakat counts ${inr(v.counted)}</div>` : ''}</div>`;
+    };
+    const ym = today.slice(0, 7), mm = Core.monthMoney(budgetData, ym, toDateKey), put = moneyRows(ms => toDateKey(ms).slice(0, 7) === ym).rows.filter(r => r.k === 'inv' && r.funded && r.sign < 0).sort((a, b) => b.date - a.date);
+    el.innerHTML = `<div class="my-figure">${inr(total)}</div>${held.length ? `<div class="my-under">${Math.abs(gain) < 0.5 ? `The same as the ${inr(cost)} you put in` : `<b class="${gain >= 0 ? 'pos' : 'neg'}">${gain >= 0 ? 'Up' : 'Down'} ${inr(Math.abs(gain))}</b> on the ${inr(cost)} you put in`}</div>
+        <div class="my-split" role="img" aria-label="Put in ${inr(cost)}, ${gain >= 0 ? 'growth' : 'loss'} ${inr(Math.abs(gain))}">${gain >= 0 ? `<i style="flex:${Math.max(1, cost)};background:var(--c-inv)"></i>${gain > 0 ? `<i style="flex:${gain};background:var(--c-cash)"></i>` : ''}` : `<i style="flex:${Math.max(1, value)};background:var(--c-inv)"></i><i style="flex:${-gain};background:var(--surface-3)"></i>`}</div>
+        <div class="my-line small"><span>Put in ${inr(cost)}</span><span>${gain >= 0 ? 'Growth' : 'Loss'} ${inr(Math.abs(gain))}</span></div>` : ''}
+        ${actions}
+        ${held.length ? `<p class="my-sub">${dates.length ? `Newest prices from ${dayTxt(dates[dates.length - 1])}. ` : ''}<button type="button" class="my-link" onclick="refreshQuotes(true)">Update prices</button></p>${stale.length ? `<div class="my-msg">${stale.length === held.length ? 'These use' : `${stale.length} of them use${stale.length === 1 ? 's' : ''}`} the price you paid or an old one. Open an investment to type today’s price${stale.some(v => !quoteId(v.h)) ? ' or add its code' : ''}.${usNoKey ? ' US prices load by themselves once a free Finnhub key is set up.' : ''}</div>` : ''}` : ''}
+        ${held.length ? `<h3 class="my-h">What you hold</h3>${held.map(card).join('')}` : ''}
+        ${old.length ? `<h3 class="my-h">Added by value</h3>${old.map(a => `<button type="button" class="my-row" onclick="openAssetModal('${a.id}')"><span class="my-g"><b>${escapeHTML(a.name || ZAKAT_CATS[a.cat].label)}</b><small>${ZAKAT_CATS[a.cat].label}, held since ${hl(a.heldSince, true)}</small></span><b>${inr(assetValueNow(a))}</b></button>`).join('')}<p class="field-hint">To follow one of these with purchases and prices, add it above and then delete it here, so it isn’t counted twice.</p>` : ''}
+        ${put.length ? `<h3 class="my-h">Put in this month</h3><p class="my-sub">${inr(mm.invested)}${mm.income ? ` of your ${inr(mm.income)} income` : ''}</p>${put.map(r => moneyRowHTML(r)).join('')}` : ''}
+        ${sold.length ? `<details class="my-more"><summary>Sold (${sold.length})</summary>${sold.map(card).join('')}</details>` : ''}
+        ${held.some(v => v.h.market === 'CRYPTO') ? '<p class="field-hint">Crypto prices by <a href="https://www.coingecko.com/" target="_blank" rel="noopener">CoinGecko</a>.</p>' : ''}`;
+    refreshQuotes();
+}
+
+// ---------- Overview ----------
+function moonSVG(cx, cy, r, f) {
+    const c = `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" class="${f >= 1 ? 'full' : 'empty'}"/>`;
+    if (f <= 0 || f >= 1) return c;
+    const k = r * (1 - 2 * f);
+    return c + `<path class="full" d="M${cx.toFixed(1)} ${(cy - r).toFixed(1)} A${r} ${r} 0 0 1 ${cx.toFixed(1)} ${(cy + r).toFixed(1)} A${Math.abs(k).toFixed(2)} ${r} 0 0 ${k > 0 ? 0 : 1} ${cx.toFixed(1)} ${(cy - r).toFixed(1)}Z"/>`;
+}
+// How much of the Hijri year before `due` has passed, in months (0–12).
+function hawlMonths(due) {
+    const from = Core.hijriAddYears(due, -1, hijriAdj()), len = Core.daysBetweenKeys(from, due), gone = Core.daysBetweenKeys(from, toDateKey(Date.now()));
+    return Math.max(0, Math.min(12, gone / len * 12));
+}
+const moonFill = (m, i) => Math.max(0, Math.min(1, m - i));
+function moonStrip(m) { return `<svg class="my-moons" viewBox="0 0 312 22" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => moonSVG(11 + i * 26.36, 11, 10.5, moonFill(m, i))).join('')}</svg>`; }
+function moonRing(m) { return `<svg viewBox="0 0 300 300" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => { const a = (-75 + i * 30) * Math.PI / 180; return moonSVG(150 + 128 * Math.cos(a), 150 + 128 * Math.sin(a), 17, moonFill(m, i)); }).join('')}</svg>`; }
+function ownedNow() {
+    const bal = accountBalances(), z = zakatData(), t = debtTotals();
+    const forOthers = (budgetData.debts || []).filter(d => d.forName && d.type === 'lent').reduce((s, d) => s + Math.max(0, d.amount - (d.repaid || 0)), 0);
+    const sum = f => z.assets.filter(f).reduce((s, a) => s + assetValueNow(a), 0);
+    return [
+        { n: 'Cash and bank', v: Object.values(bal).reduce((a, b) => a + b, 0), c: 'cash', view: 'zakat' },
+        { n: 'Gold and silver', v: sum(a => a.cat === 'gold' || a.cat === 'silver'), c: 'gold', view: 'zakat' },
+        { n: 'Investments', v: holdingViews().reduce((s, v) => s + v.value, 0) + sum(a => OLD_INV.has(a.cat)), c: 'inv', view: 'invest' },
+        { n: 'Owed to you', v: Math.max(0, t.lent - forOthers) + sum(a => a.cat === 'receivable'), c: 'owed', view: 'people' },
+    ];
+}
+function nisabMark(pct, label) { const p = Math.max(0, Math.min(100, pct)); return `<span class="my-nisab ${p < 14 ? 'l' : p > 86 ? 'r' : ''}" style="left:${p.toFixed(1)}%"><em>${label}</em></span>`; }
+function renderMoneyHero() {
+    const el = document.getElementById('mo-hero'); if (!el) return;
+    const today = toDateKey(Date.now()), ym = today.slice(0, 7), mm = Core.monthMoney(budgetData, ym, toDateKey), lim = Number(budgetData.limit) || 0;
+    const now = new Date(), end = new Date(now.getFullYear(), now.getMonth() + 1, 0), days = end.getDate() - now.getDate() + 1, left = lim - mm.spent, month = now.toLocaleDateString(undefined, { month: 'long' });
+    const inv = Math.max(0, mm.invested - mm.soldBack), kept = mm.income - mm.spent - inv;
+    const parts = [['Spent', mm.spent, 'a'], ['Invested', inv, 'b'], ['Kept', Math.max(0, kept), 'c']];
+    el.innerHTML = `<div class="my-hero"><div class="my-figure">${inr(lim ? Math.abs(left) : mm.spent)}</div><div class="my-under"><b>${lim ? (left >= 0 ? 'left to spend this month' : 'over your limit this month') : 'spent this month'}</b></div>
+        <div class="my-sub">${lim ? (left > 0 ? `About ${inr(left / days)} a day until ${end.getDate()} ${month}. ` : `Your limit is ${inr(lim)}. `) : 'Set a monthly limit to see what is left. '}<button type="button" class="my-link" onclick="toggleLimitForm()">${lim ? 'Change limit' : 'Set a limit'}</button></div>
+        <div id="budget-limit-form" style="display:none"><div class="inline-form"><input type="number" id="budget-set-limit" placeholder="Monthly limit, e.g. 30000" aria-label="Monthly spending limit" inputmode="decimal"><button onclick="setBudgetLimit()">Save</button></div></div>
+        <hr><b class="my-t">${mm.income > 0 ? `Where ${month}’s ${inr(mm.income)} income went` : `No income added for ${month} yet`}</b>
+        ${mm.income > 0 ? `<div class="my-split" aria-hidden="true">${parts.filter(p => p[1] > 0).map(p => `<i class="${p[2]}" style="flex:${p[1]}"></i>`).join('')}</div><div class="my-3">${parts.map(p => `<div><small><i class="${p[2]}"></i>${p[0]}</small><b>${inr(p[1])}</b></div>`).join('')}</div>${kept < 0 ? `<div class="my-sub">You used ${inr(-kept)} more than came in.</div>` : ''}` : `<button type="button" class="my-b2" onclick="openIncomeModal()">Add income</button>`}</div>`;
+}
+function zakatStripHTML(e) {
+    if (!e) return '';
+    if (e.outstanding > 0.5) return `<button type="button" class="my-zk my-strip" onclick="setBudgetView('zakat')"><span class="my-line"><span><b>Zakat ${inr(e.outstanding)}</b><small>Due now</small></span><b class="gold">Pay now</b></span>${moonStrip(12)}</button>`;
+    const n = e.upcoming[0]; if (!n) return `<button type="button" class="my-zk my-strip" onclick="setBudgetView('zakat')"><b>No zakat year running</b><small>${e.above ? 'It starts when you add money.' : 'It starts when you reach the nisab.'}</small></button>`;
+    const d = Core.daysBetweenKeys(toDateKey(Date.now()), n.key);
+    return `<button type="button" class="my-zk my-strip" onclick="setBudgetView('zakat')"><span class="my-line"><span><b>Zakat ${inr(Math.max(0, n.zakat + Math.min(0, e.outstanding)))}</b><small>Due ${n.hijri.replace(/ \d{4}$/, '')}, ${dayTxt(n.key)}</small></span><b class="gold">${d} day${d === 1 ? '' : 's'}</b></span>${moonStrip(hawlMonths(n.key))}</button>`;
+}
+function renderMoneyOwn() {
+    const el = document.getElementById('mo-own'); if (!el) return;
+    const e = zakatEngine();
+    if (!e) { el.innerHTML = `<div class="my-empty"><h3>See what you own</h3><p>Add your cash and bank accounts. Hisab then shows your total, the nisab and your zakat date.</p><button onclick="openAccountModal()">Add an account</button></div>`; return; }
+    const parts = ownedNow(), total = parts.reduce((s, p) => s + p.v, 0), scale = Math.max(total, e.nisab || 0, 1);
+    el.innerHTML = `<div class="my-line"><h3>What you own</h3><b class="my-total">${inr(total)}</b></div>
+        <div class="my-bar" aria-hidden="true"><div class="my-split tall">${parts.filter(p => p.v > 0).map(p => `<i style="flex:${p.v};background:var(--c-${p.c})"></i>`).join('')}${total < scale ? `<i style="flex:${scale - Math.max(0, total)};background:var(--surface-3)"></i>` : ''}</div>${e.nisab ? nisabMark(e.nisab / scale * 100, 'Nisab ' + inr(e.nisab)) : ''}</div>
+        ${parts.filter(p => Math.abs(p.v) > 0.5 || p.c === 'cash').map(p => `<button type="button" class="my-row slim" onclick="setBudgetView('${p.view}')"><i class="my-dot" style="background:var(--c-${p.c})"></i><span class="my-g">${p.n}</span><b>${inr(p.v)}</b></button>`).join('')}
+        ${e.nisab && !e.above ? `<p class="my-sub">You need ${inr(e.nisab - e.wealth)} more to reach the nisab.</p>` : ''}${zakatStripHTML(e)}`;
+}
+// Small money line on Today.
+function renderDashMoney() {
+    const el = document.getElementById('dash-money'); if (!el) return;
+    const mm = Core.monthMoney(budgetData, toDateKey(Date.now()).slice(0, 7), toDateKey), lim = Number(budgetData.limit) || 0, e = zakatEngine(), n = e && e.upcoming[0];
+    const left = lim ? [inr(Math.abs(lim - mm.spent)), lim >= mm.spent ? 'left this month' : 'over your limit'] : [inr(mm.spent), 'spent this month'];
+    const zk = !e ? ['Set up', 'your zakat year'] : e.outstanding > 0.5 ? [inr(e.outstanding), 'zakat due now'] : n ? (d => [`${d} day${d === 1 ? '' : 's'}`, `to zakat, ${inr(Math.max(0, n.zakat + Math.min(0, e.outstanding)))}`])(Core.daysBetweenKeys(toDateKey(Date.now()), n.key)) : ['No zakat', e.above ? 'year running yet' : 'below the nisab'];
+    el.innerHTML = `<div class="my-line"><h3>Money</h3><button type="button" class="my-link" onclick="switchTab('budget')">Open Money</button></div><div class="my-two"><button type="button" onclick="switchTab('budget'); setBudgetView('overview')"><b>${left[0]}</b><small>${left[1]}</small></button><button type="button" onclick="openZakatInBudget()"><b class="gold">${zk[0]}</b><small>${zk[1]}</small></button></div>`;
+}
+function renderDashResume() {
+    const el = document.getElementById('dash-resume'); if (!el) return;
+    const q = rd().quran, row = (ic, t, s, act, id) => `<button type="button" class="my-row" onclick="${act}"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${t}</b><small ${id ? `id="${id}"` : ''}>${s}</small></span>${svgIcon('chevron-right', 'icon icon-sm')}</button>`;
+    let name = ''; try { name = surahNm(q.s); } catch (e) { }
+    el.innerHTML = `<h3>Pick up where you left</h3>${row('quran', 'Quran', q.opened ? `${escapeHTML(name || 'Surah ' + q.s)}, ayah ${q.a}` : 'Start reading', `openQuran(${Number(q.s) || 1}, ${Number(q.a) || 1})`)}${row('news', 'Editorials', 'Today’s opinion pages', `switchTab('read'); setReadView('editorials')`)}${row('puzzle', 'Play', 'Today’s brain games', `switchTab('play')`, 'tile-play-sub')}`;
+    updatePlayBadges();
+}
+function renderDashPrayer() {
+    const el = document.getElementById('dash-prayer'); if (!el) return;
+    const T = getTodayPrayerTimings();
+    if (!T) { el.innerHTML = `<button type="button" class="my-hero my-prayer" onclick="switchTab('deen')"><span><small>Next prayer</small><b>Load prayer times</b></span></button>`; return; }
+    const now = new Date(), min = now.getHours() * 60 + now.getMinutes(), P = prayerNames().filter(p => T[p]).map(p => ({ p, m: Core.hmToMin(String(T[p]).slice(0, 5)) }));
+    const nx = P.find(x => x.m > min) || { ...P[0], tomorrow: true }, d = nx.m - min + (nx.tomorrow ? 1440 : 0), rec = (extraData.prayerLog || {})[toDateKey(Date.now())] || {}, done = prayerNames().filter(p => rec[p] === 'on' || rec[p] === 'late');
+    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, nx.m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    el.innerHTML = `<button type="button" class="my-hero my-prayer" onclick="switchTab('deen')"><span><small>Next prayer</small><b>${nx.p}, ${at}</b></span><span class="my-r"><strong>in ${d >= 60 ? Math.floor(d / 60) + ' h ' : ''}${d % 60} min</strong><small>${done.length ? done.length === 5 ? 'All five prayed' : done.join(', ') + ' prayed' : 'None marked yet'}</small></span></button>`;
+}
+setInterval(() => { if (document.getElementById('tab-dashboard')?.classList.contains('active')) renderDashPrayer(); }, 30000);
+Object.assign(window, { openAdd, invSetCount, invUpSrc, openInvForm, invSetMarket, invSetIntent, invSetSip, invSrcChanged, invPreviewSoon, saveInv, deleteInvTx, deleteHolding, invDividend, invSipFill, invSipEdit, invSipRemove, addSipInstalment, skipSip, stopSip, openInvUpload, invFilePicked, invUpFile, invReparse, invUpDate, invUpRemove, invUpSip, invUpSipFill, invUpSipEdit, invUpSipRemove, invUpSave, openHalal, runHalal, halalFigures, saveHalalFigures, setHalal, toggleHolding, setHoldingOpt, setHoldingPrice, saveHoldingSymbol, refreshQuotes, toggleZakatSettings });
+
 let budgetViewInit = false;
 function renderBudget() {
     if (!budgetViewInit) { budgetViewInit = true; setBudgetView(localStorage.getItem('hisab_budget_view') || 'overview'); }
-    const now = new Date(); const currentMonth = now.getMonth(); const currentYear = now.getFullYear();
-    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    
-    const monthTitleEl = document.getElementById('budget-month-title');
-    if (monthTitleEl) monthTitleEl.innerText = monthNames[currentMonth] + " " + currentYear;
-    const limitDisplayEl = document.getElementById('budget-limit-display');
-    if (limitDisplayEl) limitDisplayEl.innerText = budgetData.limit.toLocaleString();
-    
-    let monthlyTotal = 0;
-    budgetData.expenses.forEach(exp => { const d = new Date(exp.date); if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) monthlyTotal += Number(exp.amount) || 0; });
+    invData();
     renderTransactions();
     renderBudgetRecent();
-    const limWrap = document.getElementById('budget-limit-form'), limLine = document.getElementById('budget-limit-line');
-    if (limWrap && limLine) {
-        const has = Number(budgetData.limit) > 0;
-        limLine.style.display = has ? '' : 'none';
-        if (!limWrap.dataset.open) limWrap.style.display = has ? 'none' : '';
-    }
-
-    // Category Chart & Breakdown
-    const catCanvas = document.getElementById('expenseCategoryChart');
-    if (catCanvas) {
+    {
         const catConfig = {
             food: { label: '🍔 Food', color: '#ef5350' },
             transport: { label: '🚗 Transport', color: '#42a5f5' },
@@ -5774,58 +6460,17 @@ function renderBudget() {
             entertainment: { label: '🎮 Entertainment', color: '#8d6e63' },
             other: { label: '📦 Other', color: '#78909c' }
         };
-        const catTotals = {};
-        budgetData.expenses.filter(e => { const d = new Date(e.date); return d.getMonth() === currentMonth && d.getFullYear() === currentYear; }).forEach(e => {
-            const cat = e.category || 'other';
-            catTotals[cat] = (catTotals[cat] || 0) + e.amount;
-        });
-        const labels = [], data = [], colors = [];
-        Object.entries(catTotals).forEach(([cat, amt]) => {
-            labels.push(catConfig[cat]?.label || cat);
-            data.push(amt);
-            colors.push(catConfig[cat]?.color || '#888');
-        });
-        const ctx2 = catCanvas.getContext('2d');
-        if (expenseCategoryChart) expenseCategoryChart.destroy();
-        if (typeof Chart !== 'undefined' && data.length > 0) {
-            expenseCategoryChart = new Chart(ctx2, { type: 'doughnut', data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: cssVar('--muted'), font: { size: 10 } }, position: 'right' } } } });
-        }
         renderCategoryBreakdown(catConfig);
     }
     renderBills();
 
-    const spentEl = document.getElementById('budget-spent');
-    if (spentEl) spentEl.innerText = monthlyTotal.toLocaleString();
-    const fillEl = document.getElementById('budget-progress-fill');
-    const remainingText = document.getElementById('budget-remaining-text');
-    
-    if (fillEl && remainingText) {
-        if (budgetData.limit > 0) {
-            let percentage = (monthlyTotal / budgetData.limit) * 100;
-            let fillWidth = Math.min(percentage, 100);
-            fillEl.style.width = fillWidth + '%';
-            if (percentage >= 100) {
-                fillEl.style.background = 'var(--danger)';
-                remainingText.innerText = `Over budget by ₹${(monthlyTotal - budgetData.limit).toLocaleString()}`;
-                remainingText.style.color = 'var(--danger)';
-            } else if (percentage >= 80) {
-                fillEl.style.background = 'var(--warning)';
-                remainingText.innerText = `₹${(budgetData.limit - monthlyTotal).toLocaleString()} Remaining`;
-                remainingText.style.color = 'var(--warning)';
-            } else {
-                fillEl.style.background = 'var(--budget)';
-                remainingText.innerText = `₹${(budgetData.limit - monthlyTotal).toLocaleString()} Remaining`;
-                remainingText.style.color = '#888';
-            }
-        } else {
-            fillEl.style.width = '0%'; remainingText.innerText = 'Limit not set';
-        }
-    }
-
     renderPeople();
-    renderMonthMoneyLine();
-    renderBudgetSnapshot();
+    // Don't redraw the limit box while someone is typing in it.
+    if (document.activeElement?.id !== 'budget-set-limit') renderMoneyHero();
+    renderMoneyOwn();
     renderBudgetUpcoming();
+    renderInvest();
+    renderDashMoney();
     renderZakat();
 }
 

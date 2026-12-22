@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hisab-v107';
+const CACHE_NAME = 'hisab-v108';
 const urlsToCache = [
     './',
     './index.html',
@@ -45,6 +45,8 @@ self.addEventListener('fetch', event => {
     // Recitation audio streams straight from the network (too big to keep, and uses partial requests).
     // The whole-Quran download is kept by the app itself; don't store a second copy here.
     if (/api\.alquran\.cloud\/v1\/quran\//.test(event.request.url)) return;
+    // Players from other sites (YouTube, Spotify) go straight to the network, never via this cache.
+    if (/(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|spotify\.com|scdn\.co)\//.test(new URL(event.request.url).hostname + '/')) return;
     if (event.request.destination === 'audio' || /cdn\.islamic\.network|everyayah\.com|\.mp3(\?|$)/.test(event.request.url)) return;
     event.respondWith(
         fetch(event.request)

@@ -8,7 +8,7 @@ const d = h => new Date(now - h * 3600e3).toUTCString();
 const rss = items => `<rss version="2.0"><channel>${items.map(i => `<item><title>${i[0]}</title><link>${i[1]}</link><pubDate>${i[3] || d(3)}</pubDate><description>${i[2]}</description></item>`).join('')}</channel></rss>`;
 const feeds = {
   'project-syndicate.org': rss([['The Global South Cannot Afford a Russian Victory', 'https://www.project-syndicate.org/commentary/x', 'A Russian win in Ukraine would weaken sanctions and international law.']]),
-  'cfr.org': rss([['Russia’s war in Ukraine and the Global South', 'https://www.cfr.org/articles/y', 'Why Global South states hedge on the Ukraine war and Russia.'], ['Old piece on Ukraine war', 'https://www.cfr.org/articles/old', 'Ukraine war analysis.', d(24 * 9)]]),
+  'cfr.org': rss([['Russia’s war in Ukraine and the Global South', 'https://www.cfr.org/articles/y', 'Why Global South states hedge on the Ukraine war and Russia.'], ['Old piece on Ukraine war', 'https://www.cfr.org/articles/old', 'Ukraine war analysis.', d(24 * 7)]]),
   'lowyinstitute.org': '<html>not a feed</html>',
 };
 let geminiCalls = 0;

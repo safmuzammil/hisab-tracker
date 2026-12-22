@@ -119,7 +119,7 @@ async function ask(db, user, q, books, fresh) {
     }
     // 2. Search the books.
     const sq = kw.question_ar ? `${kw.question_ar} ${q}` : q;
-    const s = await svc('POST', '/search', { q: sq.slice(0, 1000), keywords: kw.keywords, books, top_k: 8 });
+    const s = await svc('POST', '/search', { q: sq.slice(0, 1000), keywords: kw.keywords, books, top_k: 10 });
     const passages = (s.results || []).map(K.slimPassage);
     const base = { ok: true, q, lang, index: s.index || null, keywords: kw.keywords, disclaimer: K.DISCLAIMER[lang] || K.DISCLAIMER.en };
     if (s.status !== 'ok' || !passages.length) {
@@ -130,7 +130,7 @@ async function ask(db, user, q, books, fresh) {
     // 3. The free AI writes the answer from the top passages only; code checks every quote.
     let answer = null, aiError = '', aiDetail = '';
     if (process.env.GEMINI_API_KEY) {
-        const use = passages.slice(0, 6);
+        const use = passages.slice(0, 8);
         try {
             answer = K.checkAnswer(await geminiText(K.answerPrompt(q, lang, use), { budgetMs: 40000 }), use);
             if (!answer) aiError = 'The AI’s answer didn’t match the passages, so only the passages are shown.';

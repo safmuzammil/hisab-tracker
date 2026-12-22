@@ -132,7 +132,7 @@ async function ask(db, user, q, books, fresh) {
     if (process.env.GEMINI_API_KEY) {
         const use = passages.slice(0, 6);
         try {
-            answer = K.checkAnswer(await geminiText(K.answerPrompt(q, lang, use), { budgetMs: 30000 }), use);
+            answer = K.checkAnswer(await geminiText(K.answerPrompt(q, lang, use), { budgetMs: 40000 }), use);
             if (!answer) aiError = 'The AI’s answer didn’t match the passages, so only the passages are shown.';
         } catch (e) { aiError = e.message; aiDetail = e.detail || ''; }
     } else aiError = 'No free AI key (GEMINI_API_KEY) is set, so only the passages are shown.';
@@ -151,7 +151,7 @@ async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
     // The -latest names follow Google's current models, so retired model names (2.0 shut down in June 2026;
     // 2.5 only for keys that used it before) don't break answers on a new free key.
     const list = lite ? [process.env.GEMINI_LITE_MODEL, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash-lite']
-        : [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
+        : [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
     const models = [...new Set(list.filter(Boolean))];
     const deadline = Date.now() + budgetMs, errs = [];
     for (const m of models) {
@@ -159,12 +159,15 @@ async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
         if (left < 3000) break;
         const generationConfig = { temperature: 0.1, responseMimeType: 'application/json' };
         if (m.startsWith('gemini-2.5-flash')) generationConfig.thinkingConfig = { thinkingBudget: lite ? 0 : 512 };
-        if (lite && !m.startsWith('gemini-2.5')) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+        // Low thinking keeps answers inside the time limit; the passages do the work.
+        if (!m.startsWith('gemini-2.5')) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
         let r;
         try {
+            // Each model gets a share of the time, so one slow model can't use it all up.
+            const share = Math.max(6000, Math.min(lite ? 8000 : 20000, left - 2000));
             r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-                body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig }), signal: AbortSignal.timeout(Math.min(25000, left)),
+                body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig }), signal: AbortSignal.timeout(share),
             });
         } catch (e) { errs.push(`${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`); continue; }
         if (r.status === 401 || r.status === 403) throw new Error('Gemini refused the key; check GEMINI_API_KEY on Vercel.');

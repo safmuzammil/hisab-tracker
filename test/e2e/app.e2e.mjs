@@ -77,7 +77,7 @@ console.log('e2e:');
 
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
-    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal']) {
+    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab']) {
         await page.evaluate(t => { if (t === 'tasks') setTaskFilter('all'); switchTab(t); }, t); await page.clock.runFor(500);
         const want = t === 'bad-habits' ? 'tasks' : t; // Habits now live inside Tasks
         assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), want), t + ' did not open');
@@ -477,6 +477,59 @@ await check('Play: wrong Sudoku digits, the Sunday weekly quiz, the daily combo,
     // the day's double-points answer is marked
     await page.evaluate(() => setPlayView('crossword')); await page.clock.runFor(300);
     assert.equal(await page.$$eval('.cw-clue .cw-x2', x => x.length), 1);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Kitab: wakes the library, asks, shows the checked answer, citations and the page viewer', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 420, height: 900 } });
+    const text = 'فصل في الحيض. قال: (أقل سنه تسع سنين) قمرية تقريبا، وأقله يوم وليلة، وأكثره خمسة عشر يوما بلياليها، وغالبه ست أو سبع.';
+    const p = { id: 'kanz-1', book_id: 'kanz-raghibin', book: 'كنز', ref: 'Kanz al-Raghibin 1:112', vol: 1, page: 112, vol_end: 1, page_end: 112, page_starts: [[0, 1, 112]], kitab: 'كتاب الطهارة', bab: 'باب الحيض', fasl: '', matn_ranges: [[15, 35]], text };
+    const qa = text.indexOf('أقل سنه'), qb = qa + 'أقل سنه تسع سنين'.length;
+    let posts = 0, warmed = 0;
+    await ctx.route('**/api/kitab**', r => {
+        const u = r.request().url();
+        if (u.includes('warm=1')) { warmed++; return r.fulfill({ json: { ok: true, state: warmed > 1 ? 'ready' : 'loading' } }); }
+        if (u.includes('book=')) return r.fulfill({ json: { ok: true, book_id: 'kanz-raghibin', book: 'كنز', vol: 1, page: 112, text, matn_ranges: [[15, 35]], prev: [1, 111], next: [1, 113] } });
+        posts++;
+        if (posts === 1) return r.fulfill({ json: { ok: false, status: 'waking' } });
+        return r.fulfill({ json: { ok: true, status: 'ok', mode: 'ai', q: 'What is the youngest age for haid?', lang: 'en', disclaimer: 'Check with a scholar.', passages: [p],
+            answer: { found: true, answer: 'Nine lunar years, approximately.', points: [{ text: 'The minimum age is about nine lunar years.', sources: [1] }], quotes: [{ source: 1, arabic: text.slice(qa, qb), start: qa, end: qb, vol: 1, page: 112 }], views: [{ view: 'Nine years approximately', held_by: 'the book', preferred: true, sources: [1] }], used: [1] } } });
+    });
+    await page.evaluate(() => { __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }); switchTab('kitab'); }); await page.clock.runFor(500);
+    assert.ok(warmed >= 1, 'opening the tab wakes the library');
+    await page.fill('#kb-q', 'What is the youngest age for haid?');
+    await page.click('#kb-go');
+    for (let i = 0; i < 10 && !/Opening the library/.test(await page.innerText('#kb-out')); i++) await page.clock.runFor(200);
+    assert.match(await page.innerText('#kb-out'), /Opening the library/);
+    for (let i = 0; i < 12 && !(await page.$('.kb-answer-text')); i++) await page.clock.runFor(1000);
+    assert.equal(posts, 2, 'retried after waking');
+    assert.match(await page.innerText('.kb-answer-text'), /Nine lunar years/);
+    assert.equal(await page.$$eval('.kb-quote blockquote', b => b.length), 1);
+    assert.equal(await page.innerText('.kb-cite >> nth=0'), 'Kanz al-Raghibin 1:112');
+    assert.equal(await page.$$eval('.kb-ptext .kb-hl', x => x.length) > 0, true, 'quote marked in the passage');
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#tab-kitab *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.kb-books')).map(e => e.className || e.tagName).slice(0, 5));
+    assert.deepEqual(wide, [], 'nothing wider than the phone screen');
+    await page.screenshot({ path: '/tmp/kitab-answer.png', fullPage: true });
+    await page.click('.kb-quote .kb-open');
+    for (let i = 0; i < 10 && !(await page.$('.kb-page-text')); i++) await page.clock.runFor(200);
+    assert.ok(await page.isVisible('#kb-sheet'));
+    assert.ok(await page.$('.kb-page-text .kb-hl'), 'quote marked on the page');
+    await page.screenshot({ path: '/tmp/kitab-page.png' });
+    await page.click('.kb-x'); await page.clock.runFor(200);
+    assert.ok(!(await page.isVisible('#kb-sheet')));
+    const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('hisab_kitab_history')));
+    assert.equal(hist[0], 'What is the youngest age for haid?');
+    noErrors(errors); await ctx.close();
+});
+
+await check('Kitab: signed out it asks you to sign in; home shows examples and the shelf', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 420, height: 900 } });
+    await page.evaluate(() => switchTab('kitab')); await page.clock.runFor(300);
+    assert.equal(await page.$$eval('.kb-ex', x => x.length), 5);
+    assert.equal(await page.$$eval('.kb-spine', x => x.length), 2);
+    await page.screenshot({ path: '/tmp/kitab-home.png', fullPage: true });
+    await page.click('.kb-ex >> nth=1'); await page.clock.runFor(300);
+    assert.match(await page.innerText('#kb-out'), /Sign in/);
     noErrors(errors); await ctx.close();
 });
 

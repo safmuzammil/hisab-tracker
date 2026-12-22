@@ -11,6 +11,10 @@ $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $image = "$Region-docker.pkg.dev/$Project/kitab/search:latest"
 $sa = "kitab-runner@$Project.iam.gserviceaccount.com"
+$bucket = "$Project.firebasestorage.app"
+# The model (BGE-M3, ONNX) is read from Storage, mounted read-only at /models.
+# Upload it once first:  py -3.12 -m kitab.tools.export_onnx --upload
+$models = @("--add-volume", "name=models,type=cloud-storage,bucket=$bucket,readonly=true", "--add-volume-mount", "volume=models,mount-path=/models")
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 # "Continue" inside these: Windows PowerShell 5.1 otherwise treats anything gcloud
@@ -48,18 +52,25 @@ foreach ($role in "roles/storage.objectAdmin", "roles/datastore.user", "roles/ru
 }
 Run iam service-accounts add-iam-policy-binding $sa --member "serviceAccount:$sa" --role roles/iam.serviceAccountUser --quiet *> $null
 
-Step "Image store"
+Step "Image store (keeps only the newest image, so storage stays in the free tier)"
 $found = Exists artifacts repositories describe kitab --location $Region
 if (-not $found) { Run artifacts repositories create kitab --repository-format docker --location $Region }
+$policy = Join-Path $env:TEMP "kitab-cleanup.json"
+'[{"name":"keep-newest","action":{"type":"Keep"},"mostRecentVersions":{"keepCount":1}},{"name":"delete-older","action":{"type":"Delete"},"condition":{"tagState":"any"}}]' | Set-Content -Encoding ascii $policy
+Run artifacts repositories set-cleanup-policies kitab --location $Region --policy $policy --no-dry-run --quiet
 
-Step "Building the image in Google Cloud (10 to 20 minutes the first time)"
+Step "Checking the model is in Storage"
+$found = Exists storage ls "gs://$bucket/kitab/models/bge-m3-onnx/model.onnx"
+if (-not $found) { throw "The model isn't in Storage yet. Run first:  py -3.12 -m kitab.tools.export_onnx --upload" }
+
+Step "Building the image in Google Cloud (a few minutes)"
 Run builds submit $here --tag $image --timeout 3600s
 
 # 8 CPUs: with 2, a 4-volume book needs about 80 minutes. Billed per CPU-second,
 # so finishing sooner costs about the same.
 Step "Index job"
 Run run jobs deploy kitab-index --image $image --region $Region --service-account $sa `
-    --memory 16Gi --cpu 8 --task-timeout 10800 --max-retries 0 `
+    --memory 16Gi --cpu 8 --task-timeout 10800 --max-retries 0 @models `
     --command python "--args=-m,kitab.service.index_book,kanz-raghibin"
 
 # --no-cpu-throttling: the model and new books load in background threads, which
@@ -67,6 +78,7 @@ Run run jobs deploy kitab-index --image $image --region $Region --service-accoun
 Step "Search service"
 Run run deploy kitab-search --image $image --region $Region --service-account $sa `
     --memory 4Gi --cpu 2 --cpu-boost --no-cpu-throttling --min-instances 0 --max-instances 1 --concurrency 4 --timeout 120 `
+    --execution-environment gen2 @models `
     --allow-unauthenticated `
     --set-env-vars "KITAB_SERVICE_KEY=$key,KITAB_ALLOWED_ORIGINS=$Origins,KITAB_INDEX_JOB=projects/$Project/locations/$Region/jobs/kitab-index"
 

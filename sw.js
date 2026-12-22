@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hisab-v101';
+const CACHE_NAME = 'hisab-v102';
 const urlsToCache = [
     './',
     './index.html',
@@ -6,6 +6,9 @@ const urlsToCache = [
     './styles.css',
     './radio.css',
     './radio.js',
+    './kitab.css',
+    './kitab.js',
+    './lib/kitab.js',
     './lib/core.js',
     './lib/editorials.js',
     './lib/editorials-config.js',

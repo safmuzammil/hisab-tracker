@@ -1,0 +1,7 @@
+# PC only: exporting the model to ONNX (tools/export_onnx.py) and checking it against the original.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.*
+sentence-transformers
+onnx==1.*
+onnxruntime==1.*
+google-cloud-storage==3.*

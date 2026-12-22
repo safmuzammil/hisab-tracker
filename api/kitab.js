@@ -1,0 +1,179 @@
+// Kitab Q&A: questions about Shafi'i fiqh answered only from the books' text.
+//   POST /api/kitab  {q, books?}         → answer (Gemini, free tier) or the passages alone, with book/volume/page
+//   GET  /api/kitab?warm=1               → wakes the book search (call when the tab opens); returns its state
+//   GET  /api/kitab?books=1              → the books in the library
+//   GET  /api/kitab?book=&vol=&page=     → full text of one printed page (page viewer)
+// Auth: Authorization: Bearer <Firebase ID token> of a signed-in user.
+// Env: KITAB_SERVICE_URL, KITAB_SERVICE_KEY (the Cloud Run search server), GEMINI_API_KEY (free tier key),
+//      optional GEMINI_MODEL, KITAB_DAILY_LIMIT (questions per user per day, default 40; admins unlimited).
+// Costs nothing per question: Gemini's free tier writes the answer; when it is busy or over its daily limit
+// the passages are shown on their own. Paid AI is never called.
+import { admin } from './_firebase.js';
+import { getAuth } from 'firebase-admin/auth';
+import crypto from 'node:crypto';
+import * as K from '../lib/kitab.js';
+
+export const config = { maxDuration: 60 };
+
+const SVC = () => String(process.env.KITAB_SERVICE_URL || '').replace(/\/+$/, '');
+const CACHE_DAYS = 30;
+
+export default async function handler(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!SVC() || !process.env.KITAB_SERVICE_KEY) return res.status(500).json({ ok: false, error: 'Kitab is not set up: add KITAB_SERVICE_URL and KITAB_SERVICE_KEY on Vercel.' });
+    let db;
+    try { ({ db } = admin()); } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ ok: false, error: 'Sign in to ask the books.' });
+    let user;
+    try { user = await getAuth().verifyIdToken(token); } catch (e) {
+        return res.status(401).json({ ok: false, error: e.code === 'auth/id-token-expired' ? 'Your sign-in expired. Reload the app.' : 'Couldn’t check your sign-in.' });
+    }
+    try {
+        if (req.method === 'GET') {
+            if (req.query.warm) return res.status(200).json(await warm());
+            if (req.query.books) return res.status(200).json(await svc('GET', '/books'));
+            if (req.query.book) {
+                const vol = parseInt(req.query.vol, 10), page = parseInt(req.query.page, 10);
+                if (!/^[a-z0-9-]{2,62}$/.test(req.query.book) || !vol || !page) return res.status(400).json({ ok: false, error: 'bad page' });
+                return res.status(200).json(await svc('GET', `/page?book=${encodeURIComponent(req.query.book)}&vol=${vol}&page=${page}`));
+            }
+            return res.status(400).json({ ok: false, error: 'unknown request' });
+        }
+        if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST a question' });
+        const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const q = String(body.q || '').replace(/\s+/g, ' ').trim();
+        if (q.length < 3) return res.status(400).json({ ok: false, error: 'Type a question.' });
+        if (q.length > 600) return res.status(400).json({ ok: false, error: 'Please keep the question under 600 characters.' });
+        const books = (Array.isArray(body.books) ? body.books : []).filter(b => /^[a-z0-9-]{2,62}$/.test(b)).slice(0, 20);
+        const out = await ask(db, user, q, books, !!body.fresh);
+        return res.status(200).json(out);
+    } catch (e) {
+        if (e.waking) return res.status(200).json({ ok: false, status: 'waking', message: 'The book search is waking up. This takes up to a minute after a quiet spell.' });
+        if (e.limit) return res.status(429).json({ ok: false, status: 'limit', error: e.message });
+        return res.status(502).json({ ok: false, error: e.message || String(e) });
+    }
+}
+
+function isAdmin(user) {
+    const allowed = String(process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+    return !!user.email && allowed.includes(String(user.email).toLowerCase());
+}
+
+// Call the search server. A sleeping server answers 503 (or is slow to accept); both mean "waking".
+async function svc(method, path, body, timeoutMs = 25000) {
+    let r;
+    try {
+        r = await fetch(SVC() + path, {
+            method, headers: { 'X-Kitab-Key': process.env.KITAB_SERVICE_KEY, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+            body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+        });
+    } catch (e) {
+        if (e.name === 'TimeoutError') { const w = new Error('waking'); w.waking = true; throw w; }
+        throw new Error('Couldn’t reach the book search: ' + e.message);
+    }
+    if (r.status === 503) { const w = new Error('waking'); w.waking = true; throw w; }
+    if (r.status === 401) throw new Error('The book search refused the key. Check KITAB_SERVICE_KEY on Vercel matches the server.');
+    if (r.status === 429) { const l = new Error('Too many searches in a minute. Wait a moment.'); l.limit = true; throw l; }
+    if (r.status === 404) return { ok: false, notFound: true };
+    if (!r.ok) throw new Error(`Book search error (HTTP ${r.status})`);
+    return { ok: true, ...(await r.json()) };
+}
+
+async function warm() {
+    try {
+        const r = await fetch(SVC() + '/health', { signal: AbortSignal.timeout(9000) });
+        const j = await r.json().catch(() => ({}));
+        return { ok: true, state: j.state || 'loading', books: j.books || 0 };
+    } catch (e) { return { ok: true, state: 'waking' }; }
+}
+
+async function countQuestion(db, user) {
+    if (isAdmin(user)) return;
+    const limit = parseInt(process.env.KITAB_DAILY_LIMIT || '40', 10);
+    const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const ref = db.collection('kitabUsage').doc(user.uid);
+    await db.runTransaction(async t => {
+        const d = (await t.get(ref)).data() || {};
+        const n = d.day === day ? (d.n || 0) : 0;
+        if (n >= limit) { const e = new Error(`You’ve asked ${limit} questions today. Kitab opens again tomorrow.`); e.limit = true; throw e; }
+        t.set(ref, { day, n: n + 1 });
+    });
+}
+
+async function ask(db, user, q, books, fresh) {
+    const lang = K.detectLang(q);
+    const key = crypto.createHash('sha256').update(K.cacheKeyText(q, books)).digest('hex').slice(0, 40);
+    const cref = db.collection('kitabCache').doc(key);
+    if (!fresh) {
+        const c = (await cref.get()).data();
+        // A saved "passages only" answer is retried once Gemini may be back (after an hour).
+        if (c && Date.now() - c.at < CACHE_DAYS * 864e5 && (c.out.mode !== 'passages' || Date.now() - c.at < 3600e3)) return { ...c.out, cached: true };
+    }
+    await countQuestion(db, user);
+
+    // 1. Arabic search words for English/Malayalam questions (free AI; the server's glossary covers it if this fails).
+    let kw = { question_ar: '', keywords: [] }, kwError = '';
+    if (lang !== 'ar' && process.env.GEMINI_API_KEY) {
+        try { kw = K.parseKeywords(await geminiText(K.keywordPrompt(q), { budgetMs: 9000, lite: true })); } catch (e) { kwError = e.message; }
+    }
+    // 2. Search the books.
+    const sq = kw.question_ar ? `${kw.question_ar} ${q}` : q;
+    const s = await svc('POST', '/search', { q: sq.slice(0, 1000), keywords: kw.keywords, books, top_k: 8 });
+    const passages = (s.results || []).map(K.slimPassage);
+    const base = { ok: true, q, lang, index: s.index || null, keywords: kw.keywords, disclaimer: K.DISCLAIMER[lang] || K.DISCLAIMER.en };
+    if (s.status !== 'ok' || !passages.length) {
+        const out = { ...base, status: 'not_found', mode: 'none', passages: [], weak: (s.weak_results || []).map(K.slimPassage) };
+        db.collection('kitabGaps').add({ q, lang, books, at: Date.now(), best: s.best_dense || 0 }).catch(() => { });
+        return out;
+    }
+    // 3. The free AI writes the answer from the top passages only; code checks every quote.
+    let answer = null, aiError = '';
+    if (process.env.GEMINI_API_KEY) {
+        const use = passages.slice(0, 6);
+        try {
+            answer = K.checkAnswer(await geminiText(K.answerPrompt(q, lang, use), { budgetMs: 30000 }), use);
+            if (!answer) aiError = 'The AI’s answer didn’t match the passages, so only the passages are shown.';
+        } catch (e) { aiError = e.message; }
+    } else aiError = 'No free AI key (GEMINI_API_KEY) is set, so only the passages are shown.';
+    let out;
+    if (answer && answer.found === false) out = { ...base, status: 'not_answered', mode: 'ai', passages, note: 'The passages found don’t answer this question directly.' };
+    else if (answer) out = { ...base, status: 'ok', mode: 'ai', answer, passages };
+    else out = { ...base, status: 'ok', mode: 'passages', passages, aiError };
+    if (out.status !== 'ok' || out.mode === 'passages') db.collection('kitabGaps').add({ q, lang, books, at: Date.now(), best: s.best_dense || 0, why: out.status === 'ok' ? 'no-ai' : out.status }).catch(() => { });
+    cref.set({ at: Date.now(), out }).catch(() => { });
+    return out;
+}
+
+// Gemini (free tier). Tries models in turn within the budget; busy or limited models fall through to the next.
+async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
+    const key = process.env.GEMINI_API_KEY;
+    const list = lite ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-flash']
+        : [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.0-flash'];
+    const models = [...new Set(list.filter(Boolean))];
+    const deadline = Date.now() + budgetMs, errs = [];
+    for (const m of models) {
+        const left = deadline - Date.now();
+        if (left < 3000) break;
+        const generationConfig = { temperature: 0.1, responseMimeType: 'application/json' };
+        if (m.startsWith('gemini-2.5-flash')) generationConfig.thinkingConfig = { thinkingBudget: lite ? 0 : 512 };
+        let r;
+        try {
+            r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig }), signal: AbortSignal.timeout(Math.min(25000, left)),
+            });
+        } catch (e) { errs.push(`${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`); continue; }
+        if (r.status === 401 || r.status === 403) throw new Error('Gemini refused the key; check GEMINI_API_KEY on Vercel.');
+        if (r.status === 402) throw new Error('Gemini says the key’s Google project has paid billing with no credit. Use a free-tier key from AI Studio.');
+        if (!r.ok) { errs.push(`${m}: HTTP ${r.status}${r.status === 429 ? ' (free limit)' : ''}`); continue; }
+        const j = await r.json().catch(() => ({}));
+        const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
+        if (text) return text;
+        errs.push(`${m}: empty reply`);
+    }
+    const limit = errs.some(e => /429/.test(e));
+    throw new Error((limit ? 'The free AI has reached its limit for now' : 'The free AI didn’t answer') + ', so only the passages are shown.');
+}
+
+export const _test = { ask, geminiText };

@@ -6900,6 +6900,11 @@ function edFmtDay(key) {
 async function edAuthHeaders() {
     try { return currentUser ? { Authorization: 'Bearer ' + await currentUser.getIdToken() } : {}; } catch (e) { return {}; }
 }
+// For the separate tab scripts (kitab.js): sign-in headers without reaching into this module.
+window.hisabAuthHeaders = async (force = false) => {
+    try { return currentUser ? { Authorization: 'Bearer ' + await currentUser.getIdToken(!!force) } : {}; } catch (e) { return {}; }
+};
+window.hisabSignedIn = () => !!currentUser;
 function edSaveCache(data) {
     try {
         localStorage.setItem(ED_CACHE_PREFIX + data.date, JSON.stringify(data));

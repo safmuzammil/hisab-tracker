@@ -1,6 +1,7 @@
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.*
-sentence-transformers==6.*
+# The server image: small on purpose (Artifact Registry's free tier is 0.5 GB). The model itself is
+# read from the Storage bucket; see tools/export_onnx.py.
+onnxruntime==1.*
+tokenizers>=0.19,<1
 numpy==2.*
 fastapi==0.*
 uvicorn[standard]==0.*

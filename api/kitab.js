@@ -128,18 +128,18 @@ async function ask(db, user, q, books, fresh) {
         return out;
     }
     // 3. The free AI writes the answer from the top passages only; code checks every quote.
-    let answer = null, aiError = '';
+    let answer = null, aiError = '', aiDetail = '';
     if (process.env.GEMINI_API_KEY) {
         const use = passages.slice(0, 6);
         try {
             answer = K.checkAnswer(await geminiText(K.answerPrompt(q, lang, use), { budgetMs: 30000 }), use);
             if (!answer) aiError = 'The AI’s answer didn’t match the passages, so only the passages are shown.';
-        } catch (e) { aiError = e.message; }
+        } catch (e) { aiError = e.message; aiDetail = e.detail || ''; }
     } else aiError = 'No free AI key (GEMINI_API_KEY) is set, so only the passages are shown.';
     let out;
     if (answer && answer.found === false) out = { ...base, status: 'not_answered', mode: 'ai', passages, note: 'The passages found don’t answer this question directly.' };
     else if (answer) out = { ...base, status: 'ok', mode: 'ai', answer, passages };
-    else out = { ...base, status: 'ok', mode: 'passages', passages, aiError };
+    else out = { ...base, status: 'ok', mode: 'passages', passages, aiError, aiDetail: aiDetail || kwError.slice(0, 200) };
     if (out.status !== 'ok' || out.mode === 'passages') db.collection('kitabGaps').add({ q, lang, books, at: Date.now(), best: s.best_dense || 0, why: out.status === 'ok' ? 'no-ai' : out.status }).catch(() => { });
     cref.set({ at: Date.now(), out }).catch(() => { });
     return out;
@@ -148,8 +148,10 @@ async function ask(db, user, q, books, fresh) {
 // Gemini (free tier). Tries models in turn within the budget; busy or limited models fall through to the next.
 async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
     const key = process.env.GEMINI_API_KEY;
-    const list = lite ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash-lite', 'gemini-2.5-flash']
-        : [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.0-flash'];
+    // The -latest names follow Google's current models, so retired model names (2.0 shut down in June 2026;
+    // 2.5 only for keys that used it before) don't break answers on a new free key.
+    const list = lite ? [process.env.GEMINI_LITE_MODEL, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash-lite']
+        : [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
     const models = [...new Set(list.filter(Boolean))];
     const deadline = Date.now() + budgetMs, errs = [];
     for (const m of models) {
@@ -157,6 +159,7 @@ async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
         if (left < 3000) break;
         const generationConfig = { temperature: 0.1, responseMimeType: 'application/json' };
         if (m.startsWith('gemini-2.5-flash')) generationConfig.thinkingConfig = { thinkingBudget: lite ? 0 : 512 };
+        if (lite && !m.startsWith('gemini-2.5')) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
         let r;
         try {
             r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
@@ -166,14 +169,21 @@ async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
         } catch (e) { errs.push(`${m}: ${e.name === 'TimeoutError' ? 'timed out' : e.message}`); continue; }
         if (r.status === 401 || r.status === 403) throw new Error('Gemini refused the key; check GEMINI_API_KEY on Vercel.');
         if (r.status === 402) throw new Error('Gemini says the key’s Google project has paid billing with no credit. Use a free-tier key from AI Studio.');
-        if (!r.ok) { errs.push(`${m}: HTTP ${r.status}${r.status === 429 ? ' (free limit)' : ''}`); continue; }
+        if (!r.ok) {
+            const t = (await r.text().catch(() => '')).replace(/\s+/g, ' ');
+            const msg = (t.match(/"message":\s*"([^"]{0,140})/) || [])[1] || '';
+            errs.push(`${m}: HTTP ${r.status}${r.status === 429 ? ' (free limit)' : ''}${msg ? ' ' + msg : ''}`); continue;
+        }
         const j = await r.json().catch(() => ({}));
         const text = (((j.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
         if (text) return text;
         errs.push(`${m}: empty reply`);
     }
     const limit = errs.some(e => /429/.test(e));
-    throw new Error((limit ? 'The free AI has reached its limit for now' : 'The free AI didn’t answer') + ', so only the passages are shown.');
+    console.error('kitab gemini failed:', errs.join(' | '));
+    const e = new Error((limit ? 'The free AI has reached its limit for now' : 'The free AI didn’t answer') + ', so only the passages are shown.');
+    e.detail = errs.slice(-3).join('; ').slice(0, 400);
+    throw e;
 }
 
 export const _test = { ask, geminiText };

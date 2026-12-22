@@ -199,6 +199,7 @@ function drawResult(j) {
             <div class="kb-q-echo ${langCls(j.q)}" dir="${dirOf(j.q)}">${esc(j.q)}</div>
             <div class="kb-plain-title">${j.status === 'not_answered' ? 'The passages found don’t answer this directly' : 'Here is what the books say'}</div>
             <p>${j.status === 'not_answered' ? 'These are the closest passages. Read them, or ask in other words.' : esc(j.aiError || 'Read the passages below.')}</p>
+            ${j.aiDetail ? `<details class="kb-why"><summary>Why</summary><code>${esc(j.aiDetail)}</code></details>` : ''}
             <p class="kb-disclaimer ${L}" dir="${dir}">${esc(j.disclaimer)}</p>
             ${j.mode === 'passages' ? '<div class="kb-made"><button type="button" class="kb-link" data-fresh="1">Try the summary again</button></div>' : ''}
         </div>`;

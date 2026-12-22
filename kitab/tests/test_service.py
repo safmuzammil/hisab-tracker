@@ -5,7 +5,7 @@ import pytest
 from kitab.ingest.openiti import read_openiti
 from kitab.ingest.chunk import make_chunks
 from kitab.service.embed import HashEmbedder
-from kitab.service.search import BM25, Glossary, Library, search
+from kitab.service.search import BM25, Glossary, Library, blend, search
 from kitab.service.store import Store
 
 BOOK = """#META#Header#End#
@@ -44,6 +44,24 @@ def test_not_found_for_unrelated_question():
     lib, emb = lib_from(BOOK)
     r = search(lib, emb, "قواعد كرة القدم الحديثة", glossary=Glossary())
     assert r["status"] == "not_found" and r["results"] == []
+
+
+def test_exact_words_win_when_meaning_search_misses_the_passage():
+    # Real scores (meaning, keyword) for "say the movement takbirs aloud so followers can hear":
+    # Fath al-Mu'in 1:108-109 has the ruling but was outside the meaning top 50, so it ranked 16th.
+    top = [(0.5578, 12.7), (0.5176, 12.4), (0.5456, 9.0), (0.5436, 9.1), (0.5142, 10.6),
+           (0.5337, 7.6), (0.5194, 8.4), (0.499, 11.5), (0.5206, 7.6), (0.5116, 8.4)]
+    others = [(0.5, 0.0)] * 50                # close in meaning, none of the words
+    word_only = [(0.36, 6.0)] * 30            # some of the words, another topic
+    ruling = (0.4715, 33.3)
+    dense, bm = np.array(top + others + word_only + [ruling]).T
+    s = blend(dense, bm, 50, 0.5)
+    assert max(s, key=s.get) == len(dense) - 1
+
+
+def test_blend_without_keywords_follows_meaning():
+    s = blend(np.array([0.1, 0.5, 0.3]), np.zeros(3), 3, 0.5)
+    assert sorted(s, key=lambda i: -s[i]) == [1, 2, 0]
 
 
 def test_store_roundtrip(tmp_path):

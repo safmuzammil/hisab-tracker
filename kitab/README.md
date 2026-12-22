@@ -69,6 +69,7 @@ Google Cloud CLI signed in). It prints the URL to put on Vercel as
 | `KITAB_EMBED_BACKEND` | `onnx` in the image | `torch` uses sentence-transformers instead (PC) |
 | `KITAB_ONNX_DIR` | `/models/kitab/models/bge-m3-onnx` | Folder with `model.onnx`, `model.onnx_data`, `tokenizer.json` |
 | `KITAB_MIN_DENSE` | `0.42` | Below this similarity, with no keyword match, answer "not found" |
+| `KITAB_DENSE_WEIGHT` | `0.5` | Share of the meaning score in the ranking; the rest is keywords |
 | `KITAB_TOP_K` | `8` | Passages returned |
 | `KITAB_RERANK` | `0` | `1` turns on the bge-reranker (slower on CPU) |
 | `KITAB_RATE_PER_MIN` | `30` | Requests per minute per caller |

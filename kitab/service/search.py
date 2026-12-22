@@ -1,5 +1,5 @@
 """Hybrid search: BM25 on normalized Arabic + embedding similarity, merged
-with reciprocal rank fusion (RRF)."""
+by a weighted blend of the two scores."""
 from __future__ import annotations
 
 import math
@@ -92,12 +92,20 @@ class Library:
         return cls(chunks, vectors, BM25([[stem(w) for w in c["norm"].split()] for c in chunks]), books, model)
 
 
-def rrf(rankings: list[np.ndarray], k: int) -> dict[int, float]:
-    fused: dict[int, float] = defaultdict(float)
-    for ranking in rankings:
-        for r, idx in enumerate(ranking):
-            fused[int(idx)] += 1.0 / (k + r + 1)
-    return fused
+def blend(dense: np.ndarray, bm: np.ndarray, depth: int, weight: float) -> dict[int, float]:
+    """Candidates are the best `depth` of each side; each gets weight * meaning + (1 - weight) * keyword,
+    both scaled to 0..1. Blending scores rather than ranks lets a passage that is far ahead on keywords
+    stay near the top even when the meaning search doesn't list it at all."""
+    by_dense = np.argsort(-dense)[:depth]
+    by_bm = np.argsort(-bm)[:depth]
+    by_bm = by_bm[bm[by_bm] > 0]
+    cand = np.union1d(by_dense, by_bm)
+    d = dense[cand]
+    d = (d - d.min()) / max(float(np.ptp(d)), 1e-9)
+    if not len(by_bm):
+        return {int(i): float(x) for i, x in zip(cand, d)}
+    k = np.maximum(bm[cand], 0) / float(bm[by_bm[0]])
+    return {int(i): float(x) for i, x in zip(cand, weight * d + (1 - weight) * k)}
 
 
 def search(lib: Library, embedder, question: str, *, keywords: list[str] | None = None,
@@ -130,7 +138,7 @@ def search(lib: Library, embedder, question: str, *, keywords: list[str] | None 
     d = min(depth, n)
     dense_rank = np.argsort(-dense)[:d]
     bm_rank = np.argsort(-bm)[:d] if kw_terms and bm.max() > 0 else np.array([], int)
-    fused = rrf([dense_rank, bm_rank] if len(bm_rank) else [dense_rank], config.RRF_K)
+    fused = blend(dense, bm, d, config.DENSE_WEIGHT)
     order = sorted(fused, key=lambda i: (-fused[i], -bm[i], -dense[i]))
 
     if reranker is not None:

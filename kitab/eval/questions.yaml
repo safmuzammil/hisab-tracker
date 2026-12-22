@@ -25,6 +25,6 @@ questions:
   - {q: "ആർത്തവമുള്ള വിവാഹമോചിതയുടെ ഇദ്ദ എത്ര?", lang: ml, expect: ["kanz-raghibin 4:41", "fath-muin 1:524"]}
   - {q: "هل يشترط الإيجاب والقبول في القرض؟", lang: ar, expect: ["fath-muin 1:340", "fath-muin 1:341"]}
   - {q: "هل يحرم على المحرم صيد البر؟", lang: ar, expect: ["kanz-raghibin 2:172", "kanz-raghibin 2:173"]}
-  - {q: "What is the ruling of the imam raising his voice for the takbirs of movement so the followers know?", lang: en, expect: ["fath-muin 1:109", "fath-muin 1:144", "kanz-raghibin 1:177"]}
-  - {q: "ما حكم جهر الإمام بتكبير الانتقال؟", lang: ar, expect: ["fath-muin 1:109", "fath-muin 1:144", "kanz-raghibin 1:177"]}
-  - {q: "ഇമാം തക്ബീർ ഉറക്കെ ചൊല്ലുന്നതിന്റെ വിധി എന്ത്?", lang: ml, expect: ["fath-muin 1:109", "fath-muin 1:144", "kanz-raghibin 1:177"]}
+  - {q: "What is the ruling of the imam raising his voice for the takbirs of movement so the followers know?", lang: en, expect: ["fath-muin 1:108", "fath-muin 1:109"]}
+  - {q: "ما حكم جهر الإمام بتكبير الانتقال؟", lang: ar, expect: ["fath-muin 1:108", "fath-muin 1:109"]}
+  - {q: "ഇമാം തക്ബീർ ഉറക്കെ ചൊല്ലുന്നതിന്റെ വിധി എന്ത്?", lang: ml, expect: ["fath-muin 1:108", "fath-muin 1:109"]}

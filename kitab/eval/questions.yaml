@@ -49,8 +49,8 @@ questions:
   - {q: "ما عورة الرجل في الصلاة؟", lang: ar, expect: ["kanz-raghibin 1:200", "fath-muin 1:216"]}
   - {q: "Is bismillah part of Surah al-Fatiha?", lang: en, expect: ["kanz-raghibin 1:169", "fath-muin 1:99"]}
   - {q: "هل البسملة آية من الفاتحة؟", lang: ar, expect: ["kanz-raghibin 1:169", "fath-muin 1:99"]}
-  - {q: "Is qunut sunnah in the Fajr prayer?", lang: en, expect: ["kanz-raghibin 1:178", "fath-muin 1:113"]}
-  - {q: "സുബ്ഹിയിൽ ഖുനൂത്ത് സുന്നത്താണോ?", lang: ml, expect: ["kanz-raghibin 1:178", "fath-muin 1:113"]}
+  - {q: "Is qunut sunnah in the Fajr prayer?", lang: en, expect: ["kanz-raghibin 1:178", "fath-muin 1:111", "fath-muin 1:112", "fath-muin 1:113"]}
+  - {q: "സുബ്ഹിയിൽ ഖുനൂത്ത് സുന്നത്താണോ?", lang: ml, expect: ["kanz-raghibin 1:178", "fath-muin 1:111", "fath-muin 1:112", "fath-muin 1:113"]}
   - {q: "How many rakats is witr at least and at most?", lang: en, expect: ["kanz-raghibin 1:242", "fath-muin 1:160"]}
   - {q: "വിത്റിന്റെ റക്അത്തുകൾ എത്ര?", lang: ml, expect: ["kanz-raghibin 1:242", "fath-muin 1:160"]}
   - {q: "How many people are needed for Friday prayer?", lang: en, expect: ["kanz-raghibin 1:317", "kanz-raghibin 1:318", "fath-muin 1:196"]}

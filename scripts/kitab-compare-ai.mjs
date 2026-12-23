@@ -49,10 +49,16 @@ async function askGemini(prompt) {
 async function askOpenAI(name, prompt) {
     const p = OPENAI_LIKE[name], model = (cfg.models || {})[name] || p.model;
     if (!model) throw new Error('set models.' + name + ' in .ai-keys.json');
-    const r = await fetch(p.url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg[name] },
-        body: JSON.stringify({ model, temperature: 0.1, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }),
-    });
+    let r;
+    for (let tries = 0; tries < 4; tries++) {
+        r = await fetch(p.url, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg[name] },
+            body: JSON.stringify({ model, temperature: 0.1, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }),
+        });
+        if (r.status !== 429) break;
+        const wait = Math.min(90, parseFloat(r.headers.get('retry-after')) || 20); // free per-minute limit
+        await new Promise(ok => setTimeout(ok, wait * 1000));
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`HTTP ${r.status} ${JSON.stringify(j.error || j).slice(0, 160)}`);
     return { text: j.choices?.[0]?.message?.content || '', model };

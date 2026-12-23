@@ -28,3 +28,58 @@ questions:
   - {q: "What is the ruling of the imam raising his voice for the takbirs of movement so the followers know?", lang: en, expect: ["fath-muin 1:108", "fath-muin 1:109"]}
   - {q: "ما حكم جهر الإمام بتكبير الانتقال؟", lang: ar, expect: ["fath-muin 1:108", "fath-muin 1:109"]}
   - {q: "ഇമാം തക്ബീർ ഉറക്കെ ചൊല്ലുന്നതിന്റെ വിധി എന്ത്?", lang: ml, expect: ["fath-muin 1:108", "fath-muin 1:109"]}
+  # Gap test, 23 Dec 2026: everyday wording, topics the first set did not cover. Draft by Claude from the indexed text.
+  - {q: "How many times should a pot be washed if a dog licked it?", lang: en, expect: ["kanz-raghibin 1:79", "fath-muin 1:80"]}
+  - {q: "നായ നക്കിയ പാത്രം എത്ര പ്രാവശ്യം കഴുകണം?", lang: ml, expect: ["kanz-raghibin 1:79", "fath-muin 1:80"]}
+  - {q: "كم مرة يغسل الإناء إذا ولغ فيه الكلب؟", lang: ar, expect: ["kanz-raghibin 1:79", "fath-muin 1:80"]}
+  - {q: "How much water stays pure when a little impurity falls into it?", lang: en, expect: ["kanz-raghibin 1:24", "kanz-raghibin 1:25", "fath-muin 1:43", "fath-muin 1:44"]}
+  - {q: "എത്ര വെള്ളത്തിൽ നജസ് വീണാൽ അശുദ്ധമാകില്ല?", lang: ml, expect: ["kanz-raghibin 1:24", "kanz-raghibin 1:25", "fath-muin 1:43", "fath-muin 1:44"]}
+  - {q: "What things break wudu?", lang: en, expect: ["kanz-raghibin 1:33", "fath-muin 1:60"]}
+  - {q: "വുദു മുറിയുന്ന കാര്യങ്ങൾ ഏതെല്ലാം?", lang: ml, expect: ["kanz-raghibin 1:33", "fath-muin 1:60"]}
+  - {q: "ما نواقض الوضوء؟", lang: ar, expect: ["kanz-raghibin 1:33", "fath-muin 1:60"]}
+  - {q: "For how long can I wipe over leather socks when travelling?", lang: en, expect: ["kanz-raghibin 1:65"]}
+  - {q: "ما مدة المسح على الخفين للمسافر؟", lang: ar, expect: ["kanz-raghibin 1:65"]}
+  - {q: "What makes a ritual bath obligatory?", lang: en, expect: ["kanz-raghibin 1:71", "fath-muin 1:65"]}
+  - {q: "കുളി നിർബന്ധമാകുന്നത് എപ്പോൾ?", lang: ml, expect: ["kanz-raghibin 1:71", "fath-muin 1:65"]}
+  - {q: "When is it allowed to do tayammum instead of wudu?", lang: en, expect: ["kanz-raghibin 1:88", "fath-muin 1:59"]}
+  - {q: "When does the time of Asr prayer begin?", lang: en, expect: ["kanz-raghibin 1:127", "kanz-raghibin 1:128", "fath-muin 1:87"]}
+  - {q: "അസ്വർ നമസ്കാരത്തിന്റെ സമയം എപ്പോൾ തുടങ്ങും?", lang: ml, expect: ["kanz-raghibin 1:127", "kanz-raghibin 1:128", "fath-muin 1:87"]}
+  - {q: "متى يدخل وقت العصر؟", lang: ar, expect: ["kanz-raghibin 1:127", "kanz-raghibin 1:128", "fath-muin 1:87"]}
+  - {q: "Which part of a man's body must be covered in prayer?", lang: en, expect: ["kanz-raghibin 1:200", "fath-muin 1:216"]}
+  - {q: "ما عورة الرجل في الصلاة؟", lang: ar, expect: ["kanz-raghibin 1:200", "fath-muin 1:216"]}
+  - {q: "Is bismillah part of Surah al-Fatiha?", lang: en, expect: ["kanz-raghibin 1:169", "fath-muin 1:99"]}
+  - {q: "هل البسملة آية من الفاتحة؟", lang: ar, expect: ["kanz-raghibin 1:169", "fath-muin 1:99"]}
+  - {q: "Is qunut sunnah in the Fajr prayer?", lang: en, expect: ["kanz-raghibin 1:178", "fath-muin 1:113"]}
+  - {q: "സുബ്ഹിയിൽ ഖുനൂത്ത് സുന്നത്താണോ?", lang: ml, expect: ["kanz-raghibin 1:178", "fath-muin 1:113"]}
+  - {q: "How many rakats is witr at least and at most?", lang: en, expect: ["kanz-raghibin 1:242", "fath-muin 1:160"]}
+  - {q: "വിത്റിന്റെ റക്അത്തുകൾ എത്ര?", lang: ml, expect: ["kanz-raghibin 1:242", "fath-muin 1:160"]}
+  - {q: "How many people are needed for Friday prayer?", lang: en, expect: ["kanz-raghibin 1:317", "kanz-raghibin 1:318", "fath-muin 1:196"]}
+  - {q: "ജുമുഅക്ക് എത്ര ആളുകൾ വേണം?", lang: ml, expect: ["kanz-raghibin 1:317", "kanz-raghibin 1:318", "fath-muin 1:196"]}
+  - {q: "How many extra takbirs are said in the Eid prayer?", lang: en, expect: ["kanz-raghibin 1:353"]}
+  - {q: "كم يكبر في صلاة العيد؟", lang: ar, expect: ["kanz-raghibin 1:353"]}
+  - {q: "How many takbirs are in the funeral prayer?", lang: en, expect: ["kanz-raghibin 1:386", "fath-muin 1:221"]}
+  - {q: "മയ്യിത്ത് നമസ്കാരത്തിൽ എത്ര തക്ബീർ?", lang: ml, expect: ["kanz-raghibin 1:386", "fath-muin 1:221"]}
+  - {q: "How much is zakat al-fitr per person?", lang: en, expect: ["kanz-raghibin 2:45", "fath-muin 1:242"]}
+  - {q: "ഫിത്ർ സകാത്ത് ഒരാൾക്ക് എത്ര?", lang: ml, expect: ["kanz-raghibin 2:45", "fath-muin 1:242"]}
+  - {q: "How many sheep before zakat is due on them?", lang: en, expect: ["kanz-raghibin 2:11", "fath-muin 1:238"]}
+  - {q: "ما نصاب الغنم؟", lang: ar, expect: ["kanz-raghibin 2:11", "fath-muin 1:238"]}
+  - {q: "Do I have to make the intention for a Ramadan fast the night before?", lang: en, expect: ["kanz-raghibin 2:66", "fath-muin 1:261"]}
+  - {q: "റമളാൻ നോമ്പിന് രാത്രി തന്നെ നിയ്യത്ത് വെക്കണോ?", lang: ml, expect: ["kanz-raghibin 2:66", "fath-muin 1:261"]}
+  - {q: "What is the expiation for having intercourse during a Ramadan fast?", lang: en, expect: ["kanz-raghibin 2:89", "fath-muin 1:270"]}
+  - {q: "ما كفارة من جامع في نهار رمضان؟", lang: ar, expect: ["kanz-raghibin 2:89", "fath-muin 1:270"]}
+  - {q: "What are the pillars of hajj?", lang: en, expect: ["kanz-raghibin 2:160"]}
+  - {q: "ഹജ്ജിന്റെ ഫർളുകൾ ഏതെല്ലാം?", lang: ml, expect: ["kanz-raghibin 2:160"]}
+  - {q: "Can I exchange gold for gold if one side is paid later?", lang: en, expect: ["kanz-raghibin 2:212", "fath-muin 1:324"]}
+  - {q: "Can a buyer cancel the sale before leaving the shop?", lang: en, expect: ["kanz-raghibin 2:235", "fath-muin 1:328"]}
+  - {q: "ما خيار المجلس؟", lang: ar, expect: ["kanz-raghibin 2:235", "fath-muin 1:328"]}
+  - {q: "Is a marriage valid without witnesses?", lang: en, expect: ["kanz-raghibin 3:220", "fath-muin 1:451", "fath-muin 1:455"]}
+  - {q: "സാക്ഷികളില്ലാതെ നിക്കാഹ് സാധുവാകുമോ?", lang: ml, expect: ["kanz-raghibin 3:220", "fath-muin 1:451", "fath-muin 1:455"]}
+  - {q: "What share does a single daughter inherit?", lang: en, expect: ["kanz-raghibin 3:140", "kanz-raghibin 3:143"]}
+  - {q: "How many feedings make a child a milk relative?", lang: en, expect: ["kanz-raghibin 4:64"]}
+  - {q: "كم رضعة تحرم؟", lang: ar, expect: ["kanz-raghibin 4:64"]}
+  - {q: "How long is the waiting period of a widow?", lang: en, expect: ["kanz-raghibin 4:50", "fath-muin 1:526"]}
+  - {q: "ഭർത്താവ് മരിച്ച സ്ത്രീയുടെ ഇദ്ദ എത്ര ദിവസം?", lang: ml, expect: ["kanz-raghibin 4:50", "fath-muin 1:526"]}
+  - {q: "How many sheep are slaughtered for a baby boy's aqiqah?", lang: en, expect: ["kanz-raghibin 4:256", "kanz-raghibin 4:257"]}
+  - {q: "Is udhiyah (qurbani) obligatory or sunnah?", lang: en, expect: ["kanz-raghibin 4:252", "fath-muin 1:302"]}
+  - {q: "What is the longest that postnatal bleeding can last?", lang: en, expect: ["kanz-raghibin 1:124", "fath-muin 1:66"]}
+  - {q: "പ്രസവരക്തം ഏറ്റവും കൂടിയാൽ എത്ര ദിവസം?", lang: ml, expect: ["kanz-raghibin 1:124", "fath-muin 1:66"]}

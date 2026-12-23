@@ -32,6 +32,29 @@ def test_glossary_matches_english_and_malayalam_forms():
     assert "الحيض" in g.expand("minimum period of menstruation")
 
 
+def test_glossary_english_word_endings():
+    g = Glossary()
+    assert "ولغ" in g.expand("a pot the dog licked")          # licked -> lick
+    assert "المسافر" in g.expand("when travelling")           # travelling -> travel
+    assert "الحيض" in g.expand("when can a girl menstruate")  # menstruate ~ menstruation
+    assert g.expand("What's the rule? Don't") == []
+
+
+def test_glossary_malayalam_inflections_keep_vowel_signs():
+    from kitab.service.search import gloss_norm
+    # Malayalam vowel signs are not \w: they must survive, or words fall apart into letters.
+    assert gloss_norm("വുദുവിന്റെ") == "വുദുവിന്റെ"
+    g = Glossary()
+    assert "العصر" in g.expand("അസ്വർ നമസ്കാരത്തിന്റെ സമയം")     # ം ending inflected
+    assert "الصلاة" in g.expand("നമസ്കാരത്തിന്റെ സമയം")
+    assert "الزكاة" in g.expand("സകാത്തിന്റെ നിസാബ്")            # ് ending inflected
+    assert "الوتر" in g.expand("വിത്റിന്റെ റക്അത്തുകൾ")
+    # old (ര്) and new (ർ) spellings of final r are the same word
+    assert g.expand("നിര്ബന്ധം") == g.expand("നിർബന്ധം")
+    # no stray matches from single letters
+    assert "الانتقال" not in g.expand("സാക്ഷികളില്ലാതെ നിക്കാഹ് സാധുവാകുമോ?")
+
+
 def test_search_arabic_and_glossary_fallback():
     lib, emb = lib_from(BOOK)
     r = search(lib, emb, "أقل الحيض", glossary=Glossary())

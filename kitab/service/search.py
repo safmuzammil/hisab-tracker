@@ -7,6 +7,8 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+import unicodedata
+
 import numpy as np
 import yaml
 
@@ -44,6 +46,52 @@ class BM25:
         return s, hits
 
 
+LATIN_RE = re.compile(r"^[a-z'-]+$")
+ML_RE = re.compile(r"[\u0D00-\u0D7F]")
+
+
+def en_stem(word: str) -> str:
+    """Rough English stem so "licked"/"lick", "travelling"/"travel", "menstruation"/"menstruate" meet."""
+    w = word.lower().strip("'")
+    if w.endswith("'s"):
+        w = w[:-2]
+    for _ in range(2):
+        for suf, rep in (("ies", "y"), ("ation", "ate"), ("ion", ""), ("ing", ""), ("ed", ""), ("es", ""), ("s", ""), ("e", "")):
+            if w.endswith(suf) and len(w) - len(suf) + len(rep) >= 3 and not w.endswith("ss"):
+                w = w[: len(w) - len(suf)] + rep
+                break
+        else:
+            break
+    if len(w) >= 4 and w[-1] == w[-2] and w[-1] not in "aeiou":  # travell -> travel
+        w = w[:-1]
+    return w
+
+
+_CHILLU = str.maketrans({"\u0D7A": "\u0D23\u0D4D", "\u0D7B": "\u0D28\u0D4D", "\u0D7C": "\u0D30\u0D4D",
+                         "\u0D7D": "\u0D32\u0D4D", "\u0D7E": "\u0D33\u0D4D", "\u0D7F": "\u0D15\u0D4D",
+                         "\u200C": None, "\u200D": None})
+
+
+def gloss_norm(text: str) -> str:
+    """Matching form for glossary words and non-Arabic questions. Unlike
+    normalize_arabic it keeps Malayalam vowel signs (they are not \\w), and
+    writes the old and new spellings of Malayalam final consonants the same way."""
+    t = unicodedata.normalize("NFC", str(text)).translate(_CHILLU).casefold()
+    t = "".join(c if c in "'-" or not unicodedata.category(c)[0] in "PSZC" else " " for c in t)
+    return " ".join(normalize_arabic(w) if ARABIC_RE.search(w) else w for w in t.split())
+
+
+def word_forms(word: str) -> str:
+    """The form a glossary word and a question word are compared in."""
+    return en_stem(word) if LATIN_RE.match(word) else word
+
+
+def ml_prefix(key: str) -> str:
+    """Malayalam inflects by changing the word's end: നമസ്കാരം -> നമസ്കാരത്തിന്റെ,
+    സകാത്ത് -> സകാത്തിന്റെ. Match on the word without its last sign."""
+    return key[:-1] if key[-1:] in ("\u0D02", "\u0D4D") and len(key) > 3 else key
+
+
 class Glossary:
     """English / Malayalam / transliterated terms -> Arabic keywords."""
 
@@ -57,17 +105,22 @@ class Glossary:
             arabic = entry.get("ar", [])
             arabic = [arabic] if isinstance(arabic, str) else arabic
             for key in entry.get("match", []):
-                self.map[normalize_arabic(key)] = arabic
+                k = " ".join(word_forms(w) for w in gloss_norm(key).split())
+                self.map.setdefault(k, [])
+                self.map[k] += [a for a in arabic if a not in self.map[k]]
 
     def expand(self, question: str) -> list[str]:
-        q = normalize_arabic(question)
-        words = q.split()
+        words = [word_forms(w) for w in gloss_norm(question).split()]
+        q = " ".join(words)
         out: list[str] = []
         for key, ar in self.map.items():
             if " " in key:
                 hit = f" {key} " in f" {q} "
-            else:  # also match longer forms: "വുദുവിന്റെ", "divorced"
-                hit = any(w == key or (len(key) >= 4 and w.startswith(key)) for w in words)
+            elif ML_RE.search(key):  # also longer forms: "വുദുവിന്റെ", "നമസ്കാരത്തിന്റെ"
+                pre = ml_prefix(key)
+                hit = any(w == key or w.startswith(pre) for w in words)
+            else:
+                hit = any(w == key or (len(key) >= 5 and w.startswith(key)) for w in words)
             if hit:
                 out += [a for a in ar if a not in out]
         return out

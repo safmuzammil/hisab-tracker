@@ -618,6 +618,75 @@ await check('Money and Today at computer size, and dark', async () => {
     }
 });
 
+await check('Money: income is the same number on every screen, and the month adds up to the balance', async () => {
+    const m = moneySeed(), b = m.hisab_budget;
+    b.income = [['i0', 'October salary', 13000, at(10, 1)], ['i9', 'November salary', 13400, at(11, 1)], ['i1', 'December salary', 6000, at(12, 1)]].map(([id, desc, amount, date]) => ({ id, desc, amount, date, source: 'salary', accountId: 'bank' }));
+    b.debts.push({ id: 'd2', type: 'borrowed', desc: 'Nabil', amount: 4000, repaid: 1000, date: at(12, 6), accountId: 'bank', payments: [{ date: at(12, 10), amount: 1000 }] });
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: m });
+    await page.clock.runFor(1500); await shot(page, 'e-overview');
+    const flow = await page.innerText('#mo-flow');
+    assert.match(flow, /Income\s+\+₹6,000/); assert.match(flow, /started December with\s+₹1,38,400/); assert.match(flow, /You have now[\s\S]*₹1,24,000/); // 1,38,400 + 6,000 + 4,000 − 1,000 − 23,400
+    assert.equal(await page.evaluate(() => __t.balances().bank), 124000);
+    await page.click('#mo-flow button:has-text("Income")'); await page.clock.runFor(1500); await shot(page, 'e-activity');
+    assert.match(await page.innerText('#tx-filter-pills .active'), /Income\s*₹6,000/); assert.equal(await page.locator('#expense-list-container .my-row').count(), 1);
+    await page.evaluate(() => openMonthlyReport(0)); assert.match(await page.innerText('#mr-body'), /₹6,000/); await page.evaluate(() => closeModal('monthly-report-modal'));
+    await page.evaluate(() => { setBudgetView('zakat'); document.querySelectorAll('#zakat-main details').forEach(d => { d.open = true; }); });
+    const chk = await page.innerText('.card:has(.zk-chk-sum)'); assert.match(chk, /Every month since/); assert.match(chk, /₹32,400/); assert.match(chk, /Loan repayments 1/);
+    await fits(page); noErrors(errors); await ctx.close();
+});
+
+await check('Money: adding an expense goes category, amount, description', async () => {
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: moneySeed() });
+    await page.click('.my-quick button:has-text("Spent")'); await page.clock.runFor(1500); await shot(page, 'e-expense');
+    const order = await page.evaluate(() => ['expense-cats', 'expense-amount', 'expense-desc', 'expense-date', 'expense-account'].map(id => document.getElementById(id).getBoundingClientRect().top));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    await page.click('text=Save expense'); assert.equal(await page.evaluate(() => __t.budget().expenses.length), 2, 'needs a category');
+    await page.click('#expense-cats button:has-text("Food")'); assert.equal(await page.evaluate(() => document.activeElement.id), 'expense-amount');
+    await page.keyboard.type('250'); await page.keyboard.press('Enter'); assert.equal(await page.evaluate(() => document.activeElement.id), 'expense-desc');
+    await page.click('#expense-recent button:has-text("Groceries")'); await page.click('#expense-days button:has-text("Yesterday")'); await page.clock.runFor(1500); await shot(page, 'e-expense2');
+    await page.click('text=Save, add another'); await page.clock.runFor(400);
+    await page.click('#expense-cats button:has-text("Transport")'); await page.keyboard.type('40'); await page.click('text=Save expense'); await page.clock.runFor(300);
+    assert.deepEqual(await page.evaluate(() => __t.budget().expenses.slice(2).map(e => [e.category, e.amount, e.desc, __t.toDateKey(e.date)])), [['food', 250, 'Groceries', '2026-12-21'], ['transport', 40, 'Transport', '2026-12-22']]);
+    await page.click('.my-quick button:has-text("Income")'); await page.click('#income-srcs button:has-text("Freelance")'); await page.keyboard.type('900'); await page.clock.runFor(1500); await shot(page, 'e-income');
+    await page.click('text=Save income'); await page.clock.runFor(300);
+    assert.deepEqual(await page.evaluate(() => { const i = __t.budget().income.at(-1); return [i.source, i.amount, i.desc]; }), ['freelance', 900, 'Freelance / side work']);
+    await page.click('.my-quick button:has-text("Lent")'); await page.fill('#debt-desc', 'Nabil'); await page.fill('#debt-amount', '500'); await page.clock.runFor(1500); await shot(page, 'e-debt');
+    await page.click('#debt-more summary'); await page.fill('#debt-due', '2026-12-26'); await page.click('#debt-modal .modal-actions button:has-text("Save")'); await page.clock.runFor(300);
+    const id = await page.evaluate(() => __t.budget().debts.at(-1).id); await page.evaluate(id => openDebtModal(null, null, id), id); assert.equal(await page.isVisible('#debt-due'), true);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Money: repeating income explains its share of the total and is never added twice', async () => {
+    const m = moneySeed(), b = m.hisab_budget, inc = (id, desc, source, amount, d) => ({ id, desc, source, amount, date: at(12, d), accountId: 'bank' });
+    b.income = [inc('a', 'Rent share', 'rent', 3000, 1), inc('b', 'Side job', 'freelance', 1077.4, 21), inc('c', 'Salary', 'salary', 4500, 21), inc('d', 'Bonus', 'salary', 13000, 21)];
+    b.incomeRecurring = [{ id: 'r1', name: 'Rent share', source: 'rent', amount: 3000, day: 1, received: { '2026-12': 'a' } }, { id: 'r2', name: 'Salary', source: 'salary', amount: 4600, day: 21, received: {} }];
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: m });
+    await page.evaluate(() => setBudgetView('expenses')); await page.clock.runFor(1500);
+    assert.match(await page.innerText('#tx-filter-pills'), /₹21,577/); assert.match(await page.innerText('#recurring-income-sum'), /₹3,000 of the ₹21,577 income in December/); assert.match(await page.innerText('#expense-list-container'), /₹1,077\.40/);
+    await page.click('#recurring-income-list button:has-text("Mark received")'); await page.clock.runFor(1500); await shot(page, 'e-same');
+    assert.match(await page.innerText('#income-same'), /Salary, ₹4,500[\s\S]*Bonus, ₹13,000/);
+    await page.click('#income-same button >> nth=0'); await page.clock.runFor(1500); await shot(page, 'e-repeat');
+    assert.equal(await page.evaluate(() => __t.budget().income.length), 4); assert.match(await page.innerText('#recurring-income-sum'), /₹7,500 of the ₹21,577/);
+    await page.evaluate(() => openIncomeModal({ editId: 'c' })); await page.fill('#inc-g', '2026-11-30'); await page.press('#inc-g', 'Tab'); await page.click('text=Save income'); await page.clock.runFor(300);
+    assert.deepEqual(await page.evaluate(() => __t.budget().incomeRecurring[1].received), { '2026-11': 'c' });
+    noErrors(errors); await ctx.close();
+});
+
+await check('Money: every Activity filter shows only its own things, with its own Add button', async () => {
+    const m = moneySeed(); m.hisab_budget.incomeRecurring = [{ id: 'r', name: 'Salary', source: 'salary', amount: 52000, day: 1, received: { '2026-12': 'i1' } }];
+    const { ctx, page, errors } = await openMoney({ at: NOW, viewport: PHONE, more: m });
+    await page.evaluate(() => setBudgetView('expenses'));
+    const want = { all: [null, 1, 1, null], in: ['Add income', 1, 0, 'income-modal'], out: ['Add expense', 0, 1, 'expense-modal'], inv: ['Add investment', 0, 0, 'inv-modal'], people: ['Add loan', 0, 0, 'debt-modal'], zakat: ['Add zakat paid', 0, 0, 'zakat-pay-modal'] };
+    for (const [k, [add, repeats, bills, modal]] of Object.entries(want)) {
+        await page.click(`#tx-filter-pills [data-tf="${k}"]`); await page.clock.runFor(300);
+        assert.equal(await page.isVisible('#tx-add'), !!add, k); if (add) assert.equal((await page.innerText('#tx-add')).trim(), add);
+        assert.equal(await page.isVisible('#recurring-income-list'), !!repeats, k + ' repeating income'); assert.equal(await page.isVisible('#bills-card'), !!bills, k + ' bills');
+        if (k === 'inv') { assert.match(await page.innerText('#expense-list-container'), /No investments bought or sold in December/); await page.clock.runFor(1500); await shot(page, 'e-inv'); }
+        if (modal) { await page.click('#tx-add'); assert.equal(await page.isVisible('#' + modal), true, modal); await page.evaluate(id => closeModal(id), modal); }
+    }
+    noErrors(errors); await ctx.close();
+});
+
 await browser.close();
 console.log(`e2e: ${passed} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

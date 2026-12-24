@@ -1024,10 +1024,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .report-cta > span { flex: 1; display: flex; flex-direction: column; font-size: 13.5px; }
 .report-cta > span .muted { font-size: 12px; }
 
-.tx-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-.tx-sum > div { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 12px; display: flex; flex-direction: column; }
-.tx-sum .l { font-size: 12px; color: var(--muted); font-weight: 600; }
-.tx-sum .v { font-family: var(--mono); font-weight: 700; font-size: 16px; }
 .tx-row { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--rose); border-radius: var(--r-md); padding: 10px 12px; margin-bottom: 8px; }
 button.tx-row { width: 100%; min-height: 0; color: var(--text); font-weight: 400; font-size: 14px; text-align: left; justify-content: flex-start; }
 button.tx-row:hover { background: var(--surface-2); filter: none; }
@@ -2269,18 +2265,12 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 .my-hero { display: block; width: 100%; background: var(--hero); color: #f2f8f4; border-radius: 22px; padding: 20px; }
 .my .my-hero small, .my-hero .my-sub { color: #b4d3c5; }
 .my .my-hero button.my-link { color: #fff; text-decoration: underline; text-underline-offset: 3px; min-height: 0; padding: 0; font-weight: 600; font-size: 13px; }
-.my-hero hr { border: 0; border-top: 1px solid rgba(255, 255, 255, .16); margin: 16px 0 13px; }
-.my-hero .my-t { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 9px; }
 .my-hero .inline-form { margin-top: 12px; }
-.my-hero i.a { background: #8fd9b8; } .my-hero i.b { background: #e2b65c; } .my-hero i.c { background: #f2f8f4; }
-.my-hero .my-3 small i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 6px; }
 .my-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 .my-3 b { font-weight: 700; overflow-wrap: anywhere; }
-.my-sums { margin: 0 0 16px; } .my-sums b { font-size: 17px; }
 
 /* Bars */
 .my-split { display: flex; gap: 2px; height: 14px; margin-top: 14px; }
-.my-hero .my-split { margin-top: 0; }
 .my-split.tall { height: 20px; }
 .my-split i { display: block; min-width: 3px; border-radius: 3px; }
 .my-split i:first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; } .my-split i:last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
@@ -2380,3 +2370,31 @@ button.cw-nav { width: 34px; min-height: 40px; margin: 0; padding: 0; font-size:
 @media (max-width: 1023px) { .my-col1 { display: contents; } .my-cols { display: flex; flex-direction: column; } .my-col2 { order: 1; margin-top: 24px; } #budget-recent { order: 2; } .my-head button { display: none; } }
 .my .card { margin-top: 18px; }
 .modal-content .hp-h select { padding-left: 9px; padding-right: 24px; background-position: right 7px center; }
+/* Quicker adding: the same order in every form (what, amount, description) */
+.my-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; }
+.my-tiles button { display: flex; flex-direction: column; align-items: center; gap: 5px; width: auto; min-height: 66px; margin: 0; padding: 10px 2px 8px; border-radius: 14px; background: var(--surface); color: var(--text); border: 1.5px solid var(--border-strong); box-shadow: none; font-size: 12.5px; font-weight: 600; }
+.my-tiles button span { color: var(--muted); display: grid; }
+.my-tiles button.on { background: var(--brand-soft); border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); color: var(--brand-ink); }
+.my-tiles button.on span { color: var(--brand); }
+.my-amt { position: relative; margin-bottom: 14px; } .my-amt span { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); font-family: var(--display); font-size: 25px; font-weight: 700; color: var(--muted); }
+.my-amt input[type="number"] { margin: 0; min-height: 60px; padding-left: 40px; font-family: var(--display); font-size: 29px; font-weight: 700; appearance: textfield; -moz-appearance: textfield; } .my-amt input::-webkit-inner-spin-button { display: none; }
+.my-recent { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; margin: -4px 0 14px; } .my-recent:empty { display: none; }
+.my-recent button { flex: none; width: auto; max-width: 180px; min-height: 36px; margin: 0; padding: 6px 12px; border: 0; border-radius: 99px; background: var(--surface-3); color: var(--text-2); box-shadow: none; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.my-when { display: flex; gap: 8px; align-items: center; } .my-when .my-chips { margin: 0; flex-wrap: nowrap; } .my-when .my-chips button { min-height: 44px; } .my-when input { margin: 0; flex: 1; min-width: 0; }
+#expense-modal .modal-actions, #income-modal .modal-actions, #debt-modal .modal-actions { --pad: calc(20px + env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--pad)); z-index: 2; background: var(--surface); padding: 12px 0 var(--pad); margin-bottom: calc(-1 * var(--pad)); }
+#expense-hijri, #debt-hijri { margin-bottom: 12px; }
+#budget-view-pills { scroll-margin-top: 76px; }
+#debt-more { margin: 4px 0 12px; border-bottom: 1px solid var(--border); }
+/* Overview: limit bar, quick add, the month as a statement */
+.my-used { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, .18); margin: 16px 0 8px; overflow: hidden; } .my-used i { display: block; height: 100%; border-radius: 6px; background: #8fd9b8; } .my-used.over i { background: #f0b3c1; }
+.my-hero .my-line.my-sub { display: flex; }
+.my-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.my .my-quick button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; width: auto; min-height: 0; margin: 0; padding: 0; background: none; color: var(--text); border: 0; box-shadow: none; font-size: 12.5px; font-weight: 650; line-height: 1.2; }
+.my-quick span { width: 100%; max-width: 76px; height: 48px; border-radius: 16px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.my-row > .icon-sm { color: var(--muted); }
+.my-edge { color: var(--text-2); } .my-now { border-top: 2px solid var(--border-strong); margin-top: -1px; } .my-now > b { font-family: var(--display); font-size: 23px; }
+.my-row.my-acct { padding: 2px 0; border-bottom: 0; }
+.my #tx-add { width: 100%; margin: 0 0 12px; }
+@media (min-width: 1024px) { .my #tx-add { width: auto; } }
+#tx-filter-pills b { margin-left: 5px; font-weight: 700; }
+.cat-row[role="button"] { cursor: pointer; }

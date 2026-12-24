@@ -63,4 +63,19 @@ ok('summaries: morning lists what is due, night what is left', () => {
     assert.match(pm.title, /1 task still pending/); assert.match(pm.body, /Waqia/); assert.doesNotMatch(pm.body, /Mulk/);
 });
 
+ok('monthFlow: one month, own money only, same income as monthMoney', () => {
+    const keyOf = ms => new Date(ms).toISOString().slice(0, 10), at = k => Date.parse(k + 'T12:00:00Z');
+    const b = {
+        income: [{ amount: 13000, date: at('2026-11-01') }, { amount: 6000, date: at('2026-12-01') }],
+        expenses: [{ amount: 900, date: at('2026-12-31') }, { amount: 50, date: at('2027-01-01') }],
+        debts: [{ type: 'lent', amount: 500, date: at('2026-11-02'), repaid: 200, payments: [{ amount: 200, date: at('2026-12-03') }] }, { type: 'borrowed', amount: 700, forName: 'X', date: at('2026-12-04') }, { type: 'borrowed', amount: 300, repaid: 100, date: at('2026-12-05') }],
+        invTx: [{ type: 'buy', amount: 1000, accountId: 'a', date: at('2026-12-06') }, { type: 'buy', amount: 9999, accountId: '', date: at('2026-12-06') }],
+        zakat: { payments: [{ amount: 40, date: at('2026-12-07') }], adjust: [{ key: '2026-12-08', amount: -10 }] },
+    };
+    const f = C.monthFlow(b, '2026-12', keyOf);
+    assert.deepEqual(Object.fromEntries(f.lines.map(l => [l.k, l.amount])), { income: 6000, gotBack: 200, borrowed: 300, spent: -900, invested: -1000, paidBack: -100, zakat: -40, fixes: -10 });
+    assert.equal(f.net, 4450); assert.equal(f.lines[0].amount, C.monthMoney(b, '2026-12', keyOf).income);
+    assert.deepEqual(C.monthFlow({}, '2026-12', keyOf).lines.map(l => l.k), ['income', 'spent']);
+});
+
 console.log(`core: ${n} checks passed`);

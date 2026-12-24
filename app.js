@@ -3809,7 +3809,7 @@ function updateDashboard() {
     const khatmCount = deenData.quranStats?.totalKhatm || 0;
     setText('tile-deen-sub', khatmCount > 0 ? `${khatmCount} khatm · prayers` : 'Prayers & Quran');
 
-    const monthSpent = (budgetData.expenses || []).filter(e => e.date >= startOfMonth).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const monthSpent = Core.monthMoney(budgetData, toDateKey(Date.now()).slice(0, 7), toDateKey).spent;
     setText('tile-budget-sub', monthSpent > 0 ? `₹${monthSpent.toLocaleString()} spent${budgetData.limit ? ` of ₹${Number(budgetData.limit).toLocaleString()}` : ''}` : 'Expenses & debts');
     const pendingSaved = (backlogData || []).filter(b => !b.completed).length;
     setText('tile-saved-sub', pendingSaved > 0 ? `${pendingSaved} to watch/read` : 'Library is clear');
@@ -4152,13 +4152,13 @@ function setBudgetLimit() {
     } else { alert("Please enter a valid amount."); }
 }
 
-function addExpense() {
-    const desc = document.getElementById('expense-desc').value.trim();
+function addExpense(another) {
+    const desc = document.getElementById('expense-desc').value.trim() || BILL_CATS[document.getElementById('expense-category').value] || 'Expense';
     const amount = parseFloat(document.getElementById('expense-amount').value);
     const dateInput = document.getElementById('expense-date').value;
-    if (!desc || isNaN(amount) || amount <= 0) return alert("Please enter a valid description and amount.");
-    
-    const category = document.getElementById('expense-category')?.value || 'other';
+    const category = document.getElementById('expense-category').value;
+    if (!category) return showToast('Choose what it was for', '👆');
+    if (!(amount > 0)) { document.getElementById('expense-amount').focus(); return showToast('Enter the amount', '👆'); }
     const editId = document.getElementById('expense-edit-id').value;
     const ex = editId ? (budgetData.expenses || []).find(x => String(x.id) === String(editId)) : null;
     if (ex) {
@@ -4180,7 +4180,8 @@ function addExpense() {
     document.getElementById('expense-desc').value = ''; document.getElementById('expense-amount').value = ''; document.getElementById('expense-date').value = '';
     closeModal('expense-modal');
     saveData(); renderBudget();
-    showToast(`₹${amount.toLocaleString()} logged`, '🧾');
+    showToast(`${desc}, ${inr(amount)} added${otherMonth(expenseDate)}`, '🧾');
+    if (another) openExpenseModal();
     setTimeout(() => checkCategoryWarning(category), 1200);
 }
 
@@ -4211,7 +4212,7 @@ const openPeople = new Set();    // expanded person cards
 function normName(s) { return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
 function normPhone(s) { const d = String(s || '').replace(/[^\d+]/g, ''); return d; }
 function phoneDigits(s) { let d = String(s || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; return d; }
-function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+function inr(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '−₹' : '₹') + Math.abs(v).toLocaleString('en-IN'); }
 
 function ensurePeople() {
     if (!Array.isArray(budgetData.people)) budgetData.people = [];
@@ -4326,6 +4327,7 @@ function openDebtModal(name, type, editId) {
     hijriHint('debt-date', 'debt-hijri');
     fillAccountSelect('debt-account', 'debt-acct-wrap', ed && ed.accountId);
     showAddTypes('debt-modal', 'debt', !!ed || !!name);
+    document.getElementById('debt-more').open = !!(ed && (ed.due || ed.forName || ed.fromDebtId));
     openModal('debt-modal');
     focusSoon(name ? 'debt-amount' : 'debt-desc');
 }
@@ -4828,7 +4830,7 @@ function renderBudgetUpcoming() {
     for (const b of budgetData.bills || []) {
         try { const bs = Core.billStatus(b, ctx); if (bs.inWindow) items.push({ days: bs.daysLeft, html: `<b>${escapeHTML(b.name)}</b> — ${inr(b.amount)} · ${Core.dueLabel(bs.daysLeft)}`, view: 'expenses' }); } catch (e) { }
     }
-    for (const r of expectedIncomes()) items.push({ days: -0.5, html: `<b>${escapeHTML(r.name)}</b> — expected ₹${Number(r.amount).toLocaleString('en-IN')} <button class="btn-sm" onclick="event.stopPropagation(); openIncomeModal({ recId: '${r.id}' })" style="margin:0 0 0 6px; padding:4px 10px; min-height:0;">Log</button>`, view: 'expenses' });
+    for (const r of expectedIncomes()) items.push({ days: -0.5, html: `<b>${escapeHTML(r.name)}</b> — expected ₹${Number(r.amount).toLocaleString('en-IN')} <button class="btn-sm" onclick="event.stopPropagation(); openIncomeModal({ recId: '${r.id}' })" style="margin:0 0 0 6px; padding:4px 10px; min-height:0;">Mark received</button>`, view: 'expenses' });
     items.sort((a, b) => a.days - b.days);
     el.innerHTML = items.length ? `<h3 class="my-h">Coming up</h3>${items.slice(0, 6).map(i => `<div class="up-row" onclick="setBudgetView('${i.view}')">${i.html}</div>`).join('')}` : '';
 }
@@ -4919,28 +4921,65 @@ function openExpenseModal(id) {
     document.getElementById('expense-delete-btn').style.display = e ? '' : 'none';
     document.getElementById('expense-desc').value = e ? (e.desc || '') : '';
     document.getElementById('expense-amount').value = e ? e.amount : '';
-    if (e) document.getElementById('expense-category').value = BILL_CATS[e.category] ? e.category : 'other';
+    pickExpenseCat(e ? (BILL_CATS[e.category] ? e.category : 'other') : '');
     document.getElementById('expense-date').value = toDateKey(e ? e.date : Date.now());
-    hijriHint('expense-date', 'expense-hijri');
+    expenseDay();
+    document.getElementById('expense-again').style.display = e ? 'none' : '';
     fillAccountSelect('expense-account', 'expense-acct-wrap', e && e.accountId);
     showAddTypes('expense-modal', 'out', !!e);
     openModal('expense-modal');
-    if (!e) focusSoon('expense-desc');
 }
+// Tiles to choose from (what an expense was for, where income came from).
+const CAT_ICON = { food: 'food', transport: 'car', shopping: 'bag', bills: 'receipt', health: 'heart', education: 'book', entertainment: 'film', other: 'dots' };
+const CAT_SHORT = { food: 'Food', transport: 'Transport', shopping: 'Shopping', bills: 'Bills', health: 'Health', education: 'Education', entertainment: 'Fun', other: 'Other' };
+const SRC_ICON = { salary: 'briefcase', business: 'store', freelance: 'laptop', rent: 'home', profit: 'trend', gift: 'gift', other: 'dots' };
+const SRC_SHORT = { salary: 'Salary', business: 'Business', freelance: 'Freelance', rent: 'Rent', profit: 'Profit', gift: 'Gift', other: 'Other' };
+function tilesHTML(names, icons, on, fn) {
+    return Object.entries(names).map(([k, n]) => `<button type="button" role="radio" aria-checked="${k === on}" class="${k === on ? 'on' : ''}" onclick="${fn}('${k}', true)"><span>${svgIcon(icons[k])}</span>${n}</button>`).join('');
+}
+// The last few names used for this kind of entry, one tap to fill in.
+function recentNames(list, elId, inputId) {
+    const seen = new Set(), out = [];
+    for (const x of [...list].sort((a, b) => b.date - a.date)) { const d = String(x.desc || '').trim(), n = d.toLowerCase(); if (d && !seen.has(n)) { seen.add(n); out.push(d); } if (out.length >= 5) break; }
+    const el = document.getElementById(elId); el.innerHTML = '';
+    for (const d of out) { const b = document.createElement('button'); b.type = 'button'; b.textContent = d; b.onclick = () => { document.getElementById(inputId).value = d; }; el.appendChild(b); }
+}
+function pickExpenseCat(k, tapped) {
+    document.getElementById('expense-category').value = k;
+    document.getElementById('expense-cats').innerHTML = tilesHTML(CAT_SHORT, CAT_ICON, k, 'pickExpenseCat');
+    recentNames(k ? (budgetData.expenses || []).filter(e => (e.category || 'other') === k && !e.billId && e.desc !== BILL_CATS[k]) : [], 'expense-recent', 'expense-desc');
+    if (tapped && !document.getElementById('expense-amount').value) document.getElementById('expense-amount').focus(); // straight from the tap, so phones open the keypad
+}
+// Today / Yesterday buttons beside the date box.
+function expenseDay(key) {
+    const el = document.getElementById('expense-date'); if (key) el.value = key;
+    const today = toDateKey(Date.now()), y = Core.addDaysKey(today, -1);
+    document.getElementById('expense-days').innerHTML = [[today, 'Today'], [y, 'Yesterday']].map(([k, n]) => `<button type="button" class="${el.value === k ? 'on' : ''}" onclick="expenseDay('${k}')">${n}</button>`).join('');
+    hijriHint('expense-date', 'expense-hijri');
+}
+// Entries saved into another month don't show in this month's totals, so say where they went.
+function otherMonth(ms) { const k = toDateKey(ms).slice(0, 7); return k === toDateKey(Date.now()).slice(0, 7) ? '' : ` to ${new Date(ms).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`; }
+function pickIncomeSrc(k, tapped) {
+    document.getElementById('income-source').value = k;
+    document.getElementById('income-srcs').innerHTML = tilesHTML(SRC_SHORT, SRC_ICON, k, 'pickIncomeSrc');
+    recentNames((budgetData.income || []).filter(i => (i.source || 'other') === k), 'income-recent', 'income-desc');
+    if (tapped && !document.getElementById('income-amount').value) document.getElementById('income-amount').focus();
+}
+Object.assign(window, { pickExpenseCat, expenseDay, pickIncomeSrc, openMoneyList });
 function openIncomeModal(opts = {}) {
     if (!Array.isArray(budgetData.income)) budgetData.income = [];
-    const src = document.getElementById('income-source');
-    src.innerHTML = Object.entries(INCOME_SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
     const ed = opts.editId ? budgetData.income.find(x => String(x.id) === String(opts.editId)) : null;
     const r = !ed && opts.recId ? (budgetData.incomeRecurring || []).find(x => x.id === opts.recId) : null;
     document.getElementById('income-edit-id').value = ed ? ed.id : '';
     document.getElementById('income-delete-btn').style.display = ed ? '' : 'none';
     document.getElementById('income-rec-id').value = r ? r.id : '';
     document.getElementById('income-amount').value = ed ? ed.amount : r ? r.amount : '';
-    src.value = ed ? (INCOME_SOURCES[ed.source] ? ed.source : 'other') : r ? r.source : 'salary';
+    pickIncomeSrc(ed ? (INCOME_SOURCES[ed.source] ? ed.source : 'other') : r ? r.source : 'salary');
     document.getElementById('income-desc').value = ed ? (ed.desc || '') : r ? r.name : '';
     document.getElementById('income-date-picker').innerHTML = hijriPickerHTML('inc', toDateKey(ed ? ed.date : Date.now()), 'Date received');
     fillAccountSelect('income-account', 'income-acct-wrap', ed ? ed.accountId : r && r.accountId);
+    const same = r ? sameIncomeCandidates(r) : [];
+    document.getElementById('income-same').innerHTML = same.length ? `<div class="my-msg"><b>Is it one of these you already added?</b>${same.map(i => `<div class="my-line"><span>${escapeHTML(i.desc || 'Income')}, ${inrD(i.amount)}, ${new Date(i.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span><button type="button" class="my-link" onclick="linkIncome('${r.id}', '${i.id}')">Yes, this one</button></div>`).join('')}</div>` : '';
     document.getElementById('income-repeat').checked = !!opts.recurring;
     document.getElementById('income-repeat-row').style.display = r || ed ? 'none' : '';
     document.getElementById('income-modal-title').innerText = ed ? 'Edit income' : r ? `Log ${r.name}` : (opts.recurring ? 'Add monthly income' : 'Add income');
@@ -4960,6 +4999,8 @@ function saveIncome() {
     const editId = document.getElementById('income-edit-id').value;
     const ed = editId ? budgetData.income.find(x => String(x.id) === String(editId)) : null;
     if (ed) {
+        // Moved to another month: the repeating income it belongs to follows it.
+        for (const r of budgetData.incomeRecurring || []) for (const [m, v] of Object.entries(r.received || {})) if (String(v) === String(ed.id) && m !== key.slice(0, 7)) { delete r.received[m]; r.received[key.slice(0, 7)] = ed.id; }
         Object.assign(ed, { desc, source, amount, date, hijri: Core.hijriKey(key, hijriAdj()), accountId });
         const lg = activityHistory.find(h => String(h.id) === String(ed.id) + 'l');
         if (lg) { lg.title = 'Income: ' + desc; lg.amount = amount; lg.timestamp = date; lg.updatedAt = freshStamp(); }
@@ -4976,12 +5017,14 @@ function saveIncome() {
     if (recId) { const r = (budgetData.incomeRecurring || []).find(x => x.id === recId); if (r) { (r.received || (r.received = {}))[key.slice(0, 7)] = id; r.amount = amount; } }
     if (!recId && document.getElementById('income-repeat').checked) {
         if (!Array.isArray(budgetData.incomeRecurring)) budgetData.incomeRecurring = [];
-        budgetData.incomeRecurring.push({ id: 'ir' + Date.now().toString(36), name: desc, source, amount, day: Number(key.slice(8)), accountId, received: { [key.slice(0, 7)]: id } });
+        const known = budgetData.incomeRecurring.find(x => x.source === source && normName(x.name) === normName(desc) && !receivedEntry(x, key.slice(0, 7)));
+        if (known) (known.received || (known.received = {}))[key.slice(0, 7)] = id; // already a repeating income: mark it received, don't list it twice
+        else budgetData.incomeRecurring.push({ id: 'ir' + Date.now().toString(36), name: desc, source, amount, day: Number(key.slice(8)), accountId, received: { [key.slice(0, 7)]: id } });
     }
     const log = { id: id + 'l', taskId: 'income-' + id, category: 'budget', timestamp: date, title: 'Income: ' + desc, actionType: 'income', amount };
     activityHistory.push(log); syncToGoogleSheets(log);
     closeModal('income-modal'); saveData(); renderBudget();
-    showToast(`₹${amount.toLocaleString('en-IN')} income logged`, '💰');
+    showToast(`${desc}, ${inr(amount)} added${otherMonth(date)}`, '💰');
 }
 function deleteIncome(id) {
     showConfirmSheet('Delete this income entry?', { title: 'Delete income', icon: '🗑️', okText: 'Delete', danger: true }).then(ok => {
@@ -5004,15 +5047,28 @@ function deleteRecurringIncome(id) {
         saveData(); renderBudget();
     });
 }
+// The income entry a repeating income was marked received with, in one month (ym).
+function receivedEntry(r, ym) { const id = (r.received || {})[ym]; return id ? (budgetData.income || []).find(i => String(i.id) === String(id)) || null : null; }
+// This month's entries that could be the same money typed by hand: same source, not tied to a repeating income.
+function sameIncomeCandidates(r) {
+    const ym = toDateKey(Date.now()).slice(0, 7), used = new Set((budgetData.incomeRecurring || []).flatMap(x => Object.values(x.received || {}).map(String)));
+    return (budgetData.income || []).filter(i => toDateKey(i.date).slice(0, 7) === ym && (i.source || 'other') === (r.source || 'other') && !used.has(String(i.id))).sort((a, b) => Math.abs(a.amount - r.amount) - Math.abs(b.amount - r.amount)).slice(0, 3);
+}
+function linkIncome(recId, incomeId) {
+    const r = (budgetData.incomeRecurring || []).find(x => x.id === recId), i = (budgetData.income || []).find(x => String(x.id) === String(incomeId)); if (!r || !i) return;
+    (r.received || (r.received = {}))[toDateKey(i.date).slice(0, 7)] = i.id;
+    closeModal('income-modal'); saveData(); renderBudget();
+    showToast(`${r.name} marked received, nothing added twice`, '✅');
+}
+window.linkIncome = linkIncome;
 // Monthly incomes whose day has come this month but aren't logged yet.
 function expectedIncomes() {
     const today = toDateKey(Date.now()); const ym = today.slice(0, 7); const day = Number(today.slice(8));
-    return (budgetData.incomeRecurring || []).filter(r => !(r.received || {})[ym] && day >= Math.min(Number(r.day) || 1, 28));
+    return (budgetData.incomeRecurring || []).filter(r => !receivedEntry(r, ym) && day >= Math.min(Number(r.day) || 1, 28));
 }
 
 function setTxFilter(f) {
     txFilter = f;
-    document.querySelectorAll('#tx-filter-pills .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.tf === f));
     renderTransactions();
 }
 // Every money movement (expenses, income, lend/borrow, repayments, zakat) as rows that open their editor.
@@ -5020,17 +5076,15 @@ function moneyRows(inYm) {
     const rows = [];
     for (const e of budgetData.expenses || []) if (inYm(e.date)) rows.push({ k: 'out', sign: -1, desc: e.desc, sub: (BILL_CATS[e.category || 'other'] || 'Other') + (e.billId ? ' · recurring bill' : ''), amount: Number(e.amount) || 0, date: e.date, open: `openExpenseModal('${e.id}')` });
     for (const i of budgetData.income || []) if (inYm(i.date)) rows.push({ k: 'in', sign: 1, desc: i.desc, sub: INCOME_SOURCES[i.source || 'other'] || 'Income', amount: Number(i.amount) || 0, date: i.date, open: `openIncomeModal({ editId: '${i.id}' })` });
-    let lentM = 0, borrowedM = 0, backIn = 0, backOut = 0, zakatM = 0;
+    let zakatM = 0;
     for (const d of budgetData.debts || []) {
         const who = d.desc || 'Someone';
         if (inYm(d.date)) {
-            if (d.type === 'lent') lentM += Number(d.amount) || 0; else borrowedM += Number(d.amount) || 0;
             const forTxt = d.forName ? (d.type === 'lent' ? ` (${d.forName}'s money)` : ` for ${d.forName}`) : '';
             rows.push({ k: 'people', kind: d.type, sign: d.type === 'lent' ? -1 : 1, desc: (d.type === 'lent' ? `Lent to ${who}` : `Borrowed from ${who}`) + forTxt, sub: (d.forName ? 'not your money · not in zakat · ' : '') + (d.fromDebtId ? (() => { const s2 = (budgetData.debts || []).find(x => String(x.id) === String(d.fromDebtId)); return s2 ? `from ${s2.desc}'s loan · ` : ''; })() : '') + (d.note ? d.note + ' · ' : '') + (Math.max(0, d.amount - (d.repaid || 0)) > 0 ? `${inr(d.amount - (d.repaid || 0))} pending` : 'settled'), amount: Number(d.amount) || 0, date: d.date, open: `openDebtModal(null, null, '${d.id}')` });
         }
         (d.payments || []).forEach((pay, idx) => {
             if (!inYm(pay.date)) return;
-            if (d.type === 'lent') backIn += Number(pay.amount) || 0; else backOut += Number(pay.amount) || 0;
             rows.push({ k: 'people', kind: 'repay', sign: d.type === 'lent' ? 1 : -1, desc: d.type === 'lent' ? `${who} paid you back` : `You paid ${who} back`, sub: 'Repayment', amount: Number(pay.amount) || 0, date: pay.date, open: `openRepayEdit('${d.id}', ${idx})` });
         });
     }
@@ -5042,13 +5096,24 @@ function moneyRows(inYm) {
         const inc = t.fromIncomeId && (budgetData.income || []).find(i => i.id === t.fromIncomeId);
         rows.push({ k: 'inv', sign: t.type === 'sell' ? 1 : -1, funded: !!t.accountId, desc: `${t.type === 'sell' ? 'Sold' : 'Bought'} ${h.name}`, sub: `${qtyTxt(t.qty)} ${unitWord(h, t.qty)}${inc ? ` from ${inc.desc}` : t.accountId ? '' : ', outside your accounts'}`, amount: Number(t.amount) || 0, date: t.date, open: `openInvForm({ txId: '${t.id}' })` });
     }
-    return { rows, lentM, borrowedM, backIn, backOut, zakatM };
+    return { rows, zakatM };
 }
 function moneyRowHTML(r, inDay) {
     const ic = r.k === 'in' ? 'down' : r.k === 'out' ? 'up' : r.k === 'inv' ? 'trend' : r.k === 'zakat' ? 'moon-star' : 'handshake';
     const day = new Date(r.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    return `<button type="button" class="my-row tx ${r.k}" onclick="${escapeHTML(r.open)}"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${escapeHTML(r.desc)}</b><small>${escapeHTML(String(r.sub).replace(/^\p{Extended_Pictographic}[\u200d\ufe0f\p{Extended_Pictographic}]*\s*/u, ''))}${inDay ? '' : `, ${day}`}</small></span><b class="${r.k === 'in' ? 'pos' : ''}">${r.k === 'inv' && !r.funded ? '' : r.sign > 0 ? '+' : ''}₹${r.amount.toLocaleString('en-IN')}</b></button>`;
+    let sub = String(r.sub).replace(/^\p{Extended_Pictographic}[\u200d\ufe0f\p{Extended_Pictographic}]*\s*/u, '');
+    if (sub.toLowerCase() === String(r.desc || '').trim().toLowerCase()) sub = '';
+    const small = [sub, inDay ? '' : day].filter(Boolean).join(', ');
+    return `<button type="button" class="my-row tx ${r.k}" onclick="${escapeHTML(r.open)}"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${escapeHTML(r.desc)}</b>${small ? `<small>${escapeHTML(small)}</small>` : ''}</span><b class="${r.k === 'in' ? 'pos' : ''}">${r.k === 'inv' && !r.funded ? '' : r.sign > 0 ? '+' : ''}${inrD(r.amount)}</b></button>`;
 }
+const TX_KIND = {
+    all: { none: 'Nothing added', note: 'Loans, investing and zakat are not counted as income or spending.' },
+    in: { add: 'Add income', none: 'No income' },
+    out: { add: 'Add expense', none: 'Nothing spent' },
+    inv: { add: 'Add investment', none: 'No investments bought or sold', note: 'Investing is not counted as spending. Everything you hold is in Invest.' },
+    people: { add: 'Add loan', none: 'Nothing lent or borrowed', note: 'Loans are not counted as income or spending.' },
+    zakat: { add: 'Add zakat paid', none: 'No zakat paid', note: 'Zakat is not counted as spending.' },
+};
 function renderTransactions() {
     const list = document.getElementById('expense-list-container'); if (!list) return;
     const now = new Date();
@@ -5058,22 +5123,23 @@ function renderTransactions() {
     if (lbl) lbl.innerText = sel.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     const q = (document.getElementById('expense-search')?.value || '').trim().toLowerCase();
     const inYm = ms => toDateKey(ms).slice(0, 7) === ym;
-    const { rows, lentM, borrowedM, backIn, backOut, zakatM } = moneyRows(inYm);
+    const { rows, zakatM } = moneyRows(inYm);
     const mm = Core.monthMoney(budgetData, ym, toDateKey);
-    const sumEl = document.getElementById('tx-sum');
-    if (sumEl) sumEl.innerHTML = [['Received', mm.income, 'pos'], ['Spent', mm.spent, ''], ['Invested', mm.invested, 'inv']].map(([n, v, c]) => `<div><small>${n}</small><b class="${c}">${inr(v)}</b></div>`).join('');
-    const other = document.getElementById('tx-other-line');
-    if (other) {
-        const bits = [];
-        if (lentM) bits.push(`lent ${inr(lentM)}`); if (borrowedM) bits.push(`borrowed ${inr(borrowedM)}`);
-        if (backIn) bits.push(`got back ${inr(backIn)}`); if (backOut) bits.push(`paid back ${inr(backOut)}`);
-        if (zakatM) bits.push(`zakat ${inr(zakatM)}`); if (mm.soldBack) bits.push(`sold investments ${inr(mm.soldBack)}`);
-        other.innerHTML = bits.length ? `Also this month: ${bits.join(' · ')}. <span class="muted">Lending, borrowing, investing and zakat aren't counted as spending.</span>` : '';
+    const chips = document.getElementById('tx-filter-pills');
+    if (chips) {
+        const kinds = [['all', 'All', null], ['in', 'Income', mm.income], ['out', 'Spent', mm.spent], ['inv', 'Invested', mm.invested], ['people', 'Lent and borrowed', null], ['zakat', 'Zakat', zakatM]];
+        chips.innerHTML = kinds.map(([k, n, v]) => `<button type="button" class="filter-pill ${k === txFilter ? 'active' : ''}" aria-pressed="${k === txFilter}" data-tf="${k}" onclick="setTxFilter('${k}')">${n}${v == null ? '' : ` <b>${inr(v)}</b>`}</button>`).join('');
     }
+    // Each filter shows only what belongs to it, with its own button to add one.
+    const F = TX_KIND[txFilter] || TX_KIND.all, addBtn = document.getElementById('tx-add');
+    addBtn.style.display = F.add ? '' : 'none'; addBtn.innerHTML = F.add ? svgIcon('plus', 'icon icon-sm') + F.add : '';
+    addBtn.onclick = () => openAdd(txFilter);
+    document.querySelectorAll('[data-tx-for]').forEach(el => { el.hidden = !el.dataset.txFor.split(' ').includes(txFilter); });
+    document.getElementById('tx-other-line').innerText = F.note && (txFilter !== 'all' || rows.some(r => ['people', 'inv', 'zakat'].includes(r.k))) ? F.note : '';
     const tot = document.getElementById('expense-month-total');
-    if (tot) tot.innerText = mm.rate != null ? `${mm.rate}% of income saved` : '';
+    if (tot) { const d = mm.income - mm.spent; tot.innerText = mm.income || mm.spent ? (d >= 0 ? `${inr(d)} more came in than you spent` : `You spent ${inr(-d)} more than came in`) : ''; }
     const shown = rows.filter(r => (txFilter === 'all' || r.k === txFilter) && (!q || String(r.desc || '').toLowerCase().includes(q) || String(r.sub).toLowerCase().includes(q))).sort((a, b) => b.date - a.date);
-    if (!shown.length) { list.innerHTML = `<p style="color:var(--muted); text-align:center;">${q ? 'Nothing matches your search.' : 'Nothing logged for this month.'}</p>`; }
+    if (!shown.length) { list.innerHTML = `<p style="color:var(--muted); text-align:center;">${q ? 'Nothing matches your search.' : `${F.none} in ${sel.toLocaleDateString(undefined, { month: 'long' })}.`}</p>`; }
     else {
         const days = new Map(); for (const r of shown) { const k = toDateKey(r.date); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
         const today = toDateKey(Date.now());
@@ -5081,16 +5147,18 @@ function renderTransactions() {
     }
     const ri = document.getElementById('recurring-income-list');
     if (ri) {
-        const recs = budgetData.incomeRecurring || [];
-        const cur = toDateKey(Date.now()).slice(0, 7);
-        ri.innerHTML = recs.length ? recs.map(r => `<div class="bill-row"><div style="flex:1; min-width:0;"><div style="font-weight:650;">${escapeHTML(r.name)}</div><div class="muted" style="font-size:12.5px;">₹${Number(r.amount).toLocaleString('en-IN')} · around day ${r.day} · ${(r.received || {})[cur] ? '<span style="color:var(--green)">received this month</span>' : 'not logged this month'}</div></div>${(r.received || {})[cur] ? '' : `<button class="btn-sm" onclick="openIncomeModal({ recId: '${r.id}' })" style="margin:0;">Log</button>`}<button class="btn-icon" onclick="deleteRecurringIncome('${r.id}')" aria-label="Remove">🗑️</button></div>`).join('')
-            : '<div class="muted" style="font-size:13px; padding:10px 0;">Add your salary or any income that comes every month — Hisab will remind you to log it.</div>';
+        const recs = budgetData.incomeRecurring || [], cur = toDateKey(Date.now()).slice(0, 7), month = sel.toLocaleDateString(undefined, { month: 'long' });
+        const got = recs.map(r => receivedEntry(r, ym)), part = got.reduce((s, i) => s + (i ? Number(i.amount) || 0 : 0), 0);
+        const sum = document.getElementById('recurring-income-sum');
+        if (sum) sum.innerHTML = !recs.length ? '' : !part ? `Reminders only. None of them has come in for ${month} yet.` : `Reminders only, not your total. They brought <b>${inr(part)}</b> of the <b>${inr(mm.income)}</b> income in ${month}.`;
+        ri.innerHTML = recs.length ? recs.map((r, n) => `<div class="bill-row"><div style="flex:1; min-width:0;"><div style="font-weight:650;">${escapeHTML(r.name)}</div><div class="muted" style="font-size:12.5px;">${got[n] ? `<span style="color:var(--green)">${inrD(got[n].amount)} received on ${new Date(got[n].date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>` : `${inrD(r.amount)} expected around day ${r.day}`}</div></div>${got[n] || ym !== cur ? '' : `<button class="btn-sm" onclick="openIncomeModal({ recId: '${r.id}' })" style="margin:0;">Mark received</button>`}<button class="btn-icon" onclick="deleteRecurringIncome('${r.id}')" aria-label="Stop reminding me about ${escapeHTML(r.name)}">${svgIcon('trash')}</button></div>`).join('')
+            : '<div class="muted" style="font-size:13px; padding:10px 0;">Add your salary or any income that comes every month, and Hisab will remind you to mark it received.</div>';
     }
 }
 function renderBudgetRecent() {
     const el = document.getElementById('budget-recent'); if (!el) return;
-    const rows = moneyRows(() => true).rows.sort((a, b) => b.date - a.date).slice(0, 6);
-    el.innerHTML = `<div class="my-line"><h3>Latest</h3>${rows.length ? `<button type="button" class="my-link" onclick="setBudgetView('expenses')">See all</button>` : ''}</div>${rows.length ? rows.map(r => moneyRowHTML(r)).join('') : `<p class="my-sub">Nothing added yet.</p><button type="button" class="my-b2" onclick="openAdd('out')">Add your first entry</button>`}`;
+    const rows = moneyRows(() => true).rows.sort((a, b) => b.date - a.date).slice(0, 4);
+    el.innerHTML = `<div class="my-line"><h3>Latest</h3>${rows.length ? `<button type="button" class="my-link" onclick="setBudgetView('expenses')">See all</button>` : ''}</div>${rows.length ? rows.map(r => moneyRowHTML(r)).join('') : `<p class="my-sub">Nothing added yet. Tap Spent or Income above to start.</p>`}`;
 }
 function toggleLimitForm() {
     const f = document.getElementById('budget-limit-form'); if (!f) return;
@@ -5117,7 +5185,7 @@ function renderMonthlyReport() {
     document.getElementById('mr-next').disabled = isCurrent;
 
     const mm = Core.monthMoney(budgetData, ym, toDateKey), pm = Core.monthMoney(budgetData, prevYm, toDateKey);
-    const r = n => '₹' + Math.round(n).toLocaleString('en-IN');
+    const r = inr;
     const delta = (a, b, lowerIsGood) => { if (!b) return ''; const pct = Math.round((a - b) / b * 100); if (!pct) return '<span class="mr-d">same as last month</span>'; const good = lowerIsGood ? pct < 0 : pct > 0; return `<span class="mr-d ${good ? 'pos' : 'neg'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs last month</span>`; };
     const catRows = Object.entries(mm.byCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
     const maxCat = catRows.length ? catRows[0][1] : 1;
@@ -5150,7 +5218,7 @@ function renderMonthlyReport() {
         <div class="mr-grid">
             <div class="stat-box"><div class="l">Income</div><div class="v pos">${r(mm.income)}</div>${delta(mm.income, pm.income)}</div>
             <div class="stat-box"><div class="l">Spent</div><div class="v neg">${r(mm.spent)}</div>${delta(mm.spent, pm.spent, true)}</div>
-            <div class="stat-box"><div class="l">Saved</div><div class="v ${mm.saved < 0 ? 'neg' : ''}">${r(mm.saved)}</div><span class="mr-d">${mm.rate != null ? mm.rate + '% of income' : 'log income to see your rate'}</span></div>
+            <div class="stat-box"><div class="l">Saved</div><div class="v ${mm.saved < 0 ? 'neg' : ''}">${r(mm.saved)}</div><span class="mr-d">${mm.rate == null ? 'add income to see your rate' : mm.rate < 0 ? 'spent more than came in' : mm.rate + '% of income'}</span></div>
         </div>
         ${mm.invested ? `<div class="mr-line">${r(mm.invested)} of what you saved went into investments.</div>` : ''}
         ${budgetData.limit ? `<div class="mr-line">${mm.spent > budgetData.limit ? `Over your ₹${Number(budgetData.limit).toLocaleString('en-IN')} limit by ${r(mm.spent - budgetData.limit)}.` : `${r(budgetData.limit - mm.spent)} under your ₹${Number(budgetData.limit).toLocaleString('en-IN')} limit.`}</div>` : ''}
@@ -5311,27 +5379,29 @@ async function ensurePrices(force) {
 }
 
 // ---------- Rendering ----------
-function inrD(n) { return '₹' + (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+function inrD(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return (v < 0 ? '−₹' : '₹') + Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }); }
 function hl(key, short) { return Core.hijriLabel(key, hijriAdj(), short); }
 function gl(key) { return new Date(key + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
 
-function accountBalances() {
+// beforeKey: only count entries dated before that day (starting balances always count).
+function accountBalances(beforeKey) {
     const z = zakatData(); const start = z.startKey; const def = defaultAccountId();
     const bal = {}; for (const a of z.accounts) bal[a.id] = 0;
     if (!start) return bal;
+    const on = k => k >= start && (!beforeKey || k < beforeKey);
     const addTo = (id, v) => { const k = bal[id] != null ? id : def; if (k) bal[k] = (bal[k] || 0) + v; };
     for (const o of z.openings) addTo(o.accountId, Number(o.amount) || 0);
-    for (const c of z.adjust) if (c.key >= start) addTo(c.accountId, Number(c.amount) || 0);
-    for (const i of budgetData.income || []) if (toDateKey(i.date) >= start) addTo(i.accountId, Number(i.amount) || 0);
-    for (const e of budgetData.expenses || []) if (toDateKey(e.date) >= start) addTo(e.accountId, -(Number(e.amount) || 0));
-    for (const p of z.payments) if (toDateKey(p.date) >= start) addTo(p.accountId, -(Number(p.amount) || 0));
-    for (const t of budgetData.invTx || []) if (t.accountId && toDateKey(t.date) >= start) addTo(t.accountId, (t.type === 'sell' ? 1 : -1) * (Number(t.amount) || 0));
+    for (const c of z.adjust) if (on(c.key)) addTo(c.accountId, Number(c.amount) || 0);
+    for (const i of budgetData.income || []) if (on(toDateKey(i.date))) addTo(i.accountId, Number(i.amount) || 0);
+    for (const e of budgetData.expenses || []) if (on(toDateKey(e.date))) addTo(e.accountId, -(Number(e.amount) || 0));
+    for (const p of z.payments) if (on(toDateKey(p.date))) addTo(p.accountId, -(Number(p.amount) || 0));
+    for (const t of budgetData.invTx || []) if (t.accountId && on(toDateKey(t.date))) addTo(t.accountId, (t.type === 'sell' ? 1 : -1) * (Number(t.amount) || 0));
     for (const d of budgetData.debts || []) {
         if (d.forName) continue; // someone else's money: never in your accounts
         const sign = d.type === 'lent' ? -1 : 1;
-        if (toDateKey(d.date) >= start) addTo(d.accountId, sign * (Number(d.amount) || 0));
+        if (on(toDateKey(d.date))) addTo(d.accountId, sign * (Number(d.amount) || 0));
         const pays = Array.isArray(d.payments) && d.payments.length ? d.payments : (Number(d.repaid) > 0 ? [{ date: d.date, amount: Number(d.repaid) }] : []);
-        for (const p of pays) if (toDateKey(p.date) >= start) addTo(p.accountId || d.accountId, -sign * (Number(p.amount) || 0));
+        for (const p of pays) if (on(toDateKey(p.date))) addTo(p.accountId || d.accountId, -sign * (Number(p.amount) || 0));
     }
     return bal;
 }
@@ -5826,11 +5896,12 @@ function setHoldingPrice(id, v) {
 }
 
 // ---------- One Add form: the row of types on top of every money form ----------
-const ADD_TYPES = [['out', 'up', 'Spent', 'expense-modal'], ['in', 'down', 'Received', 'income-modal'], ['inv', 'trend', 'Invested', 'inv-modal'], ['debt', 'handshake', 'Lent or borrowed', 'debt-modal'], ['zakat', 'moon-star', 'Zakat paid', 'zakat-pay-modal']];
+const ADD_TYPES = [['out', 'up', 'Spent', 'expense-modal'], ['in', 'down', 'Income', 'income-modal'], ['inv', 'trend', 'Invested', 'inv-modal'], ['debt', 'handshake', 'Lent or borrowed', 'debt-modal'], ['zakat', 'moon-star', 'Zakat paid', 'zakat-pay-modal']];
 function addTypesHTML(on) {
     return `<div class="my-types" role="tablist" aria-label="What are you adding?">${ADD_TYPES.map(([k, ic, n]) => `<button type="button" role="tab" aria-selected="${k === on}" class="${k === on ? 'on' : ''}" onclick="openAdd('${k}')"><span>${svgIcon(ic)}</span>${n}</button>`).join('')}</div>`;
 }
 function openAdd(k) {
+    if (k === 'people') k = 'debt';
     for (const t of ADD_TYPES) closeModal(t[3]);
     if (k === 'out') openExpenseModal(); else if (k === 'in') openIncomeModal(); else if (k === 'debt') openDebtModal(); else if (k === 'zakat') openZakatPay(); else openInvForm();
 }
@@ -6030,7 +6101,7 @@ function deleteHolding(id) {
 }
 function invDividend(id) {
     const h = budgetData.holdings.find(x => x.id === id); if (!h) return;
-    openIncomeModal(); document.getElementById('income-source').value = 'profit'; document.getElementById('income-desc').value = 'Dividend from ' + h.name;
+    openIncomeModal(); pickIncomeSrc('profit'); document.getElementById('income-desc').value = 'Dividend from ' + h.name;
 }
 
 // ---------- SIP: every instalment with its own date ----------
@@ -6391,13 +6462,12 @@ function renderMoneyHero() {
     const el = document.getElementById('mo-hero'); if (!el) return;
     const today = toDateKey(Date.now()), ym = today.slice(0, 7), mm = Core.monthMoney(budgetData, ym, toDateKey), lim = Number(budgetData.limit) || 0;
     const now = new Date(), end = new Date(now.getFullYear(), now.getMonth() + 1, 0), days = end.getDate() - now.getDate() + 1, left = lim - mm.spent, month = now.toLocaleDateString(undefined, { month: 'long' });
-    const inv = Math.max(0, mm.invested - mm.soldBack), kept = mm.income - mm.spent - inv;
-    const parts = [['Spent', mm.spent, 'a'], ['Invested', inv, 'b'], ['Kept', Math.max(0, kept), 'c']];
+    const used = lim ? Math.min(100, mm.spent / lim * 100) : 0;
     el.innerHTML = `<div class="my-hero"><div class="my-figure">${inr(lim ? Math.abs(left) : mm.spent)}</div><div class="my-under"><b>${lim ? (left >= 0 ? 'left to spend this month' : 'over your limit this month') : 'spent this month'}</b></div>
         <div class="my-sub">${lim ? (left > 0 ? `About ${inr(left / days)} a day until ${end.getDate()} ${month}. ` : `Your limit is ${inr(lim)}. `) : 'Set a monthly limit to see what is left. '}<button type="button" class="my-link" onclick="toggleLimitForm()">${lim ? 'Change limit' : 'Set a limit'}</button></div>
         <div id="budget-limit-form" style="display:none"><div class="inline-form"><input type="number" id="budget-set-limit" placeholder="Monthly limit, e.g. 30000" aria-label="Monthly spending limit" inputmode="decimal"><button onclick="setBudgetLimit()">Save</button></div></div>
-        <hr><b class="my-t">${mm.income > 0 ? `Where ${month}’s ${inr(mm.income)} income went` : `No income added for ${month} yet`}</b>
-        ${mm.income > 0 ? `<div class="my-split" aria-hidden="true">${parts.filter(p => p[1] > 0).map(p => `<i class="${p[2]}" style="flex:${p[1]}"></i>`).join('')}</div><div class="my-3">${parts.map(p => `<div><small><i class="${p[2]}"></i>${p[0]}</small><b>${inr(p[1])}</b></div>`).join('')}</div>${kept < 0 ? `<div class="my-sub">You used ${inr(-kept)} more than came in.</div>` : ''}` : `<button type="button" class="my-b2" onclick="openIncomeModal()">Add income</button>`}</div>`;
+        ${lim ? `<div class="my-used ${left < 0 ? 'over' : ''}" role="img" aria-label="${Math.round(mm.spent / lim * 100)}% of your limit used"><i style="width:${used}%"></i></div><div class="my-line my-sub"><span>Spent ${inr(mm.spent)}</span><span>Limit ${inr(lim)}</span></div>` : ''}</div>
+        <div class="my-quick">${ADD_TYPES.slice(0, 4).map(([k, ic, n]) => `<button type="button" onclick="openAdd('${k}')"><span>${svgIcon(ic)}</span>${n}</button>`).join('')}</div>`;
 }
 function zakatStripHTML(e) {
     if (!e) return '';
@@ -6443,6 +6513,29 @@ function renderDashPrayer() {
 setInterval(() => { if (document.getElementById('tab-dashboard')?.classList.contains('active')) renderDashPrayer(); }, 30000);
 Object.assign(window, { openAdd, invSetCount, invUpSrc, openInvForm, invSetMarket, invSetIntent, invSetSip, invSrcChanged, invPreviewSoon, saveInv, deleteInvTx, deleteHolding, invDividend, invSipFill, invSipEdit, invSipRemove, addSipInstalment, skipSip, stopSip, openInvUpload, invFilePicked, invUpFile, invReparse, invUpDate, invUpRemove, invUpSip, invUpSipFill, invUpSipEdit, invUpSipRemove, invUpSave, openHalal, runHalal, halalFigures, saveHalalFigures, setHalal, toggleHolding, setHoldingOpt, setHoldingPrice, saveHoldingSymbol, refreshQuotes, toggleZakatSettings });
 
+// Opens Activity on this month, showing one kind of entry (and one category, if given).
+function openMoneyList(kind, text = '') {
+    expenseMonthOffset = 0; txFilter = kind;
+    document.getElementById('expense-search').value = text;
+    renderTransactions(); setBudgetView('expenses');
+    document.getElementById('budget-view-pills').scrollIntoView({ block: 'start' });
+}
+const FLOW = { income: ['Income', 'in', 'down', 'in'], gotBack: ['Loans paid back to you', 'people', 'handshake', 'people'], borrowed: ['Borrowed', 'people', 'handshake', 'people'], sold: ['Sold investments', 'inv', 'trend', 'inv'], spent: ['Spent', 'out', 'up', 'out'], invested: ['Invested', 'inv', 'trend', 'inv'], lent: ['Lent', 'people', 'handshake', 'people'], paidBack: ['Loans you paid back', 'people', 'handshake', 'people'], zakat: ['Zakat paid', 'zakat', 'moon-star', 'zakat'], fixes: ['Balance corrections', '', 'pen', ''] };
+// This month as a short statement: what you had, what moved, what you have now. The lines add up.
+function renderMoneyFlow() {
+    const el = document.getElementById('mo-flow'); if (!el) return;
+    const today = toDateKey(Date.now()), ym = today.slice(0, 7), first = ym + '-01', next = Core.addDaysKey(first, 32).slice(0, 7) + '-01';
+    const fl = Core.monthFlow(budgetData, ym, toDateKey), z = budgetData.zakat || {}, accts = zAccounts(), month = new Date().toLocaleDateString(undefined, { month: 'long' });
+    const sum = b => Object.values(b).reduce((a, v) => a + v, 0), whole = accts.length && z.startKey && z.startKey <= first, bal = accts.length ? accountBalances(next) : {};
+    const row = l => { const [n, k, ic, cls] = FLOW[l.k]; return `<button type="button" class="my-row tx ${cls}" ${k ? `onclick="openMoneyList('${k}')"` : `onclick="openZakatInBudget()"`}><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${n}</b></span><b class="${l.k === 'income' && l.amount > 0 ? 'pos' : ''}">${l.amount > 0 ? '+' : ''}${inr(l.amount)}</b>${svgIcon('chevron-right', 'icon icon-sm')}</button>`; };
+    el.innerHTML = `<div class="my-line"><h3>Your money in ${month}</h3><button type="button" class="my-link" onclick="openMoneyList('all')">See all</button></div>
+        ${whole ? `<div class="my-row slim my-edge"><span class="my-g">You started ${month} with</span><b>${inr(sum(accountBalances(first)))}</b></div>` : ''}
+        ${fl.lines.map(row).join('')}
+        ${accts.length ? `<div class="my-row my-now"><span class="my-g"><b>You have now</b><small>${accts.length === 1 ? 'In ' + escapeHTML(accts[0].name) : 'In all your accounts'}</small>${accts.length === 1 ? `<button type="button" class="my-link" onclick="openCorrection('${accts[0].id}')">Not right? Correct it</button>` : ''}</span><b>${inr(sum(bal))}</b></div>
+        ${accts.length === 1 ? '' : accts.map(a => `<div class="my-row slim my-acct"><span class="my-g">${escapeHTML(a.name)}</span><b>${inr(bal[a.id] || 0)}</b><button type="button" class="my-link" onclick="openCorrection('${a.id}')">Correct</button></div>`).join('')}`
+        : `<p class="my-sub">Add your bank or cash to see what you have left.</p><button type="button" class="my-b2" onclick="openAccountModal()">Add an account</button>`}`;
+}
+
 let budgetViewInit = false;
 function renderBudget() {
     if (!budgetViewInit) { budgetViewInit = true; setBudgetView(localStorage.getItem('hisab_budget_view') || 'overview'); }
@@ -6467,6 +6560,7 @@ function renderBudget() {
     renderPeople();
     // Don't redraw the limit box while someone is typing in it.
     if (document.activeElement?.id !== 'budget-set-limit') renderMoneyHero();
+    renderMoneyFlow();
     renderMoneyOwn();
     renderBudgetUpcoming();
     renderInvest();
@@ -7340,8 +7434,7 @@ function updateNavBadges() {
     }
     if (budgetData.limit > 0) {
         const now = new Date();
-        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-        const monthlyTotal = budgetData.expenses.filter(e => e.date >= monthStart).reduce((s, e) => s + e.amount, 0);
+        const monthlyTotal = Core.monthMoney(budgetData, toDateKey(now.getTime()).slice(0, 7), toDateKey).spent;
         const budgetNavEl = document.getElementById('nav-budget');
         if (budgetNavEl) {
             let dot = budgetNavEl.querySelector('.nav-badge-dot');
@@ -8517,7 +8610,7 @@ function renderCategoryBreakdown(catConfig) {
         const spent = totals[k] || 0, l = lim[k];
         const pct = l ? Math.min(100, Math.round(spent / l * 100)) : null;
         const color = pct == null ? (catConfig[k]?.color || 'var(--indigo)') : pct >= 100 ? 'var(--red)' : pct >= 80 ? 'var(--amber)' : 'var(--green)';
-        return `<div class="cat-row">
+        return `<div class="cat-row" role="button" tabindex="0" onclick="openMoneyList('out', '${escapeHTML(BILL_CATS[k] || k)}')" onkeydown="if (event.key === 'Enter') this.click()">
             <div class="cat-top"><span><i style="background:${catConfig[k]?.color || '#888'}"></i>${BILL_CATS[k] || escapeHTML(k)}</span>
             <span class="num">₹${spent.toLocaleString()}${l ? `<span class="muted"> / ${l.toLocaleString()}</span>` : ''}</span></div>
             ${l ? `<div class="progress" style="margin:6px 0 0; height:6px;"><span style="width:${pct}%; background:${color}"></span></div>` : ''}
@@ -13285,7 +13378,12 @@ function zakatLedger() {
     for (const i of budgetData.income || []) add('in', i.desc || 'Income', i.amount, i.date, !(Number(i.amount) > 0) ? 'amount is 0' : '', `openIncomeModal({ editId: '${i.id}' })`);
     for (const x of budgetData.expenses || []) add('out', x.desc || 'Expense', x.amount, x.date, !(Number(x.amount) > 0) ? 'amount is 0' : '', `openExpenseModal('${x.id}')`);
     for (const p of z.payments || []) add('zakat', 'Zakat paid' + (p.to ? ' · ' + p.to : ''), p.amount, p.date, '', `openZakatPay(null, '${p.id}')`);
-    for (const d of budgetData.debts || []) add(d.type === 'lent' ? 'lent' : 'borrowed', (d.type === 'lent' ? 'Lent to ' : 'Borrowed from ') + (d.desc || ''), d.amount, d.date, d.forName ? `someone else's money (for ${d.forName})` : '', `openDebtModal(null, null, '${d.id}')`);
+    for (const d of budgetData.debts || []) {
+        const why = d.forName ? `someone else's money (for ${d.forName})` : '';
+        add(d.type === 'lent' ? 'lent' : 'borrowed', (d.type === 'lent' ? 'Lent to ' : 'Borrowed from ') + (d.desc || ''), d.amount, d.date, why, `openDebtModal(null, null, '${d.id}')`);
+        (d.payments || []).forEach((p, i) => add('back', d.type === 'lent' ? `${d.desc || 'Someone'} paid you back` : `You paid ${d.desc || 'someone'} back`, p.amount, p.date, why, `openRepayEdit('${d.id}', ${i})`));
+    }
+    for (const t of budgetData.invTx || []) { const h = (budgetData.holdings || []).find(x => x.id === t.hid); if (h) add(t.type === 'sell' ? 'sold' : 'bought', `${t.type === 'sell' ? 'Sold' : 'Bought'} ${h.name}`, t.amount, t.date, '', `openInvForm({ txId: '${t.id}' })`); }
     return rows.sort((a, b) => (b.key || '').localeCompare(a.key || ''));
 }
 let zakatCheckOpen = false;
@@ -13295,10 +13393,11 @@ function zakatCheckCard() {
     const tot = a => inrD(Math.round(a.reduce((s, r) => s + r.amount, 0)));
     const line = (label, k) => { const a = sum(k, true); return a.length ? `<span>${label} <b>${a.length}</b> · ${tot(a)}</span>` : ''; };
     const skipped = rows.filter(r => !r.counted), recentSkipped = skipped.filter(r => r.why && !/before your start/.test(r.why));
-    const tag = r => ({ in: '↓ Income', out: '↑ Expense', zakat: '🕌 Zakat', lent: '🤝 Lent', borrowed: '🤝 Borrowed' })[r.kind];
+    const tag = r => ({ in: '↓ Income', out: '↑ Expense', zakat: '🕌 Zakat', lent: '🤝 Lent', borrowed: '🤝 Borrowed', back: '↩ Repayment', bought: '📈 Bought', sold: '📈 Sold' })[r.kind];
     const list = rows.slice(0, zakatCheckOpen ? 400 : 0).map(r => `<button class="zk-chk ${r.counted ? '' : 'off'}" onclick="${r.open}"><span class="t">${tag(r)}</span><span class="d" dir="auto">${escapeHTML(r.desc)}<small>${r.key ? gl(r.key) : '—'}${r.counted ? '' : ' · not counted: ' + escapeHTML(r.why)}</small></span><span class="a">${inrD(Math.round(r.amount))}</span></button>`).join('');
     return `<div class="card"><div class="card-head"><h3>What's counted</h3><button class="btn-sm btn-ghost" onclick="toggleZakatCheck()" style="margin:0;">${zakatCheckOpen ? 'Hide list' : 'Show every entry'}</button></div>
-        <div class="zk-chk-sum">${[line('Income', 'in'), line('Expenses', 'out'), line('Zakat paid', 'zakat'), line('Lent', 'lent'), line('Borrowed', 'borrowed')].filter(Boolean).join('')}</div>
+        <p class="my-sub"><b>Every month since ${gl(z.startKey)} added together.</b> For one month only, see Overview.</p>
+        <div class="zk-chk-sum">${[line('Income', 'in'), line('Expenses', 'out'), line('Zakat paid', 'zakat'), line('Lent', 'lent'), line('Borrowed', 'borrowed'), line('Loan repayments', 'back'), line('Investments bought', 'bought'), line('Investments sold', 'sold')].filter(Boolean).join('')}</div>
         <div class="field-hint">Everything from ${hl(z.startKey)} (${gl(z.startKey)}) is counted. ${skipped.length ? `${skipped.length} older entr${skipped.length === 1 ? 'y is' : 'ies are'} not counted because ${skipped.length === recentSkipped.length ? 'of the reasons shown' : 'your starting balance already includes them'}.` : ''} If your starting balance was entered later than the money really came in, use <a href="#" onclick="resetZakatStart(); return false;">Change start date</a>.</div>
         ${recentSkipped.length ? `<div class="zk-note warn">${recentSkipped.length} entr${recentSkipped.length === 1 ? 'y' : 'ies'} after your start date ${recentSkipped.length === 1 ? 'is' : 'are'} not counted: ${recentSkipped.slice(0, 3).map(r => `${escapeHTML(r.desc)} (${escapeHTML(r.why)})`).join('; ')}.</div>` : ''}
         ${list ? `<div class="zk-chk-list">${list}</div>` : ''}</div>`;

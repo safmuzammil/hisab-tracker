@@ -2479,7 +2479,7 @@ function openArchive() {
     } else {
         archivedTasks.forEach(task => {
             const div = document.createElement('div');
-            div.style = 'background:var(--card-elevated); padding:14px; border-radius:12px; margin-bottom:10px; border-left:4px solid var(--success); display:flex; justify-content:space-between; align-items:center; gap:10px;';
+            div.style = 'background:var(--card-elevated); padding:14px; border-radius:var(--r-md); margin-bottom:10px; border-left:4px solid var(--success); display:flex; justify-content:space-between; align-items:center; gap:10px;';
             div.innerHTML = `
                 <div>
                     <div style="font-weight:700; color:var(--text-main);">✅ ${escapeHTML(task.title)}</div>
@@ -3617,59 +3617,57 @@ function renderHeatmap() {
     `;
 }
 
+// The eight-pointed star: hollow on a tile still to do, solid once it is glazed.
+const TILE_STAR = '<svg class="tl-star" viewBox="0 0 26 26" aria-hidden="true"><polygon points="13,1 16.5,4.5 21.5,4.5 21.5,9.5 25,13 21.5,16.5 21.5,21.5 16.5,21.5 13,25 9.5,21.5 4.5,21.5 4.5,16.5 1,13 4.5,9.5 4.5,4.5 9.5,4.5"/></svg>';
+const GLAZES = ['blue', 'saf', 'turq', 'brick', 'night'];
+function openTaskDetails(id) { switchTab('tasks'); setTimeout(() => toggleTaskSlider(id), 150); }
+window.openTaskDetails = openTaskDetails;
+// Today's tasks as tiles. Tapping a one-tap task glazes it; one with an amount opens to log how much.
 function renderTodayAgenda() {
     const box = document.getElementById('dash-today-list');
     if (!box) return;
     const now = new Date();
     const sod = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const list = tasks.map(t => ({ t, st: getTaskStatus(t, now) })).filter(({ t, st }) => {
+    const MAX = 11;
+    let list = tasks.map((t, i) => ({ t, i, st: getTaskStatus(t, now) })).filter(({ t, st }) => {
         if (st.isDueToday) return true;
         if (st.isDone && t.type === 'daily' && st.isActiveToday) return true;
         return activityHistory.some(h => h.taskId === t.id && h.actionType === 'complete' && h.timestamp >= sod);
     });
     list.sort((a, b) => {
-        if (a.st.isDone !== b.st.isDone) return a.st.isDone ? 1 : -1;
         if (a.st.isOverdue !== b.st.isOverdue) return a.st.isOverdue ? -1 : 1;
         const ar = a.t.reminderTime || '99:99', br = b.t.reminderTime || '99:99';
         if (ar !== br) return ar < br ? -1 : 1;
         return (a.t.sortOrder ?? 0) - (b.t.sortOrder ?? 0);
     });
-    const billsDue = dueBillsForAgenda();
-    const billsHtml = billsDue.map(({ b, s }) => `
-            <div class="agenda-item">
-                <button class="agenda-check" onclick="markBillPaid('${b.id}')" aria-label="Mark paid">${svgIcon('check')}</button>
-                <div class="agenda-body" onclick="switchTab('budget')">
-                    <div class="agenda-title">${escapeHTML(b.name)} <span class="num muted" style="font-weight:600;">₹${Number(b.amount).toLocaleString()}</span></div>
-                    <div class="agenda-meta"><span>Bill</span><span class="${s.daysLeft <= 0 ? 'late' : ''}">${Core.dueLabel(s.daysLeft)}</span></div>
-                </div>
+    // Tiles keep their place when done, unless there are too many to show.
+    if (list.length > MAX) list = [...list.filter(x => !x.st.isDone), ...list.filter(x => x.st.isDone)];
+    const add = `<button type="button" class="tl add" onclick="cancelEdit(); openModal('task-modal');">${svgIcon('plus')}<span>Add a task</span></button>`;
+    const billsHtml = dueBillsForAgenda().map(({ b, s }) => `
+            <div class="tl bill">
+                <button type="button" class="tl-check" onclick="markBillPaid('${b.id}')" aria-label="Mark ${escapeHTML(b.name)} paid">${TILE_STAR}</button>
+                <button type="button" class="tl-body" onclick="switchTab('budget')"><b>${escapeHTML(b.name)}</b><small>₹${Number(b.amount).toLocaleString()} <span class="${s.daysLeft <= 0 ? 'late' : ''}">${Core.dueLabel(s.daysLeft)}</span></small></button>
             </div>`).join('');
-    if (list.length === 0 && billsDue.length) { box.innerHTML = billsHtml; return; }
-    if (list.length === 0) {
-        box.innerHTML = tasks.length === 0
-            ? `<div class="muted" style="font-size:14px; padding:6px 2px;">No tasks yet. Add something you want to be reminded about.</div>`
-            : `<div class="muted" style="font-size:14px; padding:6px 2px;">Nothing due today. Enjoy the calm ✨</div>`;
-        return;
-    }
     const nowHM = now.toTimeString().slice(0, 5);
-    box.innerHTML = list.slice(0, 8).map(({ t, st }) => {
-        const meta = [];
-        if (t.type !== 'daily') meta.push(`<span style="text-transform:capitalize">${t.type === 'once' ? 'One-time' : t.type}</span>`);
-        if ((t.baseTarget || 1) > 1 || t.type === 'weekly' || t.type === 'monthly') meta.push(`<span class="num">${fmtNum(st.doneAmt)}/${fmtNum(st.target)}</span>`);
+    box.innerHTML = list.slice(0, MAX).map(({ t, i, st }) => {
+        const meta = [], many = (st.target || 1) > 1;
+        if (many || t.type === 'weekly' || t.type === 'monthly') meta.push(`<span class="num">${fmtNum(st.doneAmt)}/${fmtNum(st.target)}</span>`);
+        if (t.type !== 'daily') meta.push(`<span>${t.type === 'once' ? 'one-time' : t.type}</span>`);
         if (st.dueLabel) meta.push(`<span class="${st.isOverdue ? 'late' : ''}">${st.dueLabel}</span>`);
         const rm = Core.reminderMinute(t, getTodayPrayerTimings());
-        if (t.snoozedUntil && t.snoozedUntil > Date.now()) meta.push(`<span>😴 ${new Date(t.snoozedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`);
-        else if (rm != null) meta.push(`<span class="${!st.isDone && Core.minToHm(rm) < nowHM ? 'late' : ''}">${t.prayerAnchor ? escapeHTML(Core.describeAnchor(t.prayerAnchor)) + ' · ' : ''}${Core.minToHm(rm)}</span>`);
+        if (t.snoozedUntil && t.snoozedUntil > Date.now()) meta.push(`<span>snoozed to ${new Date(t.snoozedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`);
+        else if (rm != null) meta.push(`<span class="${!st.isDone && Core.minToHm(rm) < nowHM ? 'late' : ''}">${t.prayerAnchor ? escapeHTML(Core.describeAnchor(t.prayerAnchor)) + ' ' : ''}${Core.minToHm(rm)}</span>`);
         else if (t.prayerAnchor) meta.push(`<span>${escapeHTML(Core.describeAnchor(t.prayerAnchor))}</span>`);
-        const sts = subtaskState(t); if (sts.total) meta.push(`<span>☑ ${sts.done}/${sts.total}</span>`);
+        const sts = subtaskState(t); if (sts.total) meta.push(`<span>${sts.done}/${sts.total} steps</span>`);
+        const part = !st.isDone && many ? Math.max(0, Math.min(100, st.doneAmt / st.target * 100)) : 0;
+        const finish = `quickCompleteTask('${t.id}', event)`, open = `openTaskDetails('${t.id}')`;
+        const name = escapeHTML(t.title);
         return `
-            <div class="agenda-item ${st.isDone ? 'done' : ''}">
-                <button class="agenda-check" onclick="quickCompleteTask('${t.id}', event)" aria-label="Complete">${svgIcon('check')}</button>
-                <div class="agenda-body" onclick="switchTab('tasks'); setTimeout(() => toggleTaskSlider('${t.id}'), 150);">
-                    <div class="agenda-title">${escapeHTML(t.title)}</div>
-                    ${meta.length ? `<div class="agenda-meta">${meta.join('')}</div>` : ''}
-                </div>
+            <div class="tl g-${GLAZES[i % GLAZES.length]} ${st.isDone ? 'done' : ''}" ${part ? `style="--part:${part.toFixed(0)}%"` : ''}>
+                <button type="button" class="tl-check" onclick="${st.isDone ? open : finish}" aria-label="${st.isDone ? name + ', done. Open details' : 'Mark ' + name + ' done'}">${TILE_STAR}</button>
+                <button type="button" class="tl-body" onclick="${st.isDone || many ? open : finish}"><b>${name}</b>${meta.length ? `<small>${meta.join(' ')}</small>` : ''}</button>
             </div>`;
-    }).join('') + billsHtml + (list.length > 8 ? `<div style="padding-top:10px;"><button class="btn-sm btn-ghost" onclick="switchTab('tasks')">+${list.length - 8} more</button></div>` : '');
+    }).join('') + billsHtml + (list.length > MAX ? `<button type="button" class="tl add" onclick="switchTab('tasks')"><b>+${list.length - MAX}</b><span>more tasks</span></button>` : '') + add;
 }
 window.renderTodayAgenda = renderTodayAgenda;
 
@@ -3773,28 +3771,15 @@ function updateDashboard() {
     const doneGoals = taskDone + completedHabitsCount + (hasDeenActivityToday ? 1 : 0) + (hasTodayJournal ? 1 : 0);
     const pct = totalGoals > 0 ? Math.min(100, Math.round((doneGoals / totalGoals) * 100)) : 0;
 
-    setText('dash-hero-stats', `${doneGoals} of ${totalGoals} goals done`);
-    setText('dash-hero-pct', `${pct}%`);
-    const ring = document.getElementById('dash-hero-ring');
-    if (ring) { ring.style.strokeDashoffset = String(276.5 * (1 - pct / 100)); ring.closest('.hero-ring')?.classList.toggle('complete', pct >= 100); }
-    const heroBar = document.getElementById('dash-hero-bar'); if (heroBar) heroBar.style.width = `${pct}%`;
     maybeSealDay(pct, totalGoals, todayKey);
     renderSealStrip();
     const greetDate = document.getElementById('dash-greeting-date');
-    if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</span><button type="button" class="hijri" onclick="openHijriFromToday()" title="Correct for your local moon sighting">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</button>`;
+    if (greetDate) greetDate.innerHTML = `<span class="greg">${escapeHTML(now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}</span><button type="button" class="hijri" onclick="openHijriFromToday()" title="Correct for your local moon sighting">${escapeHTML(Core.hijriLabel(toDateKey(now.getTime()), hijriAdj()))}</button>`;
     const hr = now.getHours();
     const firstName = (currentUser && currentUser.displayName ? currentUser.displayName.split(' ')[0] : '');
-    setText('dash-greeting', `${hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'}${firstName ? ', ' + firstName : ''}`);
-
-    const pill = (ok, icon, label, val, tab) => `<span class="goal-pill ${ok ? 'ok' : ''}" onclick="switchTab('${tab}')">${svgIcon(ok ? 'check' : icon)}${label} <b>${val}</b></span>`;
-    const goalsBreakdown = document.getElementById('dash-goals-breakdown');
-    if (goalsBreakdown) {
-        goalsBreakdown.innerHTML =
-            pill(taskTotal > 0 && taskDone >= taskTotal, 'check-square', 'Tasks', `${taskDone}/${taskTotal}`, 'tasks') +
-            pill(totalHabitsGoal > 0 && completedHabitsCount >= totalHabitsGoal, 'shield', 'Habits', `${completedHabitsCount}/${totalHabitsGoal}`, 'bad-habits') +
-            pill(hasDeenActivityToday, 'moon-star', 'Deen', hasDeenActivityToday ? '✓' : '—', 'deen') +
-            pill(hasTodayJournal, 'book', 'Journal', hasTodayJournal ? '✓' : '—', 'journal');
-    }
+    setText('dash-hello', `${hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'}${firstName ? ', ' + firstName : ''}`);
+    const tilesLeft = Math.max(0, taskTotal - taskDone);
+    setText('dash-greeting', !taskTotal ? 'Nothing due today' : tilesLeft ? `${tilesLeft} tile${tilesLeft === 1 ? '' : 's'} left today` : 'Every tile is done');
 
     // Habit streaks
     let maxGoodStreak = 0, maxCleanStreak = 0;
@@ -3804,7 +3789,6 @@ function updateDashboard() {
     tasks.filter(t => t.type === 'daily').forEach(t => { const s = dayRun(t.id, 'complete'); if (s > bestTaskStreak) bestTaskStreak = s; });
     const bestStreak = Math.max(maxGoodStreak, bestTaskStreak);
     setText('tile-habits-sub', (maxGoodStreak > 0 || maxCleanStreak > 0) ? `${maxGoodStreak}d streak · ${maxCleanStreak}d clean` : `${(goodHabits || []).length + (badHabits || []).length} habits tracked`);
-    setText('dash-streak-pill', bestStreak > 0 ? `${bestStreak}-day streak` : 'Start a streak today');
 
     const khatmCount = deenData.quranStats?.totalKhatm || 0;
     setText('tile-deen-sub', khatmCount > 0 ? `${khatmCount} khatm · prayers` : 'Prayers & Quran');
@@ -3814,7 +3798,8 @@ function updateDashboard() {
     const pendingSaved = (backlogData || []).filter(b => !b.completed).length;
     setText('tile-saved-sub', pendingSaved > 0 ? `${pendingSaved} to watch/read` : 'Library is clear');
     setText('tile-journal-sub', hasTodayJournal ? 'Written today ✓' : 'Write today\'s entry');
-    renderDashPrayer(); renderDashMoney(); renderDashResume();
+    renderDashPrayer();
+    renderDashTiles({ streak: bestStreak, habits: [completedHabitsCount, totalHabitsGoal], journal: hasTodayJournal });
 
     renderDashboardCharts(dPct, wPct, mPct, oPct);
 }
@@ -3895,7 +3880,7 @@ function renderPrayerTimes() {
     prayers.forEach(p => {
         if (!prayerTimesData[p]) return;
         html += `
-            <div style="background:var(--card-elevated); padding:10px 8px; border-radius:10px; border:1px solid var(--border); text-align:center;">
+            <div style="background:var(--card-elevated); padding:10px 8px; border-radius:var(--r-md); border:1px solid var(--border); text-align:center;">
                 <div style="font-size:1.1rem;">${prayerIcons[p] || '🕌'}</div>
                 <div style="font-size:0.72rem; color:var(--text-muted); margin:2px 0;">${p}</div>
                 <div style="font-size:0.85rem; font-weight:700; font-family:var(--font-mono); color:var(--deen);">${prayerTimesData[p]}</div>
@@ -3982,7 +3967,7 @@ function renderDeen() {
         juzContainer.innerHTML = ''; 
         let remainderJuz = (deenData.quranStats?.totalJuz || 0) % 30;
         let autoTracker = document.createElement('div');
-        autoTracker.style = "background:rgba(3, 218, 198, 0.06); padding:12px; border-radius:10px; margin-bottom:12px; border-left:3px solid var(--deen);";
+        autoTracker.style = "background:rgba(3, 218, 198, 0.06); padding:12px; border-radius:var(--r-md); margin-bottom:12px; border-left:3px solid var(--deen);";
         autoTracker.innerHTML = `
             <div style="font-size:0.8rem; color:var(--muted);">Automated Reading Progress</div>
             <div style="font-weight:bold; color:var(--deen); margin-top:2px;">Currently on Juz ${remainderJuz + 1} (${deenData.quranStats?.totalHizb || 0} Total Hizb read)</div>
@@ -6486,29 +6471,48 @@ function renderMoneyOwn() {
         ${parts.filter(p => Math.abs(p.v) > 0.5 || p.c === 'cash').map(p => `<button type="button" class="my-row slim" onclick="setBudgetView('${p.view}')"><i class="my-dot" style="background:var(--c-${p.c})"></i><span class="my-g">${p.n}</span><b>${inr(p.v)}</b></button>`).join('')}
         ${e.nisab && !e.above ? `<p class="my-sub">You need ${inr(e.nisab - e.wealth)} more to reach the nisab.</p>` : ''}${zakatStripHTML(e)}`;
 }
-// Small money line on Today.
-function renderDashMoney() {
-    const el = document.getElementById('dash-money'); if (!el) return;
+// The other half of the wall on Today: one tile for each part of life, each opening its own page.
+let dashDay = { streak: 0, habits: [0, 0], journal: false };
+function renderDashTiles(day) {
+    if (day) dashDay = day; else day = dashDay;
+    const el = document.getElementById('dash-tiles'); if (!el) return;
+    const td = dailyDeenMap()[toDateKey(Date.now())] || {}, goal = Number((extraData.goals || {}).swalath) || 0, sw = td.swalath || 0;
     const mm = Core.monthMoney(budgetData, toDateKey(Date.now()).slice(0, 7), toDateKey), lim = Number(budgetData.limit) || 0, e = zakatEngine(), n = e && e.upcoming[0];
-    const left = lim ? [inr(Math.abs(lim - mm.spent)), lim >= mm.spent ? 'left this month' : 'over your limit'] : [inr(mm.spent), 'spent this month'];
-    const zk = !e ? ['Set up', 'your zakat year'] : e.outstanding > 0.5 ? [inr(e.outstanding), 'zakat due now'] : n ? (d => [`${d} day${d === 1 ? '' : 's'}`, `to zakat, ${inr(Math.max(0, n.zakat + Math.min(0, e.outstanding)))}`])(Core.daysBetweenKeys(toDateKey(Date.now()), n.key)) : ['No zakat', e.above ? 'year running yet' : 'below the nisab'];
-    el.innerHTML = `<div class="my-line"><h3>Money</h3><button type="button" class="my-link" onclick="switchTab('budget')">Open Money</button></div><div class="my-two"><button type="button" onclick="switchTab('budget'); setBudgetView('overview')"><b>${left[0]}</b><small>${left[1]}</small></button><button type="button" onclick="openZakatInBudget()"><b class="gold">${zk[0]}</b><small>${zk[1]}</small></button></div>`;
-}
-function renderDashResume() {
-    const el = document.getElementById('dash-resume'); if (!el) return;
-    const q = rd().quran, row = (ic, t, s, act, id) => `<button type="button" class="my-row" onclick="${act}"><span class="my-ico">${svgIcon(ic)}</span><span class="my-g"><b>${t}</b><small ${id ? `id="${id}"` : ''}>${s}</small></span>${svgIcon('chevron-right', 'icon icon-sm')}</button>`;
-    let name = ''; try { name = surahNm(q.s); } catch (e) { }
-    el.innerHTML = `<h3>Pick up where you left</h3>${row('quran', 'Quran', q.opened ? `${escapeHTML(name || 'Surah ' + q.s)}, ayah ${q.a}` : 'Start reading', `openQuran(${Number(q.s) || 1}, ${Number(q.a) || 1})`)}${row('news', 'Editorials', 'Today’s opinion pages', `switchTab('read'); setReadView('editorials')`)}${row('puzzle', 'Play', 'Today’s brain games', `switchTab('play')`, 'tile-play-sub')}`;
+    const money = lim ? [inr(Math.abs(lim - mm.spent)), lim >= mm.spent ? 'left this month' : 'over your limit'] : [inr(mm.spent), 'spent this month'];
+    const zk = !e ? ['Set up', 'zakat year'] : e.outstanding > 0.5 ? [inr(e.outstanding), 'zakat due now'] : n ? (d => [`${d} day${d === 1 ? '' : 's'}`, 'to zakat'])(Core.daysBetweenKeys(toDateKey(Date.now()), n.key)) : ['No zakat', e.above ? 'year running yet' : 'below nisab'];
+    const q = rd().quran; let name = ''; try { name = surahNm(q.s); } catch (err) { }
+    const tile = (cls, act, label, val, sub, id) => `<button type="button" class="wt ${cls}" onclick="${act}"><span>${label}</span><b>${val}</b><small${id ? ` id="${id}"` : ''}>${sub}</small></button>`;
+    el.innerHTML = `<div class="wt w3 g-turq"><button type="button" class="wt-in" onclick="switchTab('deen'); setDeenView('dhikr')"><span>Swalath</span><b>${sw.toLocaleString()}</b><small>${goal ? `of ${goal.toLocaleString()} today` : 'today'}</small></button><button type="button" class="wt-plus" onclick="quickDeen('swalath', 100)" aria-label="Add 100 swalath">+100</button></div>`
+        + tile('w3 g-brick', `switchTab('budget'); setBudgetView('overview')`, 'Money', money[0], money[1])
+        + tile('w4 g-blue pat', `openQuran(${Number(q.s) || 1}, ${Number(q.a) || 1})`, 'Quran', q.opened ? escapeHTML(name || 'Surah ' + q.s) : 'Start reading', q.opened ? `Continue at ayah ${Number(q.a) || 1}` : 'From al-Fatiha')
+        + tile('w2 g-saf', `openWeeklyReport(0)`, 'Streak', day.streak, day.streak === 1 ? 'day' : 'days in a row')
+        + tile('w4 g-night', `switchTab('play')`, 'Play', 'Brain games', '', 'tile-play-sub')
+        + tile('w2', `switchTab('journal')`, 'Journal', day.journal ? 'Written' : 'Write', day.journal ? 'for today' : 'today’s page')
+        + tile('w2', `switchTab('bad-habits')`, 'Habits', day.habits[1] ? `${day.habits[0]}/${day.habits[1]}` : 'Start', day.habits[1] ? 'done today' : 'your first one')
+        + tile('w2', `switchTab('read'); setReadView('editorials')`, 'Editorials', 'Read', 'today’s opinion')
+        + tile('w2 g-gold', `openZakatInBudget()`, 'Zakat', zk[0], zk[1]);
     updatePlayBadges();
 }
+function dashPrayed(p, state) {
+    setPrayerState(toDateKey(Date.now()), p, state);
+    updateDashboard();
+    const on = ((extraData.prayerLog || {})[toDateKey(Date.now())] || {})[p];
+    showToast(on ? `${p} marked as prayed.` : `${p} unmarked.`, on ? sealIcon() : '', on ? 'gain' : undefined);
+}
+window.dashPrayed = dashPrayed;
+// The prayer tile: time to the next one, and one button for the prayer you are in now.
 function renderDashPrayer() {
     const el = document.getElementById('dash-prayer'); if (!el) return;
-    const T = getTodayPrayerTimings();
-    if (!T) { el.innerHTML = `<button type="button" class="my-hero my-prayer" onclick="switchTab('deen')"><span><small>Next prayer</small><b>Load prayer times</b></span></button>`; return; }
-    const now = new Date(), min = now.getHours() * 60 + now.getMinutes(), P = prayerNames().filter(p => T[p]).map(p => ({ p, m: Core.hmToMin(String(T[p]).slice(0, 5)) }));
-    const nx = P.find(x => x.m > min) || { ...P[0], tomorrow: true }, d = nx.m - min + (nx.tomorrow ? 1440 : 0), rec = (extraData.prayerLog || {})[toDateKey(Date.now())] || {}, done = prayerNames().filter(p => rec[p] === 'on' || rec[p] === 'late');
-    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, nx.m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    el.innerHTML = `<button type="button" class="my-hero my-prayer" onclick="switchTab('deen')"><span><small>Next prayer</small><b>${nx.p}, ${at}</b></span><span class="my-r"><strong>in ${d >= 60 ? Math.floor(d / 60) + ' h ' : ''}${d % 60} min</strong><small>${done.length ? done.length === 5 ? 'All five prayed' : done.join(', ') + ' prayed' : 'None marked yet'}</small></span></button>`;
+    const T = getTodayPrayerTimings(), rec = (extraData.prayerLog || {})[toDateKey(Date.now())] || {}, ok = p => rec[p] === 'on' || rec[p] === 'late';
+    const stars = `<span class="wp-stars" role="img" aria-label="${prayerNames().filter(ok).length} of 5 prayed today">${prayerNames().map(p => `<i class="${ok(p) ? 'on' : ''}" title="${p}"></i>`).join('')}</span>`;
+    if (!T) { el.innerHTML = `<div class="wp"><button type="button" class="wp-go" onclick="switchTab('deen')"><span>Next prayer</span><b>Prayer times</b></button><div class="wp-row"><button type="button" class="wp-btn" onclick="switchTab('deen'); loadPrayerTimes()">Load times</button>${stars}</div></div>`; return; }
+    const now = new Date(), min = now.getHours() * 60 + now.getMinutes(), at = p => Core.hmToMin(String(T[p]).slice(0, 5)), P = prayerNames().filter(p => T[p]).map(p => ({ p, m: at(p) }));
+    const nx = P.find(x => x.m > min) || { ...P[0], tomorrow: true }, d = nx.m - min + (nx.tomorrow ? 1440 : 0);
+    const when = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, nx.m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const cur = P.filter(x => x.m <= min).pop(), late = cur && cur.p === 'Fajr' && T.Sunrise && min >= at('Sunrise');
+    const btn = !cur ? '' : ok(cur.p) ? `<button type="button" class="wp-btn on" aria-pressed="true" onclick="dashPrayed('${cur.p}', '${rec[cur.p]}')">${svgIcon('check', 'icon icon-sm')}${cur.p} prayed</button>`
+        : `<button type="button" class="wp-btn" aria-pressed="false" onclick="dashPrayed('${cur.p}', '${late ? 'late' : 'on'}')">I prayed ${cur.p}${late ? ' late' : ''}</button>`;
+    el.innerHTML = `<div class="wp"><button type="button" class="wp-go" onclick="switchTab('deen')"><span>${nx.p} at ${when}</span><b>${d >= 60 ? Math.floor(d / 60) + ' h ' : ''}${d % 60} min</b></button><div class="wp-row">${btn}${stars}</div></div>`;
 }
 setInterval(() => { if (document.getElementById('tab-dashboard')?.classList.contains('active')) renderDashPrayer(); }, 30000);
 Object.assign(window, { openAdd, invSetCount, invUpSrc, openInvForm, invSetMarket, invSetIntent, invSetSip, invSrcChanged, invPreviewSoon, saveInv, deleteInvTx, deleteHolding, invDividend, invSipFill, invSipEdit, invSipRemove, addSipInstalment, skipSip, stopSip, openInvUpload, invFilePicked, invUpFile, invReparse, invUpDate, invUpRemove, invUpSip, invUpSipFill, invUpSipEdit, invUpSipRemove, invUpSave, openHalal, runHalal, halalFigures, saveHalalFigures, setHalal, toggleHolding, setHoldingOpt, setHoldingPrice, saveHoldingSymbol, refreshQuotes, toggleZakatSettings });
@@ -6564,7 +6568,7 @@ function renderBudget() {
     renderMoneyOwn();
     renderBudgetUpcoming();
     renderInvest();
-    renderDashMoney();
+    renderDashTiles();
     renderZakat();
 }
 
@@ -8604,9 +8608,14 @@ function renderCategoryBreakdown(catConfig) {
     const el = document.getElementById('category-breakdown-list'); if (!el) return;
     const totals = monthCategoryTotals(); const lim = budgetData.categoryLimits || {};
     const keys = [...new Set([...Object.keys(totals), ...Object.keys(lim)])].sort((a, b) => (totals[b] || 0) - (totals[a] || 0));
-    const head = `<div class="card-head"><h3>By category</h3><button class="btn-sm btn-ghost" onclick="openCategoryLimits()">${svgIcon('target', 'icon icon-sm')}Limits</button></div>`;
+    const head = `<div class="card-head"><h3>Where it went this month</h3><button class="btn-sm btn-ghost" onclick="openCategoryLimits()">${svgIcon('target', 'icon icon-sm')}Limits</button></div>`;
     if (!keys.length) { el.innerHTML = head + '<div class="muted" style="font-size:13.5px;">No expenses this month. Set limits per category to get warnings at 80%.</div>'; return; }
-    el.innerHTML = head + keys.map(k => {
+    // Biggest first into two columns of about equal weight; width and height both follow the amount.
+    const top = keys.filter(k => totals[k] > 0).slice(0, 5), cols = [[], []], w = c => c.reduce((a, k) => a + totals[k], 0);
+    top.forEach(k => (w(cols[0]) <= w(cols[1]) ? cols[0] : cols[1]).push(k));
+    const spentAll = Object.values(totals).reduce((a, b) => a + b, 0);
+    const wall = top.length ? `<div class="spend-wall">${cols.filter(c => c.length).map(c => `<div style="flex:${w(c)}">${c.map(k => `<button type="button" class="g-${GLAZES[[0, 3, 1, 2, 4][top.indexOf(k)]]}" style="flex:${totals[k]}" onclick="openMoneyList('out', '${escapeHTML(BILL_CATS[k] || k)}')"><span>${BILL_CATS[k] ? escapeHTML(CAT_SHORT[k] || BILL_CATS[k]) : escapeHTML(k)}</span><b>${inr(totals[k])}</b><small>${Math.round(totals[k] / spentAll * 100)}%</small></button>`).join('')}</div>`).join('')}</div>` : '';
+    el.innerHTML = head + wall + keys.filter(k => lim[k] || !top.includes(k)).map(k => {
         const spent = totals[k] || 0, l = lim[k];
         const pct = l ? Math.min(100, Math.round(spent / l * 100)) : null;
         const color = pct == null ? (catConfig[k]?.color || 'var(--indigo)') : pct >= 100 ? 'var(--red)' : pct >= 80 ? 'var(--amber)' : 'var(--green)';
@@ -8946,9 +8955,9 @@ function prayerWeekGridHTML(todayKey) {
     const keys = []; for (let i = 6; i >= 0; i--) keys.push(addDaysToKey(todayKey, -i));
     let html = `<div class="pweek"><span></span>${keys.map(k => `<span class="h">${dayLbl(k)}</span>`).join('')}`;
     prayerNames().forEach(p => {
-        html += `<span class="n">${p.slice(0, 3)}</span>` + keys.map(k => {
+        html += `<span class="n">${p}</span>` + keys.map(k => {
             const st = ((extraData.prayerLog || {})[k] || {})[p] || '';
-            return `<span class="pdot ${st}" title="${p} ${k}${st ? ': ' + st : ''}"></span>`;
+            return `<span class="pdot p-${p} ${st}" title="${p} ${k}${st ? ': ' + st : ''}"></span>`;
         }).join('');
     });
     return html + '</div>';
@@ -9058,6 +9067,12 @@ function renderDeenExtras() {
         const ps = prayerWeekStats(todayKey);
         const pStreak = prayerStreak(todayKey);
         setHTMLUnlessFocused(top, `
+        <div class="card" id="prayer-tracker-card">
+            <div class="card-head"><h3>This week’s prayers</h3><span class="badge ${pStreak ? 'done-badge' : ''}">${pStreak ? '🔥 ' + pStreak + '-day streak' : 'Today'}</span></div>
+            ${prayerWeekGridHTML(todayKey)}
+            ${prayerRowsHTML(todayKey, false)}
+            <div class="muted" style="font-size:12.5px; margin-top:10px;">This week: ${ps.on} on time · ${ps.late} late · ${ps.missed} missed${ps.logged ? ` (${Math.round(((ps.on + ps.late) / ps.logged) * 100)}% prayed)` : ''}</div>
+        </div>
         <div class="card">
             <div class="card-head"><h3>Daily goals</h3><button class="btn-sm btn-ghost" onclick="toggleGoalEdit()">${goals.hizb || goals.swalath || goals.dhikr ? 'Edit goals' : 'Set goals'}</button></div>
             ${goals.hizb || goals.swalath || goals.dhikr ? '' : '<div class="muted" style="font-size:13px;">Set a daily target for Quran, swalath and dhikr and your progress shows here every day.</div>'}
@@ -9074,12 +9089,6 @@ function renderDeenExtras() {
                 </div>
                 <button onclick="saveDeenGoals()" style="margin:6px 0 0;">Save goals</button>
             </div>
-        </div>
-        <div class="card" id="prayer-tracker-card">
-            <div class="card-head"><h3>Prayer tracker</h3><span class="badge ${pStreak ? 'done-badge' : ''}">${pStreak ? '🔥 ' + pStreak + '-day streak' : 'Today'}</span></div>
-            ${prayerRowsHTML(todayKey, false)}
-            ${prayerWeekGridHTML(todayKey)}
-            <div class="muted" style="font-size:12.5px; margin-top:10px;">This week: ${ps.on} on time · ${ps.late} late · ${ps.missed} missed${ps.logged ? ` (${Math.round(((ps.on + ps.late) / ps.logged) * 100)}% prayed)` : ''}</div>
         </div>`);
     }
     const khEl = document.getElementById('deen-khatm');

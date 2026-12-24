@@ -535,6 +535,30 @@ await check('Kitab: signed out it asks you to sign in; home shows examples and t
     noErrors(errors); await ctx.close();
 });
 
+await check('Today tiles: a tap finishes a task once, a part-done one opens, and the prayer button works', async () => {
+    const at = new Date(2026, 11, 7, 16, 0);
+    const { ctx, page, errors } = await openApp({ at, viewport: { width: 390, height: 844 }, more: { hisab_prayer_times: { date: '2026-12-07', timings: { Fajr: '05:20', Sunrise: '06:35', Dhuhr: '12:14', Asr: '15:36', Maghrib: '18:01', Isha: '19:14' } } } });
+    const tile = n => page.locator('#dash-today-list .tl', { hasText: n }), left = async () => parseInt(await page.innerText('#dash-greeting'));
+    const logs = () => page.evaluate(() => __t.history().filter(h => h.taskId === 't4').length);
+    const before = await left();
+    await tile('Exercise').locator('.tl-body').click(); await page.clock.runFor(500);
+    assert.ok(await tile('Exercise').evaluate(e => e.classList.contains('done')), 'the tile is not glazed');
+    assert.equal(await left(), before - 1); assert.equal(await logs(), 1);
+    await tile('Exercise').locator('.tl-body').click(); await page.clock.runFor(500);
+    assert.equal(await logs(), 1, 'tapping a finished tile logged it again');
+    assert.ok(await page.isVisible('#tab-tasks'), 'a finished tile should open its details');
+    await page.evaluate(() => switchTab('dashboard')); await page.clock.runFor(300);
+    await tile('Read book').locator('.tl-body').click(); await page.clock.runFor(500);
+    assert.ok(await page.isVisible('#tab-tasks'), 'a task with an amount should open to log how much');
+    await page.evaluate(() => switchTab('dashboard')); await page.clock.runFor(300);
+    const log = () => page.evaluate(() => JSON.parse(localStorage.getItem('hisab_extra')).prayerLog['2026-12-07']?.Asr);
+    await page.click('.wp-btn:has-text("I prayed Asr")'); await page.clock.runFor(500);
+    assert.equal(await log(), 'on'); assert.equal(await page.locator('.wp-stars i.on').count(), 1);
+    await page.click('.wp-btn:has-text("Asr prayed")'); await page.clock.runFor(500);
+    assert.ok(!(await log()), 'a second tap should take it back');
+    noErrors(errors); await ctx.close();
+});
+
 // ---------- Money ----------
 const NOW = new Date(2026, 11, 22, 14, 0);
 const at = (m, d) => new Date(2026, m - 1, d, 12).getTime();

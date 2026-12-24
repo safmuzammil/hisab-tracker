@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Hisab — Tasks, Habits & Life Tracker</title>
     <meta name="description" content="Hisab: personal task reminders, habits, deen, budget and journal in one place.">
-    <meta name="theme-color" content="#edf1ec" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0d1613" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#e4e8f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0b1230" media="(prefers-color-scheme: dark)">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -32,10 +32,11 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=El+Messiri:wght@500;600;700&family=Noto+Serif+Malayalam:wght@400;600&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300..700&family=Noto+Serif+Malayalam:wght@400;600&family=Amiri+Quran&family=Amiri:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="radio.css">
     <link rel="stylesheet" href="kitab.css">
+    <link rel="stylesheet" href="tiles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
@@ -212,67 +213,31 @@
 <div class="layout">
 <main class="container">
 
-    <!-- Sign-in prompt -->
-    <div class="auth-box" id="login-prompt">
-        <div class="grow">
-            <div class="t">Back up & sync your data</div>
-            <div class="s">Sign in with Google to sync across your phone and computer.</div>
-            <div id="auth-error-msg" style="display:none; color:var(--red); font-size:12.5px; margin-top:6px;"></div>
-        </div>
-        <div id="google-signin-button">
-            <button class="google-btn" onclick="loginWithGoogle()">
-                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-                Continue with Google
-            </button>
-        </div>
-    </div>
-    <div class="auth-box" id="auth-container" style="display:none;"></div>
-
     <div id="yesterday-recap-banner" class="yesterday-recap-banner"></div>
 
     <!-- ===================== TODAY / DASHBOARD ===================== -->
     <section id="tab-dashboard" class="tab-content active">
-        <div class="hero">
-            <div class="hero-ring hero-star">
-                <svg viewBox="0 0 104 104" aria-hidden="true"><path class="bloom" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z"/><path class="track" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z" fill="none" stroke-width="7" stroke-linejoin="round"/><path id="dash-hero-ring" class="fill" d="M52 8 L64.89 20.89 L83.11 20.89 L83.11 39.11 L96 52 L83.11 64.89 L83.11 83.11 L64.89 83.11 L52 96 L39.11 83.11 L20.89 83.11 L20.89 64.89 L8 52 L20.89 39.11 L20.89 20.89 L39.11 20.89 Z" pathLength="276.5" fill="none" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
-                <div class="center"><div class="pct" id="dash-hero-pct">0%</div><div class="lbl">today</div></div>
-            </div>
-            <div class="hero-head">
-                <div class="hero-date" id="dash-greeting-date">Today</div>
-                <div class="hero-greet" id="dash-greeting">Welcome back</div>
-            </div>
-            <div class="hero-body">
-                <div class="hero-sub"><span id="dash-hero-stats">0 / 0 completed</span> · <span id="dash-streak-pill">No streak yet</span></div>
-                <div class="progress" style="display:none"><span id="dash-hero-bar"></span></div>
-                <div id="dash-goals-breakdown"></div>
-                <div id="dash-seals" class="seal-strip" hidden></div>
-            </div>
+        <div class="wall-head">
+            <div><div class="wall-hi" id="dash-hello"></div><h2 id="dash-greeting">Today</h2></div>
+            <div class="hero-date" id="dash-greeting-date">Today</div>
         </div>
-
-        <div class="my" id="dash-prayer"></div>
         <div id="dash-penalty-banner-wrap"></div>
-        <div id="backup-nudge"></div>
 
-        <!-- Today's agenda -->
-        <div class="card" id="today-agenda-card">
-            <div class="card-head">
-                <h3><svg class="icon" style="color:var(--brand)"><use href="#i-check-square"/></svg>Left for today</h3>
-                <div style="display:flex; gap:6px;">
-                    <button class="btn-sm btn-ghost" onclick="switchTab('tasks')">View all</button>
-                    <button class="btn-sm btn-soft" onclick="cancelEdit(); openModal('task-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>Add</button>
+        <div class="wall">
+            <div class="wall-a">
+                <div id="dash-prayer"></div>
+                <div class="wall-tasks" id="dash-today-list"></div>
+                <div class="quick-add">
+                    <svg class="icon icon-sm qa-icon"><use href="#i-plus"/></svg>
+                    <input type="text" id="qa-dash" data-preview="qa-prev-dash" placeholder="Quick add, e.g. Gym every mon 6pm" aria-label="Quick add a task" oninput="quickAddPreview(this)" onkeydown="quickAddKey(event, this)" autocomplete="off" enterkeyhint="done">
+                    <button class="btn-icon" onclick="quickAddSubmit('qa-dash', true)" title="Open full form" aria-label="Open full form"><svg class="icon icon-sm"><use href="#i-settings"/></svg></button>
                 </div>
+                <div class="qa-preview" id="qa-prev-dash"></div>
             </div>
-<div class="quick-add">
-                <svg class="icon icon-sm qa-icon"><use href="#i-plus"/></svg>
-                <input type="text" id="qa-dash" data-preview="qa-prev-dash" placeholder="Quick add — e.g. Gym every mon 6pm" oninput="quickAddPreview(this)" onkeydown="quickAddKey(event, this)" autocomplete="off" enterkeyhint="done">
-                <button class="btn-icon" onclick="quickAddSubmit('qa-dash', true)" title="Open full form" aria-label="Open full form"><svg class="icon icon-sm"><use href="#i-settings"/></svg></button>
-            </div>
-            <div class="qa-preview" id="qa-prev-dash"></div>
-            <div id="dash-today-list"></div>
+            <div class="wall-b" id="dash-tiles"></div>
         </div>
-
-        <div class="my my-sec" id="dash-money"></div>
-        <div class="my my-sec" id="dash-resume"></div>
+        <div id="dash-seals" class="seal-strip" hidden></div>
+        <div id="backup-nudge"></div>
 
         <details class="my-more my" id="charity-fold"><summary>Charity wallet and lifetime totals</summary>
         <div id="spiritual-milestones"></div>
@@ -323,7 +288,7 @@
     <!-- ===================== TASKS ===================== -->
     <section id="tab-tasks" class="tab-content">
         <div class="page-head">
-            <div><h2>Tasks</h2><div class="sub">Tap the circle to complete · tap a task for details</div></div>
+            <div><h2>Tasks</h2><div class="sub">Tap the box to complete · tap a task for details</div></div>
             <div class="actions">
                 <button class="btn-sm" onclick="cancelEdit(); openModal('task-modal');"><svg class="icon icon-sm"><use href="#i-plus"/></svg>New task</button>
             </div>
@@ -758,6 +723,22 @@
         <div class="section-title"><h3>Recent entries</h3></div>
         <div id="journal-recent-list"></div>
     </section>
+
+    <!-- Sign-in prompt -->
+    <div class="auth-box" id="login-prompt">
+        <div class="grow">
+            <div class="t">Back up & sync your data</div>
+            <div class="s">Sign in with Google to sync across your phone and computer.</div>
+            <div id="auth-error-msg" style="display:none; color:var(--red); font-size:12.5px; margin-top:6px;"></div>
+        </div>
+        <div id="google-signin-button">
+            <button class="google-btn" onclick="loginWithGoogle()">
+                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+                Continue with Google
+            </button>
+        </div>
+    </div>
+    <div class="auth-box" id="auth-container" style="display:none;"></div>
 
 </main>
 </div>

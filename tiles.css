@@ -1,0 +1,173 @@
+/* =========================================================
+   TILES: the wall on Today, the star wall in Deen, the spending wall in Money,
+   and the square, flat pieces used everywhere else. Glazes (--t-*) are in styles.css.
+   ========================================================= */
+
+/* ---------- Glazes ---------- */
+.g-blue { --g: var(--t-blue); --gi: var(--t-blue-ink); }
+.g-saf { --g: var(--t-saf); --gi: var(--t-saf-ink); }
+.g-turq { --g: var(--t-turq); --gi: var(--t-turq-ink); }
+.g-brick { --g: var(--t-brick); --gi: var(--t-brick-ink); }
+.g-night { --g: var(--t-night); --gi: var(--t-night-ink); }
+.g-gold { --g: var(--gold-soft); --gi: var(--text); }
+
+/* ---------- Page furniture ---------- */
+.page-head h2 { font-weight: 600; letter-spacing: -.02em; }
+.brand-title, .drawer-brand .t { font-weight: 600; letter-spacing: -.01em; }
+.app-header { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; }
+.bottom-nav-hub { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-top: 0; }
+.nav-hub-item { font-weight: 500; color: var(--text-2); }
+.nav-hub-item.active { font-weight: 650; }
+.nav-hub-fab { border-radius: var(--r-md); box-shadow: none; background: var(--t-blue); color: #fff; }
+.drawer-item.active { border-radius: var(--r-md); background: var(--t-blue); color: #fff; box-shadow: none; }
+.drawer-item.active .icon { color: #fff; }
+.drawer-item { font-weight: 500; }
+.card, .bento-stat-card, .task-card-minimal, .milestone, .auth-box, .journal-entry-card, .radio-card, .task-item { border-color: transparent; }
+[data-theme="dark"] :is(.card, .bento-stat-card, .task-card-minimal, .milestone, .auth-box, .task-item) { border-color: var(--border); }
+.card { margin-bottom: var(--grout); }
+.dashboard-grid { gap: var(--grout); margin-bottom: var(--grout); }
+.task-card-minimal, .task-item { margin-bottom: var(--grout); }
+.task-check { border-radius: var(--r-xs); }
+.task-check svg.ring { display: none; }
+.filter-pill { font-weight: 500; }
+.filter-pill.active { font-weight: 600; }
+.auth-box { margin-top: 18px; }
+
+/* ---------- Today ---------- */
+.wall-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; margin: 2px 2px 14px; }
+.wall-head h2 { font-size: clamp(23px, 6.9vw, 27px); font-weight: 600; letter-spacing: -.025em; line-height: 1.12; margin: 0; }
+.wall-hi { font-size: 13.5px; color: var(--text-2); margin-bottom: 2px; }
+.wall-head .hero-date { flex-direction: column; align-items: flex-end; text-align: right; font-size: 13px; font-weight: 400; color: var(--text); flex: none; row-gap: 1px; }
+.wall-head .hero-date button.hijri { font-weight: 500; }
+
+.wall { display: grid; gap: var(--grout); margin-bottom: 14px; }
+.wall-a, .wall-b { display: grid; gap: var(--grout); align-content: start; min-width: 0; }
+.wall button { margin: 0; }
+.wall button:hover { filter: none; }
+.wall button:focus-visible { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--gold-fill); z-index: 2; }
+
+/* The prayer you are in, beside a panel of zellige */
+.wp {
+  position: relative; min-height: 184px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 16px;
+  border-radius: var(--r-md); background-color: var(--t-blue); color: var(--t-blue-ink); overflow: hidden;
+}
+.wp::after, .wt.pat::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 38%; pointer-events: none;
+  background: 0 0 / 50px 50px repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Cdefs%3E%3Cpath id='s' d='M0-26L7.6-18.4 18.4-18.4 18.4-7.6 26 0 18.4 7.6 18.4 18.4 7.6 18.4 0 26-7.6 18.4-18.4 18.4-18.4 7.6-26 0-18.4-7.6-18.4-18.4-7.6-18.4z'/%3E%3C/defs%3E%3Cg fill='%235a7af0' fill-opacity='.55'%3E%3Cuse href='%23s'/%3E%3Cuse href='%23s' x='50'/%3E%3Cuse href='%23s' y='50'/%3E%3Cuse href='%23s' x='50' y='50'/%3E%3C/g%3E%3Cg fill='%23f4b223' transform='scale(.5)'%3E%3Cuse href='%23s'/%3E%3Cuse href='%23s' x='100'/%3E%3Cuse href='%23s' y='100'/%3E%3Cuse href='%23s' x='100' y='100'/%3E%3C/g%3E%3C/svg%3E");
+}
+.wall .wp-go { display: block; width: auto; min-height: 0; padding: 0; background: none; color: inherit; border: 0; text-align: left; font-weight: 400; max-width: 62%; }
+.wp-go span { display: block; font-size: 15px; }
+.wp-go b { display: block; font-size: 38px; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; white-space: nowrap; }
+.wp-row { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.wall .wp-btn { width: auto; min-height: 46px; padding: 8px 18px; background: var(--t-saf); color: var(--t-saf-ink); font-size: 15.5px; font-weight: 600; }
+.wall .wp-btn.on { background: var(--t-turq); color: var(--t-turq-ink); }
+.wp-stars { display: flex; gap: 6px; }
+.wp-stars i { width: 16px; height: 16px; clip-path: var(--star); background: rgba(255, 255, 255, .28); }
+.wp-stars i.on { background: var(--t-saf); }
+
+/* Task tiles */
+.wall-tasks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--grout); }
+.tl { position: relative; min-height: 108px; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--text); overflow: hidden; display: flex; }
+.tl::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--part, 0%); background: var(--g); opacity: .28; }
+.wall .tl-check { position: absolute; z-index: 1; left: 0; top: 0; width: 46px; height: 46px; min-height: 0; padding: 0; background: none; border: 0; color: inherit; }
+.tl-star { width: 25px; height: 25px; overflow: visible; }
+.tl-star polygon { fill: transparent; stroke: var(--muted); stroke-width: 1.6; stroke-linejoin: round; }
+.wall .tl-body { position: relative; width: 100%; min-height: 0; padding: 46px 10px 10px; background: none; color: inherit; border: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 1px; text-align: left; font-weight: 400; }
+.tl-body b { font-size: 14.5px; font-weight: 600; line-height: 1.22; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tl-body small { font-size: 12px; line-height: 1.3; color: var(--muted); }
+.tl-body .late { color: var(--red); font-weight: 600; }
+.tl.done { background: var(--g); color: var(--gi); box-shadow: none; animation: glaze .32s ease-out; }
+.tl.done::before { display: none; }
+.tl.done .tl-star polygon { fill: currentColor; stroke: currentColor; }
+.tl.done small, .tl.done .late { color: inherit; font-weight: 400; }
+.tl.bill { --g: var(--t-brick); }
+.tl.bill .tl-star polygon { stroke: var(--red); }
+@keyframes glaze { from { background: var(--surface); } }
+.wall button.tl.add { flex-direction: column; justify-content: center; gap: 6px; padding: 8px; background: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--text-2); font-size: 13px; font-weight: 500; }
+.wall button.tl.add b { font-size: 20px; font-weight: 600; }
+.wall .quick-add { margin: 0; background: var(--surface); }
+.wall .qa-preview:empty { display: none; }
+
+/* "Add a task" fills whatever is left of the last row, so the wall has no gaps */
+@media (max-width: 679px) {
+  .wall button.tl.add:last-child:nth-child(3n+1) { grid-column: 1 / -1; min-height: 58px; }
+  .wall button.tl.add:last-child:nth-child(3n+2) { grid-column: span 2; }
+}
+
+/* Life tiles */
+.wall-b { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.w2 { grid-column: span 2; } .w3 { grid-column: span 3; } .w4 { grid-column: span 4; }
+.wt, .wall button.wt { position: relative; min-height: 98px; border-radius: var(--r-md); background: var(--g, var(--surface)); color: var(--gi, var(--text)); overflow: hidden; }
+.wall button.wt, .wall .wt-in { width: 100%; border: 0; padding: 11px 12px; display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 4px; text-align: left; font-weight: 400; }
+.wall button.wt.w2 { grid-column: span 2; } .wall button.wt.w3 { grid-column: span 3; } .wall button.wt.w4 { grid-column: span 4; }
+.wall .wt-in { background: none; color: inherit; min-height: 116px; height: 100%; }
+.wall .wt.w3 { min-height: 116px; }
+.wt span { font-size: 13.5px; font-weight: 500; }
+.wt b { font-size: 17px; font-weight: 600; line-height: 1.15; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.wt.w3 b { font-size: clamp(21px, 6.6vw, 28px); }
+.wt.w4 b { font-size: 21px; }
+.wt.g-saf b { font-size: 27px; }
+.wt small { font-size: 12px; line-height: 1.3; }
+.wt.pat::after { width: 30%; }
+.wt.pat > * { max-width: 68%; }
+.wall .wt-plus { position: absolute; right: 8px; top: 8px; width: auto; min-height: 44px; padding: 4px 11px; background: var(--t-night); color: #fff; font-size: 14px; font-weight: 600; }
+[data-theme="dark"] .wall .wt-plus { background: #101a3c; }
+
+#dash-seals { margin: 0 2px 14px; }
+#charity-fold, #analytics-card { margin-top: 8px; }
+
+@media (min-width: 680px) {
+  .wall-tasks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .wall button.tl.add:last-child:nth-child(4n+1) { grid-column: 1 / -1; min-height: 58px; }
+  .wall button.tl.add:last-child:nth-child(4n+2) { grid-column: span 3; }
+  .wall button.tl.add:last-child:nth-child(4n+3) { grid-column: span 2; }
+}
+@media (min-width: 1024px) {
+  .wall { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .wall-head h2 { font-size: 34px; }
+  .wp { min-height: 212px; padding: 20px; } .wp-go b { font-size: 48px; } .wp-go span { font-size: 16px; }
+  .tl { min-height: 116px; }
+  .wt.w3 b { font-size: 27px; } .wall .wt.w3, .wall .wt-in { min-height: 130px; } .wall button.wt { min-height: 112px; }
+}
+
+/* ---------- Deen ---------- */
+.deen-today { gap: var(--grout); }
+.dt-tile { border: 0; background: var(--g); color: var(--gi); padding: 11px; min-height: 92px; justify-content: space-between; }
+.dt-tile:hover { background: var(--g); }
+.dt-tile:nth-child(1) { --g: var(--t-blue); --gi: var(--t-blue-ink); }
+.dt-tile:nth-child(2) { --g: var(--t-saf); --gi: var(--t-saf-ink); }
+.dt-tile:nth-child(3) { --g: var(--t-turq); --gi: var(--t-turq-ink); }
+.dt-tile:nth-child(4) { --g: var(--t-brick); --gi: var(--t-brick-ink); }
+.dt-l, .dt-s { color: inherit; } .dt-l { font-size: 12.5px; font-weight: 500; }
+.dt-v { color: inherit; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
+/* Seven days of five stars: solid on time, ringed when late, struck through when missed */
+.pweek { grid-template-columns: 62px repeat(7, minmax(0, 1fr)); gap: 5px 2px; margin: 0 0 14px; font-size: 12.5px; }
+.pweek .n { color: var(--text-2); font-weight: 500; } .pweek .h { font-weight: 500; font-size: 12px; }
+.pdot { position: relative; justify-self: center; width: min(100%, 38px); height: auto; aspect-ratio: 1; border-radius: 0; clip-path: var(--star); background: var(--surface-3); }
+.pdot::after { content: ""; position: absolute; inset: 31%; clip-path: var(--star); background: var(--surface); display: none; }
+.p-Fajr { --g: var(--t-saf); } .p-Dhuhr { --g: var(--t-blue); } .p-Asr { --g: var(--t-turq); } .p-Maghrib { --g: var(--t-brick); } .p-Isha { --g: var(--t-night); }
+[data-theme="dark"] .p-Dhuhr { --g: #5f80f5; } [data-theme="dark"] .p-Isha { --g: #b9c4f5; }
+.pdot.on, .pdot.late { background: var(--g); }
+.pdot.on::after { display: block; }
+.pdot.late::after { display: block; inset: 16%; }
+.pdot.missed { background: linear-gradient(135deg, var(--surface-3) 44%, var(--red) 44% 56%, var(--surface-3) 56%); }
+
+/* ---------- Money ---------- */
+.my-hero { border-radius: var(--r-md); }
+.my-figure { font-weight: 600; letter-spacing: -.03em; }
+.my-used { height: 12px; }
+.my-quick { gap: var(--grout); }
+.my-quick span { max-width: none; background: var(--surface); }
+.spend-wall { display: flex; gap: var(--grout); margin-bottom: 12px; }
+.spend-wall > div { display: flex; flex-direction: column; gap: var(--grout); min-width: 108px; min-height: 236px; }
+.spend-wall button { position: relative; width: 100%; min-height: 70px; margin: 0; padding: 10px 12px; border: 0; border-radius: var(--r-md); background: var(--g); color: var(--gi); display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 2px; text-align: left; font-weight: 400; }
+.spend-wall button:hover { filter: none; }
+.spend-wall span { font-size: 13.5px; font-weight: 500; padding-right: 34px; } .spend-wall b { font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
+.spend-wall button small { position: absolute; right: 11px; top: 11px; font-size: 12px; color: inherit; }
+
+/* ---------- Play, Radio, Kitab ---------- */
+#tab-play { border-radius: var(--r-md); }
+#tab-play .filter-pill.active { background: var(--np-gold); }
+.radio-onair, .kb-hero { box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) { .tl.done { animation: none; } }

@@ -492,7 +492,7 @@
     }
 
     // One player ("deck") for the whole tab, driven by Spotify's iFrame API so the buttons can seek and skip.
-    // Spotify's embed has no playback-speed control; Speed opens the item in the Spotify app instead.
+    // Spotify's embed has no playback-speed control; on Spotify, Speed only explains that (with an optional link to the app).
     const API_URL = 'https://open.spotify.com/embed/iframe-api/v1';
     const deck = {
         api: null, ctl: null, yt: null, current: null, queue: [], pos: 0, state: { position: 0, duration: 0, isPaused: true }, wantPlay: false, apiFailed: false, rate: 1,
@@ -601,7 +601,8 @@
         showMeta(it) {
             const t = document.getElementById('radio-now-title'), b = document.getElementById('radio-now-by'), sp = document.getElementById('radio-speed-link');
             if (t) t.textContent = it.title; if (b) b.textContent = it.by || '';
-            if (sp) sp.href = openUrl(it);
+            const note = document.getElementById('radio-speed-note');
+            if (note) { note.hidden = true; note.querySelector('a').href = openUrl(it); }
             const meta = document.querySelector('#tab-radio .radio-onair-meta'), live = document.querySelector('#tab-radio .radio-live');
             if (meta) meta.textContent = it.station || '';
             if (live && it.id !== onAirToday().id) live.lastChild.textContent = 'Now playing';
@@ -610,7 +611,11 @@
             const pos = Math.floor((this.state.position || 0) / 1000), dur = Math.floor((this.state.duration || 0) / 1000);
             if (what === 'next') return this.next(true);
             if (what === 'speed') {
-                if (!this.yt) return false; // Spotify: the link opens the Spotify app
+                if (!this.yt) { // Spotify's embed can't change speed: say so here instead of jumping to the Spotify app
+                    const note = document.getElementById('radio-speed-note');
+                    if (note) { note.querySelector('a').href = openUrl(this.current || onAirToday()); note.hidden = !note.hidden; }
+                    return true;
+                }
                 const rates = [1, 1.25, 1.5, 1.75, 2, 0.75];
                 this.rate = rates[(rates.indexOf(this.rate) + 1) % rates.length];
                 try { this.yt.setPlaybackRate(this.rate); } catch (e) { }
@@ -647,7 +652,10 @@
             if (sp) {
                 const yt = !!this.yt;
                 sp.querySelector('.ico').textContent = yt ? this.rate + '×' : '1×';
-                sp.title = yt ? 'Change speed' : "Spotify's web player has no speed setting. Opens the Spotify app.";
+                sp.title = yt ? 'Change speed' : "Spotify's player in Hisab can't change speed";
+                sp.classList.toggle('off', !yt);
+                const note = document.getElementById('radio-speed-note');
+                if (note && yt) note.hidden = true;
             }
             document.querySelectorAll('.radio-ctl[data-ctl]').forEach(b => { if (b.dataset.ctl !== 'next') b.disabled = !(this.ctl || this.yt); });
         },
@@ -677,9 +685,10 @@
                     <button class="radio-ctl main" data-ctl="toggle" aria-label="Play or pause"><span class="ico" id="radio-toggle-ico">▶</span></button>
                     <button class="radio-ctl" data-ctl="fwd" aria-label="Forward 30 seconds"><span class="ico">↻</span><span>30</span></button>
                     <button class="radio-ctl" data-ctl="next" aria-label="Next episode"><span class="ico">⏭</span><span>Next</span></button>
-                    <a class="radio-ctl" id="radio-speed-link" href="${openUrl(air)}" target="_blank" rel="noopener" title="Spotify's web player has no speed setting. Open in the Spotify app to change speed."><span class="ico">1×</span><span>Speed</span></a>
+                    <button type="button" class="radio-ctl" id="radio-speed-link" aria-label="Playback speed" title="Change speed"><span class="ico">1×</span><span>Speed</span></button>
                 </div>
                 <div class="radio-time" id="radio-time"></div>
+                <div class="radio-speed-note" id="radio-speed-note" role="status" hidden>Spotify's player inside Hisab can't change speed. Speed works on YouTube items. <a href="${openUrl(air)}" target="_blank" rel="noopener">Open in the Spotify app</a> if you need it faster.</div>
             </div>
             ${ytPanelHtml()}
             ${spotifyPanelHtml()}
@@ -711,7 +720,7 @@
         if (oldDeck) root.querySelector('.radio-onair').replaceWith(oldDeck);
         else {
             root.querySelectorAll('[data-ctl]').forEach(b => b.addEventListener('click', () => deck.control(b.dataset.ctl)));
-            root.querySelector('#radio-speed-link').addEventListener('click', e => { if (deck.control('speed')) e.preventDefault(); });
+            root.querySelector('#radio-speed-link').addEventListener('click', () => deck.control('speed'));
         }
         deck.mount(deck.current || air, list);
         bindSpotifyPanel(root);

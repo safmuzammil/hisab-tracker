@@ -94,3 +94,8 @@ details.radio-sp[open] > summary b::after { content: " ▴"; }
 .radio-ytp .radio-sp-foot { justify-content: flex-start; }
 
 .radio-later.on { color: var(--gold); font-weight: 700; }
+
+.radio-ctl.off { opacity: .6; }
+.radio-speed-note { margin-top: 8px; font-size: 13px; line-height: 1.4; opacity: .9; text-align: center; }
+.radio-speed-note a { color: inherit; text-decoration: underline; }
+.radio-speed-note[hidden] { display: none; }

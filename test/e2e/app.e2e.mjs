@@ -79,7 +79,7 @@ console.log('e2e:');
 
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
-    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab', 'mirath', 'ibarah']) {
+    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab', 'mirath', 'ibarah', 'urdu']) {
         await page.evaluate(t => { if (t === 'tasks') setTaskFilter('all'); switchTab(t); }, t); await page.clock.runFor(500);
         const want = t === 'bad-habits' ? 'tasks' : t; // Habits now live inside Tasks
         assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), want), t + ' did not open');
@@ -843,6 +843,58 @@ await check('Money: every Activity filter shows only its own things, with its ow
         if (k === 'inv') { assert.match(await page.innerText('#expense-list-container'), /No investments bought or sold in December/); await page.clock.runFor(1500); await shot(page, 'e-inv'); }
         if (modal) { await page.click('#tx-add'); assert.equal(await page.isVisible('#' + modal), true, modal); await page.evaluate(id => closeModal(id), modal); }
     }
+    noErrors(errors); await ctx.close();
+});
+
+await check('Urdu: the topic of the day, its exercises, and the next one tomorrow', async () => {
+    const PHONE = { width: 390, height: 844 }, { ctx, page, errors } = await openApp({ viewport: PHONE });
+    const shot = n => process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/urdu-${n}.png`, fullPage: true }) : null;
+    const wide = () => page.evaluate(() => [...document.querySelectorAll('#tab-urdu *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('.sr-only, .filter-pills'); }).map(e => e.className || e.tagName).slice(0, 5));
+    await page.evaluate(() => switchTab('urdu')); await page.clock.runFor(1500);
+    assert.match(await page.innerText('#ur-topic'), /Today’s topic[\s\S]*1 of 30[\s\S]*Letters Arabic does not have/); await shot('topic');
+    await page.click('[data-start]'); assert.match(await page.innerText('#ur-ex'), /Exercise 1 of 6/);
+    const { TOPICS, wordsOf } = await import('../../lib/urdu.js'), ex = TOPICS[0].exercises;
+    const choose = async e => page.click(`#ur-ex [data-opt="${e.right}"]`), next = async () => page.click('#ur-ex [data-next]');
+    await page.click(`#ur-ex [data-opt="${ex[0].wrong[0]}"]`); assert.match(await page.innerText('#ur-ex'), /Not this one/); await shot('wrong'); await next();
+    await choose(ex[1]); await next(); await choose(ex[2]); await next();
+    for (const e of [ex[3], ex[4]]) { if (e === ex[4]) await shot('order'); const used = {}; for (const w of wordsOf(e.ur)) await page.click(`#ur-ex [data-place="${wordsOf(e.ur).indexOf(w)}"]`); assert.match(await page.innerText('#ur-ex'), /Correct/); await next(); }
+    await page.fill('#ur-write', 'ye garam chai hai'); await page.press('#ur-write', 'Enter'); assert.match(await page.innerText('#ur-ex'), /Correct/); await next();
+    assert.match(await page.innerText('#ur-ex'), /Exercise 7 of 7/); await choose(ex[0]); await next();
+    assert.match(await page.innerText('#ur-topic'), /Done today[\s\S]*5 of 6 right the first time\. The next topic opens tomorrow/); assert.deepEqual(await wide(), []);
+    await page.click('[data-view="mistakes"]'); await page.fill('#ur-fixin', ex[0].gap.replace('___', ex[0].right)); await page.press('#ur-fixin', 'Enter'); assert.match(await page.innerText('#ur-mistakes'), /Correct/); await shot('mistakes');
+    await page.click('[data-graded="1"]'); assert.match(await page.innerText('#ur-mistakes'), /Nothing to practise today/);
+    await page.clock.setSystemTime(new Date(2026, 11, 8, 10, 0)); await page.evaluate(() => { switchTab('deen'); }); await page.clock.runFor(300); await page.evaluate(() => switchTab('urdu')); await page.clock.runFor(300); await page.click('[data-view="topic"]');
+    assert.match(await page.innerText('#ur-topic'), /Today’s topic[\s\S]*2 of 30/);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Urdu: the conversation corrects a mistake and keeps it for practice', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 390, height: 844 } });
+    const shot = n => process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/urdu-${n}.png` }) : null, sent = [];
+    const reply = { ur: 'بہت خوب! کون سی کتاب پڑھی؟', roman: 'bahut khoob! kaun si kitaab parhi', hi: 'बहुत ख़ूब! कौन सी किताब पढ़ी?', en: 'Very good! Which book did you read?' }, hint = { ur: 'میں نے فقہ کی کتاب پڑھی۔', roman: 'main ne fiqh ki kitaab parhi', hi: 'मैं ने फ़िक़्ह की किताब पढ़ी।', en: 'I read a book of fiqh.' };
+    await ctx.route('**/api/urdu', async r => {
+        const b = r.request().postDataJSON(); sent.push(b);
+        if (sent.length === 2) return r.fulfill({ status: 502, json: { ok: false, error: 'The free AI didn’t answer. Try again in a minute.' } });
+        return r.fulfill({ json: sent.length === 1 ? { ok: true, fine: false, corrected: 'آج میں نے کتاب پڑھی', en: 'Today I read a book', mistakes: [{ wrong: '', right: 'نے', why: 'A past verb with an object needs نے after the doer.' }, { wrong: 'پڑھا', right: 'پڑھی', why: 'The verb matches کتاب, which is feminine.' }], reply, hint } : { ok: true, fine: true, corrected: b.text, en: '', mistakes: [], reply, hint, strong: b.strong } });
+    });
+    await page.evaluate(() => switchTab('urdu')); await page.clock.runFor(1000); await page.click('[data-view="talk"]'); await page.click('[data-who="m"]');
+    await page.click('[data-scene="dars"]'); await page.clock.runFor(300); await shot('setup'); await page.click('[data-begin]');
+    await page.fill('#ur-text', 'آج میں کتاب پڑھا'); await page.click('.ur-send .ur-main'); await page.clock.runFor(300);
+    assert.match(await page.innerText('#ur-log'), /Sign in to Hisab first/); assert.equal(sent.length, 0);
+    await page.evaluate(() => __t.setUser({ uid: 'u', getIdToken: async () => 'tok' })); await page.click('[data-retry]'); await page.waitForSelector('.ur-fix.no mark'); await page.clock.runFor(500);
+    assert.deepEqual([sent[0].scene, sent[0].who, sent[0].level, sent[0].history.length], ['dars', 'm', 'beginner', 1]);
+    assert.deepEqual(await page.$$eval('.ur-fix mark', a => a.map(x => x.textContent)), ['نے', 'پڑھی']); assert.match(await page.innerText('#ur-log'), /missing[\s\S]*needs/);
+    await page.click('[data-hint]'); assert.match(await page.innerText('.ur-hint'), /fiqh/); await page.evaluate(() => document.querySelector('.ur-fix').scrollIntoView({ block: 'center' })); await page.clock.runFor(1000); await shot('talk');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tab-urdu *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('.sr-only, .filter-pills'); }).map(e => e.className || e.tagName).slice(0, 5)), []);
+    await page.fill('#ur-text', 'jee haan'); await page.press('#ur-text', 'Enter'); await page.waitForSelector('[data-retry]'); await page.click('[data-retry]'); await page.waitForSelector('.ur-fix.ok');
+    assert.match(await page.innerText('[data-view="mistakes"]'), /1/);
+    // Voice: a phone with only a Hindi voice reads the same words from Devanagari; speech typing fills the box.
+    await page.evaluate(() => { speechSynthesis.getVoices = () => [{ lang: 'hi-IN' }]; speechSynthesis.speak = u => { window.__said = u.text; }; window.SpeechSynthesisUtterance = function (t) { this.text = t; }; speechSynthesis.dispatchEvent(new Event('voiceschanged')); });
+    await page.click('.ur-msg.them:last-child .ur-say'); assert.equal(await page.evaluate(() => __said), reply.hi);
+    if (await page.$('#ur-mic')) { await page.evaluate(() => { (window.SpeechRecognition || webkitSpeechRecognition).prototype.start = function () { window.__lang = this.lang; setTimeout(() => { this.onresult({ results: [[{ transcript: 'جی ہاں' }]] }); this.onend(); }, 50); }; }); await page.click('#ur-mic'); await page.clock.runFor(200); assert.equal(await page.inputValue('#ur-text'), 'جی ہاں'); assert.equal(await page.evaluate(() => __lang), 'ur-IN'); assert.match(await page.innerText('#ur-note'), /Check the words/); await page.fill('#ur-text', ''); }
+    await page.click('[data-again="1"]'); await page.waitForFunction(() => !document.querySelector('.ur-fix.no')); assert.equal(sent[sent.length - 1].strong, true); // the second look says it was right
+    assert.equal((await page.innerText('[data-view="mistakes"]')).trim(), 'My mistakes');
+    if (process.env.SHOTS) { await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await page.setViewportSize({ width: 1280, height: 900 }); await page.clock.runFor(1000); await shot('wide-dark'); await page.click('[data-view="topic"]'); await page.clock.runFor(500); await shot('wide-dark-topic'); }
     noErrors(errors); await ctx.close();
 });
 

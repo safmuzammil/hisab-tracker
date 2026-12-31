@@ -1,0 +1,102 @@
+/* ===== Inheritance tab. Tokens from styles.css, glazes (.g-*) from tiles.css. =====
+   White tile: not among the heirs. Glazed tile: an heir. The slabs above the result split one wall by share. */
+#mirath-body { min-width: 0; }
+#tab-mirath button { min-height: 0; margin: 0; line-height: 1.3; }
+#tab-mirath [lang="ar"] { font-family: "Amiri", "Noto Naskh Arabic", serif; }
+.mr-calc { display: grid; gap: 22px; } .mr-calc[hidden] { display: none; }
+.mr-calc > div { min-width: 0; }
+.mr-views { margin-bottom: 14px; }
+.mr-group { margin-bottom: 16px; }
+.mr-label { font-size: 14.5px; font-weight: 600; color: var(--text); margin: 0 0 7px; }
+.mr-label small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); line-height: 1.4; }
+.mr-hint { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0 0 14px; }
+.mr-warn { font-size: 13.5px; line-height: 1.5; color: var(--red); background: var(--red-soft); border-radius: var(--r-sm); padding: 9px 11px; margin: 0 0 12px; }
+.mr-fine { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin: 14px 0 0; }
+
+#tab-mirath .mr-seg { display: flex; gap: var(--grout); }
+#tab-mirath .mr-seg button { flex: 1; min-height: 46px; padding: 8px 6px; border: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--text); font: 500 14.5px/1.25 var(--font); }
+#tab-mirath .mr-seg button[aria-pressed="true"] { background: var(--t-blue); color: var(--t-blue-ink); box-shadow: none; font-weight: 600; }
+.mr-turn.ok button[aria-pressed="true"] { outline: 3px solid var(--green); outline-offset: 2px; }
+.mr-turn.no button[aria-pressed="true"] { outline: 3px solid var(--red); outline-offset: 2px; }
+
+.mr-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grout); }
+.mr-tile { display: flex; flex-direction: column; justify-content: space-between; min-height: 78px; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--text); overflow: hidden; }
+.mr-tile.on { background: var(--g); color: var(--gi); box-shadow: none; }
+#tab-mirath .mr-add { flex: 1; width: 100%; padding: 10px 12px; border: 0; background: none; color: inherit; text-align: left; display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 4px; font-weight: 400; }
+#tab-mirath .mr-add:hover, #tab-mirath .mr-step button:hover { filter: none; }
+.mr-add b { text-align: left; font: 600 14.5px/1.25 var(--font); overflow-wrap: anywhere; }
+.mr-add span { font-size: 17px; line-height: 1.3; align-self: flex-end; }
+.mr-step { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
+#tab-mirath .mr-step button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-xs); background: rgba(255, 255, 255, .22); color: inherit; font: 600 22px/1 var(--font); }
+.g-saf .mr-step button, .g-turq .mr-step button { background: rgba(16, 26, 60, .12) !important; }
+.mr-step button:disabled { opacity: .4; }
+.mr-step output { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tab-mirath :is(.mr-add, .mr-step button, .mr-seg button, .mr-ref, .mr-main, .mr-second, .mr-clear, summary):focus-visible { outline: 3px solid var(--gold-fill); outline-offset: -3px; }
+
+#tab-mirath details > summary { cursor: pointer; font-size: 14.5px; font-weight: 600; color: var(--brand); padding: 11px 0; }
+#mr-more { margin-bottom: 14px; }
+.mr-money { display: grid; gap: 10px; }
+.mr-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%); align-items: center; gap: 10px; margin: 0; font-size: 14px; font-weight: 500; color: var(--text); }
+.mr-field small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.35; }
+#tab-mirath .mr-field input { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#tab-mirath .mr-field input[aria-invalid="true"] { border-color: var(--red); }
+.mr-check { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0; font-size: 13.5px; font-weight: 400; line-height: 1.45; color: var(--text-2); }
+#tab-mirath .mr-check input { -webkit-appearance: checkbox; appearance: auto; flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--brand); }
+#tab-mirath .mr-clear { width: auto; background: none; border: 0; padding: 10px 0; color: var(--red); font: 600 14px var(--font); }
+
+#tab-mirath .mr-jump { position: sticky; bottom: calc(var(--bottom-h) + 10px + env(safe-area-inset-bottom)); z-index: 5; width: 100%; min-height: 46px; border: 0; border-radius: var(--r-md); background: var(--t-saf); color: var(--t-saf-ink); font: 600 15px var(--font); }
+#tab-mirath .mr-jump[hidden] { display: none; } #mr-out { scroll-margin-top: calc(var(--header-h) + 12px); }
+
+.mr-empty { border-radius: var(--r-md); background: var(--surface); padding: 20px 18px; color: var(--text-2); } .mr-empty b { font-size: 17px; color: var(--text); } .mr-empty p { margin: 5px 0 0; font-size: 14px; line-height: 1.5; }
+.mr-result { background: var(--surface); border-radius: var(--r-md); padding: 14px; }
+.mr-result h3 { margin: 0 0 12px; font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
+.mr-h { margin: 22px 0 10px; font-size: 17px; font-weight: 600; }
+.mr-slabs { display: flex; gap: 4px; min-height: 92px; margin-bottom: 14px; }
+.mr-slab { flex-basis: 0; min-width: 0; border-radius: var(--r-xs); background: var(--g); color: var(--gi); padding: 9px 7px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; container-type: inline-size; }
+.mr-slab b { font-size: 17px; font-weight: 600; } .mr-slab span { font-size: 11.5px; line-height: 1.2; overflow-wrap: anywhere; }
+@container (max-width: 46px) { .mr-slab b, .mr-slab span { display: none; } }
+.mr-ledger { font-size: 14px; margin-bottom: 14px; }
+.mr-ledger > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.mr-ledger b { white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; } .mr-ledger small { display: block; font-size: 12.5px; color: var(--red); }
+.mr-ledger .net, .mr-ledger .net b { font-weight: 600; }
+.mr-table { list-style: none; margin: 0; padding: 0; }
+.mr-table li { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); }
+.mr-table li:first-child { border-top: 0; }
+.mr-table b { font-size: 15.5px; font-weight: 600; } .mr-table small { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.mr-who { min-width: 0; } .mr-what { text-align: right; flex: none; max-width: 52%; font-variant-numeric: tabular-nums; } .mr-what b { font-size: 18px; } .mr-what strong { display: block; font-size: 15px; font-weight: 600; color: var(--green); }
+.mr-table .out b { color: var(--muted); font-weight: 500; font-size: 15px; }
+
+.mr-steps { display: grid; gap: var(--grout); }
+.mr-stepbox { background: var(--surface); border-radius: var(--r-md); padding: 12px 14px; }
+.mr-stepbox h4 { margin: 0 0 5px; font-size: 15px; font-weight: 600; } .mr-stepbox p { margin: 7px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.k-awl, .k-radd, .k-special { background: var(--gold-soft); }
+.mr-refs { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+#tab-mirath .mr-ref { display: inline-block; width: auto; min-height: 28px; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: var(--r-xs); background: transparent; color: var(--brand); font: 500 12px/1.4 var(--font); white-space: nowrap; }
+.mr-limits { margin-top: 14px; } .mr-limits ul { margin: 0; padding-left: 18px; } .mr-limits li, .mr-limits p { font-size: 13.5px; line-height: 1.5; color: var(--text-2); margin: 0 0 8px; }
+
+.mr-score { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0; font-size: 13px; color: var(--muted); } .mr-score b { font-size: 16px; font-weight: 600; color: var(--text); }
+.mr-q { background: var(--surface); border-radius: var(--r-md); padding: 16px 14px; margin: 0 0 var(--grout); }
+.mr-casename { font-size: 18px; font-weight: 600; margin-bottom: 6px; } .mr-casename small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.mr-case { font-size: 17px; line-height: 1.5; font-weight: 500; margin: 0 0 8px; color: var(--text); }
+.mr-answers { display: grid; gap: 8px; margin-bottom: 16px; }
+.mr-ans { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 6px 6px 6px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 14.5px; font-weight: 500; color: var(--text); }
+.mr-ans small { font-size: 12.5px; font-weight: 400; color: var(--muted); margin-left: 6px; } .mr-ans em { display: block; font-style: normal; font-size: 12.5px; font-weight: 400; }
+.mr-ans.ok { background: var(--green-soft); } .mr-ans.ok em { color: var(--green); } .mr-ans.no { background: var(--red-soft); } .mr-ans.no em { color: var(--red); }
+#tab-mirath .mr-ans input { width: 104px; flex: none; margin: 0; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; }
+.mr-verdict { margin: 12px 0 0; font-size: 14px; font-weight: 500; color: var(--text); } .mr-verdict:empty { display: none; }
+.mr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#tab-mirath .mr-main, #tab-mirath .mr-second { width: auto; min-height: 46px; padding: 10px 20px; border: 0; border-radius: var(--r-md); font: 600 15px var(--font); background: var(--t-saf); color: var(--t-saf-ink); }
+#tab-mirath .mr-second { background: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--text); font-weight: 500; }
+
+.mr-sheet { position: fixed; inset: 0; z-index: 1200; background: rgba(10, 18, 48, .6); display: flex; align-items: flex-end; justify-content: center; } .mr-sheet[hidden] { display: none; }
+.mr-sheet-card { width: min(720px, 100%); max-height: 88vh; overflow: auto; background: var(--surface); color: var(--text); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 0 18px 20px; }
+.mr-sheet-head { position: sticky; top: 0; display: flex; align-items: baseline; gap: 10px; background: var(--surface); padding: 14px 0 9px; border-bottom: 1px solid var(--border); } .mr-sheet-head span { flex: 1; font-size: 13px; color: var(--muted); }
+#tab-mirath .mr-sheet-head button { width: 44px; height: 36px; padding: 0; border: 0; background: none; color: var(--text); font-size: 26px; line-height: 1; }
+.mr-rule { font-size: 15px; line-height: 1.55; margin: 14px 0; }
+.mr-sheet blockquote { margin: 14px 0; padding: 12px 14px; background: var(--gold-soft); border-radius: var(--r-sm); font-size: 22px; line-height: 1.9; }
+.mr-pagetext { font-size: 20px; line-height: 2; padding: 12px 0; text-align: justify; } .mr-pagetext mark { background: var(--gold-fill); color: #101a3c; border-radius: 2px; }
+.mr-pagenav { display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 12px; }
+body.mr-noscroll { overflow: hidden; }
+
+@media (min-width: 560px) { .mr-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mr-slabs { min-height: 112px; } }
+@media (min-width: 1024px) { #tab-mirath .mr-jump { display: none; } .mr-calc { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; } #mr-practice { max-width: 760px; } .mr-sheet { align-items: center; } .mr-sheet-card { border-radius: var(--r-xl); } }

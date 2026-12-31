@@ -79,7 +79,7 @@ console.log('e2e:');
 
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
-    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab']) {
+    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab', 'mirath']) {
         await page.evaluate(t => { if (t === 'tasks') setTaskFilter('all'); switchTab(t); }, t); await page.clock.runFor(500);
         const want = t === 'bad-habits' ? 'tasks' : t; // Habits now live inside Tasks
         assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), want), t + ' did not open');
@@ -532,6 +532,51 @@ await check('Kitab: signed out it asks you to sign in; home shows examples and t
     await page.screenshot({ path: '/tmp/kitab-home.png', fullPage: true });
     await page.click('.kb-ex >> nth=1'); await page.clock.runFor(300);
     assert.match(await page.innerText('#kb-out'), /Sign in/);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Inheritance: tiles, exact shares and amounts, sources and the book page', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 390, height: 844 } });
+    let calls = 0;
+    await ctx.route('**/api/kitab**', r => ++calls === 1 ? r.fulfill({ json: { ok: false, status: 'waking' } }) : r.fulfill({ json: { ok: true, text: 'قبل. وإنما عالوا ليدخل النقص على الجميع كأرباب الديون. (ليدخل النقص على كل منهم بقدر فرضه) بعد.', prev: [3, 153], next: [3, 155] } }));
+    await page.evaluate(() => switchTab('mirath')); await page.clock.runFor(300);
+    assert.match(await page.innerText('#mr-out'), /The shares appear here/);
+    for (const id of ['wife', 'father', 'mother', 'daughter', 'daughter']) await page.click(`[data-tile="${id}"] [data-add] >> nth=0`);
+    assert.match(await page.innerText('.mr-result h3'), /Raised from 24 to 27/);
+    await page.fill('[data-money="estate"]', '3,00,000'); await page.fill('[data-money="funeral"]', '10000'); await page.fill('[data-money="debts"]', '20000');
+    const t = await page.innerText('#mr-out');
+    assert.match(t, /For the heirs\s+₹2,70,000/); assert.match(t, /Wife[\s\S]*1\/9[\s\S]*₹30,000/); assert.match(t, /2 daughters[\s\S]*16\/27[\s\S]*₹80,000 each/);
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#tab-mirath *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).slice(0, 5));
+    assert.deepEqual(wide, [], 'nothing wider than the phone screen');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/mirath-calc.png' });
+    await page.click('.k-awl .mr-ref >> nth=0'); assert.match(await page.innerText('#mr-sheet'), /volume 3, page 154/); assert.ok(await page.$('#mr-sheet blockquote'));
+    await page.click('#mr-page [data-open]'); await page.clock.runFor(300); assert.match(await page.innerText('#mr-sheet'), /Sign in on the Today tab/);
+    await page.keyboard.press('Escape'); assert.equal(await page.isVisible('#mr-sheet'), false);
+    await page.evaluate(() => __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }));
+    await page.click('.k-awl .mr-ref >> nth=0'); await page.click('#mr-page [data-open]');
+    for (let i = 0; i < 12 && !(await page.$('.mr-pagetext mark')); i++) await page.clock.runFor(1000);
+    assert.match(await page.innerText('.mr-pagetext mark'), /ليدخل النقص على كل منهم/); await page.click('.mr-sheet-head button');
+    await page.click('[data-less="daughter"]'); assert.doesNotMatch(await page.innerText('.mr-result h3'), /Raised/);
+    await page.click('[data-sex="f"]'); assert.equal(await page.$('[data-tile="wife"]'), null); assert.doesNotMatch(await page.innerText('.mr-table'), /Wife/);
+    await page.reload(); await page.clock.runFor(2000); await page.evaluate(() => switchTab('mirath')); await page.clock.runFor(300);
+    assert.match(await page.innerText('.mr-table'), /Daughter/, 'the case is kept');
+    await page.click('[data-clear]'); assert.match(await page.innerText('#mr-out'), /The shares appear here/);
+    noErrors(errors); await ctx.close();
+});
+
+await check('Inheritance practice: marks each share, gives hints, then explains', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 390, height: 844 } });
+    await page.evaluate(() => switchTab('mirath')); await page.clock.runFor(300);
+    await page.click('[data-view="practice"]'); await page.click('[data-level="book"]');
+    assert.match(await page.innerText('.mr-case'), /A man died and left: one wife, 2 daughters, father, mother\./);
+    const put = async a => { for (const k in a) await page.fill(`[data-ans="${k}"]`, a[k]); };
+    await put({ wife: '1/8', daughter: '8/27', father: '4/27', mother: '' }); await page.click('[data-turn="fits"]'); await page.click('.mr-q [type="submit"]');
+    const t = await page.innerText('.mr-q'); assert.match(t, /before the case is raised/); assert.match(t, /one person’s share/); assert.match(t, /1 of 4 shares right/); assert.ok(!(await page.$('.mr-steps')), 'no answer given away');
+    await put({ wife: '3/27', daughter: '16/27', mother: '4/27' }); await page.click('[data-turn="awl"]'); await page.press('[data-ans="mother"]', 'Enter');
+    assert.match(await page.innerText('.mr-verdict'), /All correct/); assert.ok(await page.$('.mr-steps')); assert.match(await page.innerText('.mr-score'), /1 solved\s*0 first try/);
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/mirath-practice.png', fullPage: true });
+    await page.click('[data-next]'); await page.click('[data-show]'); assert.match(await page.innerText('.mr-steps'), /Akdariyya/);
+    for (const l of ['1', '2', '3']) { await page.click(`[data-level="${l}"]`); assert.ok((await page.$$('.mr-ans')).length >= 2); }
     noErrors(errors); await ctx.close();
 });
 

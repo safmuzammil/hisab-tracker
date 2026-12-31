@@ -524,6 +524,54 @@ await check('Kitab: wakes the library, asks, shows the checked answer, citations
     noErrors(errors); await ctx.close();
 });
 
+await check('Daily masala: tile, ruling, next-day question, saved answer, page viewer', async () => {
+    const { ctx, page, errors } = await openApp({ at: new Date(2027, 0, 1, 9, 0), viewport: { width: 390, height: 844 } });
+    let pageCalls = 0, askedFor = '';
+    const today = await page.evaluate(async () => { const L = await import('./lib/masala.js'); return [L.masalaFor('2027-01-01'), L.masalaFor('2027-01-02')]; });
+    await ctx.route('**/api/kitab**', r => {
+        const u = r.request().url();
+        if (!u.includes('book=')) return r.fulfill({ json: { ok: true, state: 'ready' } });
+        askedFor = u; if (++pageCalls === 1) return r.fulfill({ json: { ok: false, status: 'waking' } });
+        return r.fulfill({ json: { ok: true, book: 'x', text: 'قال: ' + today[0].ar + '. ثم قال غيره.', matn_ranges: [], prev: null, next: null } });
+    });
+    assert.equal(await page.innerText('#tile-masala b'), today[0].title);
+    await page.locator('#tile-masala').scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/masala-tile.png' });
+    await page.click('#tile-masala'); await page.clock.runFor(800);
+    assert.equal(await page.innerText('#ms-t'), today[0].title);
+    assert.equal(await page.$('.ms-quiz'), null, 'no question on the first day');
+    await page.locator('#kb-masala').screenshot({ path: '/tmp/masala-day1.png' });
+    // the printed page opens with the quote marked, waiting for a sleeping library
+    await page.evaluate(() => __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }));
+    await page.click('.ms-today .kb-open');
+    for (let i = 0; i < 10 && !(await page.$('.kb-opening')); i++) await page.clock.runFor(200);
+    assert.match(await page.innerText('#kb-sheet'), /Opening the library/);
+    for (let i = 0; i < 12 && !(await page.$('.kb-page-text .kb-hl')); i++) await page.clock.runFor(1000);
+    assert.equal(await page.innerText('.kb-page-text .kb-hl'), today[0].ar);
+    const [v, p] = today[0].at.split(':'); assert.ok(askedFor.includes(`book=${today[0].book}&vol=${v}&page=${p}`), askedFor);
+    await page.click('.kb-x'); await page.evaluate(() => __t.setUser(null));
+    // next day
+    await page.clock.setSystemTime(new Date(2027, 0, 2, 9, 0)); await page.reload(); await page.clock.runFor(3000);
+    await page.evaluate(() => switchTab('dashboard')); await page.clock.runFor(300);
+    assert.match(await page.innerText('#tile-masala small'), /Question from yesterday is waiting/);
+    await page.click('#tile-masala'); await page.clock.runFor(800);
+    assert.equal(await page.innerText('#ms-t'), today[1].title);
+    assert.equal(await page.innerText('#ms-q'), today[0].q);
+    await page.locator('#kb-masala').screenshot({ path: '/tmp/masala-day2.png' });
+    await page.click('.ms-opt[data-ms-pick="1"]'); await page.clock.runFor(300);
+    assert.match(await page.innerText('.ms-verdict'), /Not quite/);
+    assert.equal(await page.innerText('.ms-opt.right span'), today[0].o[0]);
+    assert.ok((await page.innerText('.ms-quiz')).includes(today[0].say));
+    await page.locator('#kb-masala').screenshot({ path: '/tmp/masala-answered.png' });
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('hisab_reader')).masala);
+    assert.equal(saved['a:2027-01-01'].c, 1); assert.equal(saved['s:2027-01-02'], today[1].id);
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#kb-masala *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className));
+    assert.deepEqual(wide, []);
+    await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; document.querySelector('.ms-past').open = true; document.querySelector('.ms-old').open = true; });
+    await page.clock.runFor(300); await page.locator('#kb-masala').screenshot({ path: '/tmp/masala-dark.png' });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; switchTab('dashboard'); }); await page.clock.runFor(500); await page.screenshot({ path: '/tmp/masala-desktop.png' });
+    noErrors(errors); await ctx.close();
+});
+
 await check('Kitab: signed out it asks you to sign in; home shows examples and the shelf', async () => {
     const { ctx, page, errors } = await openApp({ viewport: { width: 420, height: 900 } });
     await page.evaluate(() => switchTab('kitab')); await page.clock.runFor(300);

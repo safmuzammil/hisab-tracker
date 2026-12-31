@@ -59,6 +59,7 @@ function render() {
             </form>
         </div>
         <div id="kb-out" aria-live="polite"></div>
+        <div id="kb-masala"></div>
         <div id="kb-home"></div>
         <div class="kb-sheet" id="kb-sheet" hidden><div class="kb-sheet-card" role="dialog" aria-modal="true" aria-label="Book page"><div id="kb-sheet-body"></div></div></div>`;
         root.querySelector('#kb-form').addEventListener('submit', e => { e.preventDefault(); ask(root.querySelector('#kb-q').value); });
@@ -70,6 +71,7 @@ function render() {
     }
     drawBooks();
     if (!st.last) drawHome();
+    if (!st.last && window.HisabMasala) window.HisabMasala.render();
     warm();
 }
 
@@ -119,6 +121,7 @@ async function ask(q, opts = {}) {
     box.value = q; box.className = langCls(q);
     st.busy = true; st.el.querySelector('#kb-go').disabled = true;
     st.el.querySelector('#kb-home').innerHTML = '';
+    st.el.querySelector('#kb-masala').innerHTML = ''; // the answer takes its place; the tile on Today brings it back
     const started = Date.now();
     showLoading(q, false);
     try {
@@ -254,9 +257,17 @@ async function openPage(book, vol, page, quote, name) {
     const sheet = st.el.querySelector('#kb-sheet'), body = st.el.querySelector('#kb-sheet-body');
     sheet.hidden = false; document.body.classList.add('kb-noscroll');
     body.innerHTML = `<div class="kb-page-head"><b>${esc(name)}</b> <span>vol ${vol}, page ${page}</span><button type="button" class="kb-x" data-close="1" aria-label="Close">×</button></div><div class="kb-turning" aria-hidden="true"><i></i><i></i><i></i></div>`;
-    const j = await api(`/api/kitab?book=${encodeURIComponent(book)}&vol=${vol}&page=${page}`).catch(() => ({}));
-    if (!st.pageView || st.pageView.book !== book || st.pageView.vol !== vol || st.pageView.page !== page) return;
-    if (!j.ok || !j.text) { body.innerHTML += `<p class="kb-msg">${j.notFound ? 'This page isn’t in the index.' : esc(j.error || 'Couldn’t open the page.')}</p>`; return; }
+    const view = st.pageView, started = Date.now();
+    let j;
+    for (; ;) { // after a quiet spell the library needs up to a minute to open
+        j = await api(`/api/kitab?book=${encodeURIComponent(book)}&vol=${vol}&page=${page}`).catch(() => ({}));
+        if (st.pageView !== view) return;
+        if (j.status !== 'waking' || Date.now() - started > 150e3) break;
+        if (!body.querySelector('.kb-opening')) body.insertAdjacentHTML('beforeend', '<p class="kb-loading-text kb-opening">Opening the library. After a quiet spell this takes up to a minute…</p>');
+        await new Promise(ok => setTimeout(ok, 6000));
+        if (st.pageView !== view) return;
+    }
+    if (!j.ok || !j.text) { body.querySelector('.kb-turning')?.remove(); body.querySelector('.kb-opening')?.remove(); body.innerHTML += `<p class="kb-msg">${j.signin ? 'Sign in on the Today tab to open the whole page.' : j.notFound ? 'This page isn’t in the index.' : esc(j.error || 'Couldn’t open the page.')}</p>`; return; }
     let hl = [];
     if (quote) { const f = findQuote({ text: j.text, vol, page }, quote); if (f.ok) hl = [[f.start, f.end]]; else hl = partialMark(j.text, quote); }
     body.innerHTML = `<div class="kb-page-head"><b>${esc(name || j.book)}</b> <span>vol ${vol}, page ${page}</span><button type="button" class="kb-x" data-close="1" aria-label="Close">×</button></div>
@@ -286,5 +297,5 @@ function watch() {
     new MutationObserver(maybe).observe(tab, { attributes: true, attributeFilter: ['class'] });
     maybe();
 }
-window.HisabKitab = { render, ask, markText };
+window.HisabKitab = { render, ask, markText, openPage };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();

@@ -6486,12 +6486,14 @@ function renderDashTiles(day) {
         + tile('w3 g-brick', `switchTab('budget'); setBudgetView('overview')`, 'Money', money[0], money[1])
         + tile('w4 g-blue pat', `openQuran(${Number(q.s) || 1}, ${Number(q.a) || 1})`, 'Quran', q.opened ? escapeHTML(name || 'Surah ' + q.s) : 'Start reading', q.opened ? `Continue at ayah ${Number(q.a) || 1}` : 'From al-Fatiha')
         + tile('w2 g-saf', `openWeeklyReport(0)`, 'Streak', day.streak, day.streak === 1 ? 'day' : 'days in a row')
+        + `<button type="button" class="wt w6" id="tile-masala" onclick="HisabMasala.open()"><span>Daily masala</span><b></b><small></small></button>`
         + tile('w4 g-night', `switchTab('play')`, 'Play', 'Brain games', '', 'tile-play-sub')
         + tile('w2', `switchTab('journal')`, 'Journal', day.journal ? 'Written' : 'Write', day.journal ? 'for today' : 'today’s page')
         + tile('w2', `switchTab('bad-habits')`, 'Habits', day.habits[1] ? `${day.habits[0]}/${day.habits[1]}` : 'Start', day.habits[1] ? 'done today' : 'your first one')
         + tile('w2', `switchTab('read'); setReadView('editorials')`, 'Editorials', 'Read', 'today’s opinion')
         + tile('w2 g-gold', `openZakatInBudget()`, 'Zakat', zk[0], zk[1]);
     updatePlayBadges();
+    window.HisabMasala?.tile();
 }
 function dashPrayed(p, state) {
     setPrayerState(toDateKey(Date.now()), p, state);
@@ -7647,6 +7649,11 @@ window.hisabAuthHeaders = async (force = false) => {
     try { return currentUser ? { Authorization: 'Bearer ' + await currentUser.getIdToken(!!force) } : {}; } catch (e) { return {}; }
 };
 window.hisabSignedIn = () => !!currentUser;
+// For masala.js: which daily masala was read ('s:DATE') and how its question was answered ('a:DATE').
+window.hisabMasalaStore = {
+    get: () => { const m = rd().masala; return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; },
+    set: (k, v) => { const R = rd(); if (!R.masala || typeof R.masala !== 'object' || Array.isArray(R.masala)) R.masala = {}; R.masala[k] = v; saveData(); },
+};
 function edSaveCache(data) {
     try {
         localStorage.setItem(ED_CACHE_PREFIX + data.date, JSON.stringify(data));

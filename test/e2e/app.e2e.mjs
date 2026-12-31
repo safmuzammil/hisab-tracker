@@ -79,7 +79,7 @@ console.log('e2e:');
 
 await check('every tab opens without errors', async () => {
     const { ctx, page, errors } = await openApp();
-    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab', 'mirath']) {
+    for (const t of ['dashboard', 'tasks', 'bad-habits', 'deen', 'read', 'play', 'budget', 'compact', 'backlog', 'journal', 'kitab', 'mirath', 'ibarah']) {
         await page.evaluate(t => { if (t === 'tasks') setTaskFilter('all'); switchTab(t); }, t); await page.clock.runFor(500);
         const want = t === 'bad-habits' ? 'tasks' : t; // Habits now live inside Tasks
         assert.ok(await page.evaluate(t => document.getElementById('tab-' + t)?.classList.contains('active'), want), t + ' did not open');
@@ -625,6 +625,48 @@ await check('Inheritance practice: marks each share, gives hints, then explains'
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/mirath-practice.png', fullPage: true });
     await page.click('[data-next]'); await page.click('[data-show]'); assert.match(await page.innerText('.mr-steps'), /Akdariyya/);
     for (const l of ['1', '2', '3']) { await page.click(`[data-level="${l}"]`); assert.ok((await page.$$('.mr-ans')).length >= 2); }
+    noErrors(errors); await ctx.close();
+});
+
+await check('Ibarah: read bare, peek at a word, reveal, tap a word, grade, reread later, open the book page', async () => {
+    const { ctx, page, errors } = await openApp({ viewport: { width: 390, height: 844 } });
+    let calls = 0;
+    await ctx.route('**/api/kitab**', r => { calls++; return r.fulfill({ json: calls === 1 ? { ok: false, status: 'waking' } : { ok: true, text: 'باب الصلاة هي شرعا: أقوال وأفعال مخصوصة مفتتحة بالتكبير مختتمة بالتسليم وسميت بذلك لاشتمالها على الصلاة لغة وهي الدعاء. والمفروضات' } }); });
+    await page.evaluate(() => switchTab('ibarah')); await page.clock.runFor(300);
+    const MARKS = /[\u064B-\u0652]/, text = () => page.innerText('.ib-text');
+    assert.ok(!MARKS.test(await text()), 'no harakat before the reveal');
+    assert.ok(!(await page.$('.ib-meaning')), 'the meaning is hidden');
+    await page.click('.ib-w >> nth=2');
+    assert.equal(((await text()).match(/[\u064B-\u0652]+/g) || []).length > 0, true, 'a tapped word shows its harakat');
+    assert.equal(await page.$$eval('.ib-w.peek', x => x.length), 1);
+    if (process.env.SHOTS) await page.screenshot({ path: '/tmp/ib-1.png' });
+    await page.click('[data-reveal]');
+    assert.ok(MARKS.test(await text())); assert.ok(await page.isVisible('.ib-meaning'));
+    await page.click('.ib-w >> nth=6');
+    assert.match(await page.innerText('.ib-word'), /with takbir/);
+    assert.equal(await page.$$eval('.ib-missed .ib-chip', x => x.length), 1, 'the peeked word is on the misread list');
+    await page.click('[data-miss]');
+    assert.equal(await page.$$eval('.ib-missed .ib-chip', x => x.length), 2);
+    const wide = await page.evaluate(() => [...document.querySelectorAll('#tab-ibarah *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).map(e => e.className || e.tagName).slice(0, 5));
+    assert.deepEqual(wide, [], 'nothing wider than the phone screen');
+    if (process.env.SHOTS) await page.screenshot({ path: '/tmp/ib-2.png', fullPage: true });
+    await page.click('[data-grade="good"]');
+    assert.match(await page.innerText('.ib-grade'), /2026-12-08/);
+    assert.match(await page.innerText('.ib-counts'), /1 of 24 read/);
+    await page.click('[data-page]');
+    assert.match(await page.innerText('#ib-sheet'), /Sign in/); await page.click('[data-close]');
+    await page.evaluate(() => __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }));
+    await page.click('[data-page]');
+    for (let i = 0; i < 12 && !(await page.$('.ib-page mark')); i++) await page.clock.runFor(1000);
+    assert.match(await page.innerText('.ib-page mark'), /^هي شرعا[^]*الدعاء$/, 'the passage is marked on the page');
+    await page.keyboard.press('Escape'); assert.ok(!(await page.isVisible('#ib-sheet')));
+    const first = await page.innerText('.ib-ref');
+    await page.click('[data-next]'); assert.notEqual(await page.innerText('.ib-ref'), first);
+    await page.click('[data-level="3"]'); assert.match(await page.innerText('.ib-tag'), /Hard/);
+    await page.click('[data-open="k-jamaah"]'); await page.click('[data-reveal]');
+    assert.match(await page.innerText('.ib-ref'), /Kanz al-Raghibin 1:253/);
+    assert.ok(await page.$$eval('.ib-w.matn', x => x.length) > 3, 'matn words are marked');
+    if (process.env.SHOTS) { await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); await page.click('.ib-w >> nth=5'); await page.waitForTimeout(700); await page.screenshot({ path: '/tmp/ib-3.png' }); }
     noErrors(errors); await ctx.close();
 });
 

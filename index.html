@@ -37,6 +37,7 @@
     <link rel="stylesheet" href="radio.css">
     <link rel="stylesheet" href="kitab.css">
     <link rel="stylesheet" href="mirath.css">
+    <link rel="stylesheet" href="ibarah.css">
     <link rel="stylesheet" href="tiles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -112,6 +113,7 @@
         <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
         <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
         <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+        <symbol id="i-ibarah" viewBox="0 0 24 24"><path d="M4 11v2.5a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4V11"/><path d="M12 21.5h.01"/><path d="M8.5 7l7-3"/></symbol>
         <symbol id="i-kitab" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5z"/><path d="M12 6v13.5"/></symbol>
         <symbol id="i-scales" viewBox="0 0 24 24"><path d="M12 4v16M8 20h8M5 7l7-2 7 2"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></symbol>
         <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l10-5"/><circle cx="15.5" cy="14" r="2.5"/><path d="M7 12h3M7 16h3"/></symbol>
@@ -176,6 +178,7 @@
     <button class="drawer-item" id="drawer-nav-play" onclick="switchTab('play')"><svg class="icon"><use href="#i-puzzle"/></svg>Play<span class="count" id="drawer-count-play"></span></button>
     <button class="drawer-item" id="drawer-nav-kitab" onclick="switchTab('kitab')"><svg class="icon"><use href="#i-kitab"/></svg>Kitab</button>
     <button class="drawer-item" id="drawer-nav-mirath" onclick="switchTab('mirath')"><svg class="icon"><use href="#i-scales"/></svg>Inheritance</button>
+    <button class="drawer-item" id="drawer-nav-ibarah" onclick="switchTab('ibarah')"><svg class="icon"><use href="#i-ibarah"/></svg>Ibarah</button>
     <button class="drawer-item" id="drawer-nav-radio" onclick="switchTab('radio')"><svg class="icon"><use href="#i-radio"/></svg>Radio</button>
     <button class="drawer-item" id="drawer-nav-journal" onclick="switchTab('journal')"><svg class="icon"><use href="#i-book"/></svg>Journal</button>
 
@@ -588,6 +591,12 @@
         <div class="play-view" data-pview="quiz"><div id="quiz-body"></div></div>
         <div class="play-view" data-pview="stats"><div id="stats-body"></div></div>
         <div class="play-view" data-pview="review"><div id="review-body"></div></div>
+    </section>
+
+    <!-- ===================== IBARAH ===================== -->
+    <section id="tab-ibarah" class="tab-content">
+        <div class="page-head"><div><h2>Ibarah</h2><div class="sub">Read a passage without harakat, then check yourself</div></div></div>
+        <div id="ibarah-body"></div>
     </section>
 
     <!-- ===================== KITAB ===================== -->
@@ -1884,5 +1893,6 @@
 <script type="module" src="masala.js"></script>
 <script type="module" src="kitab.js"></script>
 <script type="module" src="mirath.js"></script>
+<script type="module" src="ibarah.js"></script>
 </body>
 </html>

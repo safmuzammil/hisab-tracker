@@ -1,0 +1,82 @@
+/* ===== Ibarah tab (read without harakat). Uses the tokens from styles.css and the flat tiles look. ===== */
+#tab-ibarah { --ib-paper: #fbf7ec; --ib-ink: #2a2418; --ib-rule: #e4dcc6; --ib-matn: #1c3aa9; }
+[data-theme="dark"] #tab-ibarah { --ib-paper: #182250; --ib-ink: #f0ead8; --ib-rule: #33407a; --ib-matn: #7fd6cf; }
+#tab-ibarah [lang="ar"] { font-family: "Amiri", "Noto Naskh Arabic", serif; }
+#tab-ibarah bdi[lang="ar"] { font-size: 1.22em; line-height: 1.3; }
+#ibarah-body { max-width: 760px; }
+#ibarah-body button { width: auto; margin: 0; cursor: pointer; }
+
+.ib-counts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; color: var(--text-2); margin-bottom: 10px; }
+.ib-counts b { color: var(--text); font-weight: 650; }
+.ib-levels { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#ibarah-body .ib-pill { background: var(--surface); color: var(--text-2); border: 0; border-radius: var(--r-xs); padding: 8px 14px; min-height: 40px; font: 500 13.5px var(--font); }
+#ibarah-body .ib-pill.on { background: var(--t-night); color: var(--t-night-ink); }
+
+.ib-paper { background: var(--ib-paper); color: var(--ib-ink); border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 6px; scroll-margin-top: 80px; }
+#ib-card { scroll-margin-top: 80px; }
+.ib-paper header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+.ib-tag { background: var(--t-saf); color: var(--t-saf-ink); border-radius: var(--r-xs); padding: 2px 8px; font-weight: 600; font-size: 12px; }
+.ib-ref { flex: 1; font-weight: 600; white-space: nowrap; }
+#ibarah-body .ib-link { background: none; border: 0; padding: 8px 0; color: inherit; text-decoration: underline; font: 500 13px var(--font); }
+.ib-text { font-size: clamp(25px, 7vw, 31px); line-height: 2; padding: 6px 0; }
+.ib-text.voweled { line-height: 2.25; }
+.ib-w { cursor: pointer; border-radius: 4px; padding: 0 1px; }
+.ib-w.matn { color: var(--ib-matn); }
+.ib-w.peek { background: var(--ib-rule); }
+.ib-w.missed { text-decoration: underline; text-decoration-color: var(--t-brick); text-decoration-thickness: 2px; text-underline-offset: .38em; }
+.ib-w.on { background: var(--t-saf); color: var(--t-saf-ink); }
+.ib-w:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ib-hint { font-size: 13px; margin: 4px 0 0; opacity: .85; }
+
+#ibarah-body .ib-main { display: block; width: 100%; background: var(--t-blue); color: var(--t-blue-ink); border: 0; border-radius: var(--r-md); padding: 14px 16px; min-height: 50px; font: 600 15px var(--font); }
+#ibarah-body .ib-ghost { background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-xs); padding: 8px 12px; min-height: 40px; font: 500 13px var(--font); }
+#ibarah-body .ib-ghost.on { border-color: var(--t-brick); }
+.ib-tools { margin: 6px 0; }
+
+.ib-word, .ib-panel { background: var(--surface); border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 6px; color: var(--text); }
+.ib-word { border-inline-start: 5px solid var(--t-saf); }
+.ib-word-top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.ib-word-ar { font-size: 30px; line-height: 1.7; }
+.ib-word-en { font-size: 16px; font-weight: 600; }
+.ib-word-irab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 14px; color: var(--text-2); }
+.ib-word-irab [lang="ar"] { font-size: 19px; color: var(--text); }
+.ib-word p { font-size: 14px; line-height: 1.6; margin: 6px 0 0; }
+#ibarah-body .ib-word .ib-ghost { margin-top: 10px; }
+
+.ib-panel h3 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+.ib-panel h4 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.ib-panel p { margin: 0; }
+.ib-meaning { font-size: 15px; line-height: 1.6; }
+.ib-notes { margin: 0; padding-inline-start: 18px; display: grid; gap: 8px; font-size: 14.5px; line-height: 1.65; }
+.ib-grades { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#ibarah-body .ib-g { border: 0; border-radius: var(--r-xs); padding: 10px 6px; min-height: 52px; font: 600 13px/1.25 var(--font); background: var(--t-turq); color: var(--t-turq-ink); }
+#ibarah-body .ib-g.some { background: var(--t-saf); color: var(--t-saf-ink); }
+#ibarah-body .ib-g.hard { background: var(--t-brick); color: var(--t-brick-ink); }
+#ibarah-body .ib-g:disabled { opacity: .35; cursor: default; }
+#ibarah-body .ib-g.on:disabled { opacity: 1; }
+.ib-grade .ib-hint { margin: 10px 0; }
+
+.ib-label { font-size: 14px; font-weight: 600; margin: 20px 2px 8px; color: var(--text); }
+.ib-list { display: grid; gap: 4px; }
+#ibarah-body .ib-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: start; background: var(--surface); color: var(--text); border: 0; border-radius: var(--r-xs); padding: 10px 14px; min-height: 52px; font: 400 14px var(--font); }
+.ib-row-t { flex: 1; min-width: 0; display: grid; }
+.ib-row b { font-weight: 550; }
+.ib-row small { color: var(--text-2); font-size: 12.5px; }
+.ib-dot { width: 12px; height: 12px; border-radius: 3px; border: 2px solid var(--border-strong); flex: none; }
+.ib-dot.good { background: var(--t-turq); border-color: var(--t-turq); }
+.ib-dot.some { background: var(--t-saf); border-color: var(--t-saf); }
+.ib-dot.hard { background: var(--t-brick); border-color: var(--t-brick); }
+.ib-missed { display: flex; flex-wrap: wrap; gap: 6px; }
+#ibarah-body .ib-chip { display: grid; justify-items: center; background: var(--surface); color: var(--text); border: 0; border-radius: var(--r-xs); padding: 4px 14px 8px; font: 400 14px var(--font); }
+.ib-chip [lang="ar"] { font-size: 21px; line-height: 1.7; }
+.ib-chip small { color: var(--text-2); font-size: 12px; }
+.ib-fine { font-size: 12.5px; line-height: 1.55; color: var(--text-2); margin: 12px 2px; }
+
+.ib-sheet { position: fixed; inset: 0; z-index: 1200; background: rgba(10, 16, 40, .6); display: grid; place-items: center; padding: 14px; }
+.ib-sheet[hidden] { display: none; }
+.ib-sheet-card { background: var(--ib-paper); color: var(--ib-ink); border-radius: var(--r-md); padding: 0 16px 16px; width: min(720px, 100%); max-height: 86vh; overflow: auto; }
+.ib-sheet-head { position: sticky; top: 0; background: var(--ib-paper); display: flex; align-items: center; gap: 10px; padding: 12px 0; font-size: 14px; }
+.ib-sheet-head span { flex: 1; }
+#ibarah-body .ib-sheet-head .ib-ghost { color: inherit; }
+.ib-page { font-size: 21px; line-height: 2; white-space: pre-wrap; }
+.ib-page mark { background: var(--t-saf); color: var(--t-saf-ink); border-radius: 3px; }

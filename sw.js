@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hisab-v111';
+const CACHE_NAME = 'hisab-v112';
 const urlsToCache = [
     './',
     './index.html',
@@ -13,6 +13,9 @@ const urlsToCache = [
     './mirath.js',
     './lib/faraid.js',
     './lib/faraid-rules.js',
+    './ibarah.css',
+    './ibarah.js',
+    './lib/ibarah.js',
     './lib/kitab.js',
     './masala.js',
     './lib/masala.js',

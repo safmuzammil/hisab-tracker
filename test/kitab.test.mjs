@@ -65,7 +65,7 @@ globalThis.fetch = async (url, opts) => {
     calls.push(String(url));
     if (String(url).startsWith('https://svc.test/search')) {
         if (searchReply === 503) return new Response('{}', { status: 503 });
-        assert.equal(opts.headers['X-Kitab-Key'], 'k');
+        assert.equal(opts.headers['X-Kitab-Key'], 'k'); assert.equal(JSON.parse(opts.body).follow, true, 'passages are joined with the next');
         return new Response(JSON.stringify(searchReply), { status: 200 });
     }
     if (String(url).includes('generativelanguage')) {

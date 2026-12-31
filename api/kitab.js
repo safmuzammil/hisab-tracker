@@ -105,7 +105,7 @@ async function countQuestion(db, user) {
 
 async function ask(db, user, q, books, fresh) {
     const lang = K.detectLang(q);
-    const key = crypto.createHash('sha256').update(K.cacheKeyText(q, books)).digest('hex').slice(0, 40);
+    const key = crypto.createHash('sha256').update(K.cacheKeyText(q, books) + '|' + K.ANSWER_VERSION).digest('hex').slice(0, 40);
     const cref = db.collection('kitabCache').doc(key);
     if (!fresh) {
         const c = (await cref.get()).data();
@@ -121,7 +121,7 @@ async function ask(db, user, q, books, fresh) {
     }
     // 2. Search the books.
     const sq = kw.question_ar ? `${kw.question_ar} ${q}` : q;
-    const s = await svc('POST', '/search', { q: sq.slice(0, 1000), keywords: kw.keywords, books, top_k: 10 });
+    const s = await svc('POST', '/search', { q: sq.slice(0, 1000), keywords: kw.keywords, books, top_k: 10, follow: true }); // each passage joined with the next, so a correction just past the cut is read
     const passages = (s.results || []).map(K.slimPassage);
     const base = { ok: true, q, lang, index: s.index || null, keywords: kw.keywords, disclaimer: K.DISCLAIMER[lang] || K.DISCLAIMER.en };
     if (s.status !== 'ok' || !passages.length) {

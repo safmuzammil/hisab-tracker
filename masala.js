@@ -45,7 +45,7 @@ function render() {
     const open = !!box.querySelector('.ms-past[open]');
     box.innerHTML = `${q ? questionHTML(q) : ''}
         <article class="kb-card ms-today" aria-labelledby="ms-t">
-            <div class="ms-kicker">Today’s masala <span>${esc(m.topic)}</span></div>
+            <div class="ms-kicker">Today’s masala, Shafi’i madhhab <span>${esc(m.topic)}</span></div>
             <h3 id="ms-t">${esc(m.title)}</h3>
             ${rulingHTML(m)}
             <p class="ms-fine">A question on this comes tomorrow. Chosen and translated by AI and checked against the page. For your own case, ask a scholar.</p>
@@ -74,7 +74,7 @@ function tile() {
     const el = document.getElementById('tile-masala'); if (!el) return;
     const t = today(), s = store(), q = questionFor(s, t);
     el.querySelector('b').textContent = masalaFor(t).title;
-    el.querySelector('small').textContent = q && !q.answer ? `Question from ${whenText(q.date)} is waiting` : s['s:' + t] ? 'Read today ✓' : 'One short ruling from the books';
+    el.querySelector('small').textContent = q && !q.answer ? `Question from ${whenText(q.date)} is waiting` : s['s:' + t] ? 'Read today ✓' : 'One short Shafi’i ruling from the books';
 }
 function open() {
     window.switchTab('kitab');

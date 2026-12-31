@@ -172,3 +172,36 @@ body.kb-noscroll { overflow: hidden; }
 .ms-old[open] { padding-bottom: 14px; }
 .ms-old summary { font-weight: 500; }
 .ms-old summary small { display: block; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- Side by side: Mahalli and Fath al-Mu'in ---------- */
+.kb-vs-verdict { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--r-md); background: var(--t-night); color: var(--t-night-ink); margin-bottom: 14px; }
+.kb-vs-verdict b { font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+.kb-vs-verdict span { font-size: 13.5px; line-height: 1.5; }
+.kb-vs-verdict[data-tone="same"] { background: var(--t-turq); color: var(--t-turq-ink); }
+.kb-vs-verdict[data-tone="differ"] { background: var(--t-blue); color: var(--t-blue-ink); }
+.kb-vs-verdict[data-tone="one"] { background: var(--t-saf); color: var(--t-saf-ink); }
+.kb-vs-row { border-top: 1px solid var(--border); padding: 12px 0; }
+.kb-vs-row > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.kb-vs-row > header b { font-size: 15px; font-weight: 600; color: var(--text); }
+.kb-vs-row > header b.kb-ar { font-size: 19px; }
+.kb-vs-tag { flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: var(--r-xs); background: var(--t-night); color: var(--t-night-ink); }
+.kb-vs-row[data-rel="same"] .kb-vs-tag { background: var(--t-turq); color: var(--t-turq-ink); }
+.kb-vs-row[data-rel="differ"] .kb-vs-tag { background: var(--t-blue); color: var(--t-blue-ink); }
+.kb-vs-cells { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--grout); }
+.kb-vs-cell { background: var(--surface-2); border-radius: var(--r-md); padding: 10px 11px; font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.kb-vs-cell .kb-ar { font-size: 17.5px; line-height: 1.75; }
+.kb-vs-cell .kb-cite { margin: 6px 0 0; white-space: normal; text-align: start; }
+.kb-vs-cell.none { background: transparent; border: 1px dashed var(--border-strong); color: var(--muted); }
+.kb-vs-who { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.kb-vs-ar { margin-top: 8px; }
+.kb-vs-ar summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 0; }
+.kb-vs-ar blockquote { margin: 0; background: var(--kb-paper); color: var(--kb-ink); border-radius: var(--r-md); padding: 8px 11px; font-size: 18px; line-height: 1.8; }
+.kb-vs-books { display: grid; gap: var(--grout); align-items: start; }
+.kb-vs-book { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px 16px; }
+.kb-vs-book > header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.kb-vs-book > header b { font-size: 16px; font-weight: 600; }
+.kb-vs-book > header span { font-size: 19px; color: var(--muted); }
+.kb-vs-book .kb-answer-text { font-size: 15px; }
+.kb-vs-book .kb-answer-text.kb-ar { font-size: 19px; }
+.kb-vs-empty { font-size: 14px; line-height: 1.5; color: var(--text-2); margin: 0; }
+@media (min-width: 760px) { .kb-vs-books { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

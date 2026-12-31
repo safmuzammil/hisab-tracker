@@ -97,3 +97,27 @@ def test_store_roundtrip(tmp_path):
     assert st.read_pages("b1", "v1")[(1, 5)]["text"] == "x"
     with pytest.raises(ValueError):
         st.set_current("b2", "v1", "other-model")
+
+
+def test_follow_joins_the_correction_in_the_next_passage():
+    from kitab.service.search import with_next
+    base = {"book_id": "t", "kitab": "ك", "bab": "", "fasl": "", "sub": ""}
+    a = {**base, "text": "الجماعة سنة مؤكدة. وقيل نعم.", "vol": 1, "page": 253, "vol_end": 1, "page_end": 254,
+         "pages": ["1:253", "1:254"], "page_starts": [[0, 1, 253], [19, 1, 254]], "matn_ranges": [[0, 18]]}
+    b = {**base, "text": "وقيل نعم. (قلت الأصح أنها فرض كفاية) والله أعلم.", "vol": 1, "page": 254, "vol_end": 1, "page_end": 255,
+         "pages": ["1:254", "1:255"], "page_starts": [[0, 1, 254], [37, 1, 255]], "matn_ranges": [[10, 36]]}
+    m = with_next([a, b], 0)
+    assert m["text"] == "الجماعة سنة مؤكدة. وقيل نعم. (قلت الأصح أنها فرض كفاية) والله أعلم."  # the shared sentence once
+    assert [m["text"][x:y] for x, y in m["matn_ranges"]] == ["الجماعة سنة مؤكدة.", b["text"][10:36]]
+    off = m["page_starts"][-1]
+    assert off[1:] == [1, 255] and m["text"][off[0]:] == b["text"][37:]
+    assert (m["page"], m["page_end"], m["pages"]) == (253, 255, ["1:253", "1:254", "1:255"])
+    assert with_next([a, {**b, "bab": "x"}], 0) is a and with_next([a], 0) is a
+
+
+def test_follow_does_not_list_the_joined_passage_twice():
+    lib, emb = lib_from(BOOK)
+    plain = search(lib, emb, "أقل الحيض", glossary=Glossary())
+    r = search(lib, emb, "أقل الحيض", glossary=Glossary(), follow=True)
+    assert r["follow"] is True and plain["follow"] is False
+    assert r["results"][0]["text"] == plain["results"][0]["text"]  # another section is never joined

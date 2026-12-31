@@ -1,5 +1,6 @@
 // Kitab Q&A: questions about Shafi'i fiqh answered only from the books' text.
 //   POST /api/kitab  {q, books?}         → answer (Gemini, free tier) or the passages alone, with book/volume/page
+//   POST /api/kitab  {q, compare: true}  → the two books side by side (lib/khilaf.js): what each says, and whether they agree
 //   GET  /api/kitab?warm=1               → wakes the book search (call when the tab opens); returns its state
 //   GET  /api/kitab?books=1              → the books in the library
 //   GET  /api/kitab?book=&vol=&page=     → full text of one printed page (page viewer)
@@ -12,6 +13,7 @@ import { admin } from './_firebase.js';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'node:crypto';
 import * as K from '../lib/kitab.js';
+import * as C from '../lib/khilaf.js';
 
 export const config = { maxDuration: 60 };
 
@@ -46,7 +48,7 @@ export default async function handler(req, res) {
         if (q.length < 3) return res.status(400).json({ ok: false, error: 'Type a question.' });
         if (q.length > 600) return res.status(400).json({ ok: false, error: 'Please keep the question under 600 characters.' });
         const books = (Array.isArray(body.books) ? body.books : []).filter(b => /^[a-z0-9-]{2,62}$/.test(b)).slice(0, 20);
-        const out = await ask(db, user, q, books, !!body.fresh);
+        const out = body.compare === true ? await compare(db, user, q, !!body.fresh) : await ask(db, user, q, books, !!body.fresh);
         return res.status(200).json(out);
     } catch (e) {
         if (e.waking) return res.status(200).json({ ok: false, status: 'waking', message: 'The book search is waking up. This takes up to a minute after a quiet spell.' });
@@ -145,6 +147,55 @@ async function ask(db, user, q, books, fresh) {
     return out;
 }
 
+// Side by side. Each book is searched on its own, so one book can't crowd the other out of the results.
+// Free AI calls: Arabic search words (not for Arabic questions), the comparison, and a second reading that checks it.
+async function compare(db, user, q, fresh) {
+    const t0 = Date.now(), left = () => 56000 - (Date.now() - t0); // the function stops at 60 s
+    const lang = K.detectLang(q);
+    const key = crypto.createHash('sha256').update(K.cacheKeyText(q, [C.COMPARE_VERSION])).digest('hex').slice(0, 40);
+    const cref = db.collection('kitabCache').doc(key);
+    if (!fresh) {
+        const c = (await cref.get()).data();
+        // Passages only, or never double-checked: worth another try after an hour.
+        const whole = c && c.out.mode !== 'passages' && !(c.out.compare && !c.out.compare.checked);
+        if (c && Date.now() - c.at < (whole ? CACHE_DAYS * 864e5 : 3600e3)) return { ...c.out, cached: true };
+    }
+    await countQuestion(db, user);
+    let kw = { question_ar: '', keywords: [] };
+    if (lang !== 'ar' && process.env.GEMINI_API_KEY) {
+        try { kw = K.parseKeywords(await geminiText(K.keywordPrompt(q), { budgetMs: 9000, lite: true })); } catch (e) { /* the server's glossary covers it */ }
+    }
+    const sq = (kw.question_ar ? `${kw.question_ar} ${q}` : q).slice(0, 1000);
+    const found = await Promise.all(C.PAIR.map(b => svc('POST', '/search', { q: sq, keywords: kw.keywords, books: [b.id], top_k: C.PER_BOOK, follow: true })));
+    // Without the joined passages a correction just past the cut would be missed, and the weaker view shown as the book's.
+    if (found.some(s => s.status === 'ok' && !s.follow)) throw new Error('Side by side needs the updated search server (run kitab\\deploy.ps1).');
+    const passages = found.flatMap((s, i) => (s.status === 'ok' ? s.results || [] : []).filter(p => p.book_id === C.PAIR[i].id).slice(0, C.PER_BOOK).map(K.slimPassage));
+    const base = { ok: true, kind: 'compare', q, lang, keywords: kw.keywords, passages, disclaimer: K.DISCLAIMER[lang] || K.DISCLAIMER.en };
+    const gap = why => db.collection('kitabGaps').add({ q, lang, books: C.PAIR.map(b => b.id), at: Date.now(), best: Math.max(...found.map(s => s.best_dense || 0)), why }).catch(() => { });
+    if (!passages.length) { gap('compare-not-found'); return { ...base, status: 'not_found', mode: 'none', weak: found.flatMap(s => (s.weak_results || []).slice(0, 2)).map(K.slimPassage) }; }
+
+    let cmp = null, aiError = '', aiDetail = '';
+    if (process.env.GEMINI_API_KEY) {
+        try {
+            cmp = C.checkCompare(await geminiText(C.comparePrompt(q, lang, passages), { budgetMs: Math.min(34000, left() - 8000) }), passages);
+            if (!cmp) aiError = 'The AI’s comparison couldn’t be used, so only the passages are shown.';
+        } catch (e) { aiError = e.message; aiDetail = e.detail || ''; }
+    } else aiError = 'No free AI key (GEMINI_API_KEY) is set, so only the passages are shown.';
+    if (cmp) {
+        const list = C.claimList(cmp);
+        if (!list.claims.length) cmp.checked = true; // nothing was claimed, so there is nothing to check
+        else if (left() > 5000) {
+            try { if (!C.applyVerify(cmp, await geminiText(C.verifyPrompt(q, passages, list), { budgetMs: left() }))) console.error('kitab compare: the second reading was incomplete'); }
+            catch (e) { console.error('kitab compare: no second reading:', e.detail || e.message); }
+        }
+        C.settle(cmp);
+    }
+    const out = cmp ? { ...base, status: cmp.verdict === 'none' ? 'not_answered' : 'ok', mode: 'ai', compare: cmp } : { ...base, status: 'ok', mode: 'passages', aiError, aiDetail };
+    if (!cmp || ['none', 'one_book', 'unclear'].includes(cmp.verdict)) gap(cmp ? 'compare-' + cmp.verdict : 'no-ai');
+    cref.set({ at: Date.now(), out }).catch(() => { });
+    return out;
+}
+
 // Gemini (free tier). Tries models in turn within the budget; busy or limited models fall through to the next.
 async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
     const key = process.env.GEMINI_API_KEY;
@@ -189,4 +240,4 @@ async function geminiText(prompt, { budgetMs = 30000, lite = false } = {}) {
     throw e;
 }
 
-export const _test = { ask, geminiText };
+export const _test = { ask, compare, geminiText };

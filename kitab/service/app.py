@@ -2,7 +2,7 @@
 
 Endpoints (all but /health need the X-Kitab-Key header):
   GET  /health                 state: loading | ready | error, plus counts
-  POST /search                 {q, keywords?, books?, top_k?} -> passages or not_found
+  POST /search                 {q, keywords?, books?, top_k?, follow?} -> passages or not_found
   GET  /page?book=&vol=&page=  full text of one printed page (page viewer)
   GET  /books                  books in the index with their sections
   POST /admin/index            {book_id} -> starts the index job
@@ -130,6 +130,7 @@ class SearchIn(BaseModel):
     keywords: list[str] = Field(default_factory=list, max_length=40)
     books: list[str] = Field(default_factory=list, max_length=50)
     top_k: int = Field(default=0, ge=0, le=30)
+    follow: bool = False  # join each passage with the one after it
 
 
 @app.post("/search", dependencies=[Depends(guard)])
@@ -137,7 +138,7 @@ def do_search(body: SearchIn):
     ready()
     t = time.time()
     out = search(S.lib, S.embedder, body.q, keywords=body.keywords, glossary=S.glossary,
-                 books=body.books or None, top_k=body.top_k)
+                 books=body.books or None, top_k=body.top_k, follow=body.follow)
     out["ms"] = int((time.time() - t) * 1000)
     out["index"] = S.current
     return out

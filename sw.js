@@ -16,6 +16,7 @@ const urlsToCache = [
     './ibarah.css',
     './ibarah.js',
     './lib/ibarah.js',
+    './kitab-compare.js',
     './lib/kitab.js',
     './masala.js',
     './lib/masala.js',

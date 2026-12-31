@@ -572,6 +572,66 @@ await check('Daily masala: tile, ruling, next-day question, saved answer, page v
     noErrors(errors); await ctx.close();
 });
 
+await check('Kitab side by side: verdict, both books, quotes, page viewer; one-book and passages-only answers', async () => {
+    const T1 = '(هي) أي الجماعة (في الفرائض غير الجمعة سنة مؤكدة) (وقيل: فرض كفاية للرجال) (قلت الأصح المنصوص أنها فرض كفاية) كما صححه في أصل الروضة (والله أعلم)';
+    const T2 = 'صلاة الجماعة في أداء مكتوبة لا جمعة سنة مؤكدة للخبر المتفق عليه. قال النووي: والأصح أنها فرض كفاية للرجال البالغين الأحرار المقيمين في المؤاداة فقط';
+    const mk = (book_id, name, page, text) => ({ id: book_id, book_id, book: name, ref: `${name} 1:${page}`, vol: 1, page, vol_end: 1, page_end: page, page_starts: [[0, 1, page]], kitab: 'كتاب صلاة الجماعة', bab: '', fasl: '', matn_ranges: [], text });
+    const passages = [mk('kanz-raghibin', 'Kanz al-Raghibin', 254, T1), mk('fath-muin', "Fath al-Mu'in", 170, T2)];
+    const Q = (n, s) => { const t = passages[n - 1].text, start = t.indexOf(s); assert.ok(start >= 0); return { source: n, arabic: s, start, end: start + s.length, vol: 1, page: passages[n - 1].page }; };
+    const m = Q(1, 'الأصح المنصوص أنها فرض كفاية'), f = Q(2, 'صلاة الجماعة في أداء مكتوبة لا جمعة سنة مؤكدة');
+    const base = { ok: true, kind: 'compare', status: 'ok', q: 'What is the ruling of praying in congregation?', lang: 'en', disclaimer: 'Check with a scholar.', passages };
+    const mahalli = { status: 'answered', answer: 'Congregation in the five daily prayers is a communal duty (fard kifayah).', quotes: [m], views: [{ view: 'It is an emphasised sunnah', held_by: 'the ruling stated first', preferred: false, quote: Q(1, 'سنة مؤكدة') }] };
+    const fath = { status: 'answered', answer: 'It is an emphasised sunnah for a current obligatory prayer.', quotes: [f], views: [] };
+    const differ = { sides: { mahalli, fath }, checked: true, dropped: 1, verdict: 'differ', rows: [
+        { aspect: 'Ruling of congregation', relation: 'differ', mahalli: { text: 'A communal duty (fard kifayah)', quote: m }, fath: { text: 'An emphasised sunnah (sunnah mu’akkadah)', quote: f } },
+        { aspect: 'Which men it applies to', relation: 'one', fath: { text: 'Adult, free, resident men, reported from al-Nawawi', quote: Q(2, 'للرجال البالغين الأحرار المقيمين') } }] };
+    const replies = [
+        { ...base, mode: 'ai', compare: differ },
+        { ...base, mode: 'ai', compare: { sides: { mahalli, fath: { status: 'not_answered' } }, rows: [], checked: true, dropped: 0, verdict: 'one_book', only: 'mahalli' } },
+        { ...base, mode: 'passages', aiError: 'The free AI has reached its limit for now, so only the passages are shown.' }];
+    const sent = [];
+    const start = async viewport => {
+        const o = await openApp({ viewport });
+        await o.ctx.route('**/api/kitab**', r => {
+            const u = r.request().url();
+            if (u.includes('warm=1')) return r.fulfill({ json: { ok: true, state: 'ready' } });
+            if (u.includes('book=')) return r.fulfill({ json: { ok: true, text: u.includes('fath') ? T2 : T1, matn_ranges: [], prev: null, next: null } });
+            sent.push(r.request().postDataJSON()); return r.fulfill({ json: replies[(sent.length - 1) % 3] });
+        });
+        await o.page.evaluate(() => { __t.setUser({ uid: 'u', getIdToken: async () => 'tok' }); switchTab('kitab'); }); await o.page.clock.runFor(500);
+        return o;
+    };
+    const wait = async (page, sel) => { for (let i = 0; i < 15 && !(await page.$(sel)); i++) await page.clock.runFor(200); assert.ok(await page.$(sel), sel); };
+    const wide = page => page.evaluate(() => [...document.querySelectorAll('#tab-kitab *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).slice(0, 5));
+    const { ctx, page, errors } = await start({ width: 390, height: 844 });
+    await page.click('.kb-chip[data-book="compare"]'); await page.fill('#kb-q', base.q); await page.click('#kb-go'); await wait(page, '.kb-vs');
+    assert.deepEqual(sent[0], { q: base.q, compare: true, fresh: false });
+    assert.match(await page.innerText('.kb-vs-verdict'), /The books differ here/);
+    assert.deepEqual(await page.$$eval('.kb-vs-row', x => x.map(e => e.dataset.rel)), ['differ', 'one']);
+    assert.match(await page.innerText('.kb-vs-row >> nth=1'), /Not in the passages found/);
+    const cells = await page.$$eval('.kb-vs-row:first-of-type .kb-vs-cell', x => x.map(e => Math.round(e.getBoundingClientRect().top)));
+    assert.equal(cells[0], cells[1], 'side by side on a phone too');
+    assert.deepEqual(await wide(page), []);
+    await page.screenshot({ path: '/tmp/kitab-vs-phone.png', fullPage: true });
+    await page.click('.kb-vs-book:nth-of-type(2) .kb-quote .kb-open'); await wait(page, '.kb-page-text .kb-hl');
+    assert.match(await page.innerText('.kb-page-head'), /Fath al-Mu'in/); await page.click('.kb-x');
+    await page.click('.kb-vs-cell .kb-cite'); await page.clock.runFor(100);
+    assert.ok(await page.isVisible('#kb-p-1'), 'a citation opens its passage');
+    await page.click('[data-fresh]'); await page.clock.runFor(600); await wait(page, '.kb-vs[data-verdict="one_book"]');
+    assert.equal(sent[1].fresh, true); assert.equal(sent[1].compare, true);
+    assert.match(await page.innerText('.kb-vs-verdict'), /Found only in Mahalli[\s\S]*doesn’t mean the book is silent/);
+    await page.click('[data-fresh]'); await page.clock.runFor(600); await wait(page, '.kb-plain');
+    assert.equal(await page.$('.kb-vs-verdict'), null, 'no verdict without the AI'); assert.equal(await page.$$eval('.kb-vs-book .kb-passage', x => x.length), 2);
+    noErrors(errors); await ctx.close();
+    const big = await start({ width: 1280, height: 900 });
+    await big.page.evaluate(q => HisabKitab.ask(q, { compare: true }) && null, base.q); await wait(big.page, '.kb-vs'); await big.page.clock.runFor(500);
+    assert.deepEqual(await wide(big.page), []);
+    await big.page.screenshot({ path: '/tmp/kitab-vs-wide.png', fullPage: true });
+    await big.page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark')); await big.page.clock.runFor(500);
+    await big.page.screenshot({ path: '/tmp/kitab-vs-dark.png', fullPage: true });
+    noErrors(big.errors); await big.ctx.close();
+});
+
 await check('Kitab: signed out it asks you to sign in; home shows examples and the shelf', async () => {
     const { ctx, page, errors } = await openApp({ viewport: { width: 420, height: 900 } });
     await page.evaluate(() => switchTab('kitab')); await page.clock.runFor(300);

@@ -161,9 +161,32 @@ def blend(dense: np.ndarray, bm: np.ndarray, depth: int, weight: float) -> dict[
     return {int(i): float(x) for i, x in zip(cand, weight * d + (1 - weight) * k)}
 
 
+def with_next(chunks: list[dict], i: int) -> dict:
+    """Passage i with the one after it joined on, when both are in the same section. A ruling is often
+    corrected a few lines later ("قلت الأصح ... والله أعلم"), and the cut between passages can fall
+    between the two, so the first alone would give the weaker view as the book's own."""
+    c = chunks[i]
+    n = chunks[i + 1] if i + 1 < len(chunks) else None
+    if n is None or any(c.get(k, "") != n.get(k, "") for k in ("book_id", "kitab", "bab", "fasl", "sub")):
+        return c
+    a, b = c["text"], n["text"]
+    skip = next((k for k in range(min(len(a), len(b)), 0, -1) if a.endswith(b[:k])), 0)  # the sentence both share
+    glue = "" if skip else "\n"
+    shift = len(a) + len(glue) - skip
+    starts = [list(p) for p in c.get("page_starts", [])]
+    for off, v, p in n.get("page_starts", []):
+        if not starts or [v, p] != starts[-1][1:]:
+            starts.append([max(off + shift, len(a)), v, p])
+    ranges = [list(r) for r in c.get("matn_ranges", [])]
+    ranges += [[max(x + shift, len(a)), y + shift] for x, y in n.get("matn_ranges", []) if y + shift > len(a)]
+    return {**c, "text": a + glue + b[skip:], "vol_end": n["vol_end"], "page_end": n["page_end"],
+            "pages": c["pages"] + [p for p in n["pages"] if p not in c["pages"]],
+            "page_starts": starts, "matn_ranges": ranges}
+
+
 def search(lib: Library, embedder, question: str, *, keywords: list[str] | None = None,
            glossary: Glossary | None = None, books: list[str] | None = None,
-           top_k: int = 0, depth: int = 50, reranker=None) -> dict:
+           top_k: int = 0, depth: int = 50, reranker=None, follow: bool = False) -> dict:
     top_k = top_k or config.TOP_K
     if not lib.chunks:
         return {"status": "empty", "results": []}
@@ -205,9 +228,17 @@ def search(lib: Library, embedder, question: str, *, keywords: list[str] | None 
     want_hits = min(config.MIN_KEYWORD_HITS, max(1, len(set(kw_tokens(question))))) if arabic_q else 1
     found = best_dense >= config.MIN_DENSE or (len(bm_rank) and best_hits >= want_hits)
 
+    if follow:  # a passage already joined onto a better-ranked one isn't listed again
+        picked: list[int] = []
+        for i in order:
+            if len(picked) == top_k:
+                break
+            if not (i - 1 in picked and lib.chunks[i]["text"][-80:] in with_next(lib.chunks, i - 1)["text"]):
+                picked.append(i)
+        order = picked
     results = []
     for i in order[:top_k]:
-        c = lib.chunks[i]
+        c = with_next(lib.chunks, i) if follow else lib.chunks[i]
         results.append({
             "id": c["id"], "book_id": c["book_id"], "book": lib.books.get(c["book_id"], {}).get("title", c["book_id"]),
             "vol": c["vol"], "page": c["page"], "vol_end": c["vol_end"], "page_end": c["page_end"],
@@ -219,6 +250,6 @@ def search(lib: Library, embedder, question: str, *, keywords: list[str] | None 
         })
     return {
         "status": "ok" if found else "not_found",
-        "best_dense": round(best_dense, 4), "keyword_terms": kw_terms[:40],
+        "best_dense": round(best_dense, 4), "keyword_terms": kw_terms[:40], "follow": follow,
         "results": results if found else [], "weak_results": [] if found else results[:3],
     }

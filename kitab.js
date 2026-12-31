@@ -2,6 +2,7 @@
 // book search finds, with book, volume and page; every Arabic quote was checked against the text on the server.
 // Self-contained like radio.js: renders when #tab-kitab becomes active. Talks only to /api/kitab.
 import { findQuote, normWithMap, normalizeArabic, detectLang } from './lib/kitab.js';
+import { compareHtml } from './kitab-compare.js';
 
 const HIST_KEY = 'hisab_kitab_history';
 const BOOKS_KEY = 'hisab_kitab_books';
@@ -76,7 +77,7 @@ function render() {
 }
 
 function drawBooks() {
-    const opts = [{ id: '', short: 'All books' }, ...BOOKS];
+    const opts = [{ id: '', short: 'All books' }, ...BOOKS, { id: 'compare', short: 'Side by side' }];
     st.el.querySelector('#kb-books').innerHTML = opts.map(b => `<button type="button" role="radio" aria-checked="${st.book === b.id}" class="kb-chip${st.book === b.id ? ' on' : ''}" data-book="${esc(b.id)}">${esc(b.short)}</button>`).join('');
 }
 
@@ -122,15 +123,15 @@ async function ask(q, opts = {}) {
     st.busy = true; st.el.querySelector('#kb-go').disabled = true;
     st.el.querySelector('#kb-home').innerHTML = '';
     st.el.querySelector('#kb-masala').innerHTML = ''; // the answer takes its place; the tile on Today brings it back
-    const started = Date.now();
-    showLoading(q, false);
+    const started = Date.now(), compare = opts.compare ?? st.book === 'compare';
+    showLoading(q, false, compare);
     try {
         for (; ;) {
-            const j = await api('/api/kitab', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, books: st.book ? [st.book] : [], fresh: !!opts.fresh }) });
+            const j = await api('/api/kitab', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(compare ? { q, compare: true, fresh: !!opts.fresh } : { q, books: st.book && st.book !== 'compare' ? [st.book] : [], fresh: !!opts.fresh }) });
             if (j.status === 'waking') {
                 setWake('waking');
                 if (Date.now() - started > 150e3) { showMsg('The library is taking too long to open. Try again in a minute.'); break; }
-                showLoading(q, true);
+                showLoading(q, true, compare);
                 await new Promise(ok => setTimeout(ok, 6000));
                 continue;
             }
@@ -144,11 +145,11 @@ async function ask(q, opts = {}) {
     st.busy = false; st.el.querySelector('#kb-go').disabled = false;
 }
 
-function showLoading(q, waking) {
+function showLoading(q, waking, compare) {
     st.el.querySelector('#kb-out').innerHTML = `<div class="kb-card kb-loading">
         <div class="kb-q-echo ${langCls(q)}" dir="${dirOf(q)}">${esc(q)}</div>
         <div class="kb-turning" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div class="kb-loading-text">${waking ? 'Opening the library. After a quiet spell this takes up to a minute…' : 'Searching the books and reading the passages…'}</div></div>`;
+        <div class="kb-loading-text">${waking ? 'Opening the library. After a quiet spell this takes up to a minute…' : compare ? 'Reading each book on its own, then comparing them…' : 'Searching the books and reading the passages…'}</div></div>`;
 }
 function showMsg(m) { st.el.querySelector('#kb-out').innerHTML = `<div class="kb-card kb-msg">${esc(m)}</div>`; }
 
@@ -184,6 +185,11 @@ function drawResult(j) {
         </div>`;
         out.innerHTML = head; return;
     }
+    if (j.kind === 'compare') {
+        out.innerHTML = compareHtml(j, { esc, cite, passageCard, refOf, langCls, dirOf, markDir: () => ({ L, dir }) });
+        out.querySelector('.kb-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+    }
     const a = j.answer;
     const quotesBy = {};
     if (a) for (const q of a.quotes || []) (quotesBy[q.source] = quotesBy[q.source] || []).push([q.start, q.end]);
@@ -195,7 +201,7 @@ function drawResult(j) {
             ${a.quotes.length ? `<div class="kb-quotes">${a.quotes.map(q => `<figure class="kb-quote"><blockquote lang="ar" dir="rtl">${esc(q.arabic)}</blockquote><figcaption>${cite(q.source, { ref: refOf(P[q.source - 1], q) })}<button type="button" class="kb-open" data-page="${q.source}|${q.vol}|${q.page}|${q.start}|${q.end}">Open page</button></figcaption></figure>`).join('')}</div>` : ''}
             ${a.views.length ? `<div class="kb-views"><div class="kb-sub-label">Views in the books</div>${a.views.map(v => `<div class="kb-view${v.preferred ? ' pref' : ''}"><div class="${L}" dir="${dir}">${esc(v.view)}${v.held_by ? ` <span class="kb-held">${esc(v.held_by)}</span>` : ''}</div><div>${v.preferred ? '<span class="kb-pref">The book’s preferred view</span>' : ''}${v.sources.map(n => cite(n, P[n - 1])).join(' ')}</div></div>`).join('')}</div>` : ''}
             <p class="kb-disclaimer ${L}" dir="${dir}">${esc(j.disclaimer)}</p>
-            <div class="kb-made">Written by a free AI (Gemini) from the passages below. Every quote above was checked word for word against the book text.${j.cached ? ' Saved answer.' : ''} <button type="button" class="kb-link" data-fresh="1">Ask again</button></div>
+            <div class="kb-made">Written by a free AI (Gemini) from the passages below. Every quote above was checked word for word against the book text.${j.cached ? ' Saved answer.' : ''} <button type="button" class="kb-link" data-fresh="1">Ask again</button> · <button type="button" class="kb-link" data-compare="1">See both books side by side</button></div>
         </article>`;
     } else {
         head = `<div class="kb-card kb-plain">
@@ -232,7 +238,8 @@ function onClick(e) {
     if (!t || !st.el.contains(t)) return;
     if (t.dataset.book !== undefined) { st.book = t.dataset.book; localStorage.setItem(BOOKS_KEY, st.book); drawBooks(); return; }
     if (t.dataset.ask) { ask(t.dataset.ask); return; }
-    if (t.dataset.fresh) { ask(st.last?.q, { fresh: true }); return; }
+    if (t.dataset.fresh) { ask(st.last?.q, { fresh: true, compare: st.last?.kind === 'compare' }); return; }
+    if (t.dataset.compare) { ask(st.last?.q, { compare: true }); return; }
     if (t.dataset.jump) {
         const el = st.el.querySelector('#kb-p-' + t.dataset.jump);
         if (el) { el.closest('details')?.setAttribute('open', ''); el.classList.add('open', 'flash'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => el.classList.remove('flash'), 1400); }
